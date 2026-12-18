@@ -9,9 +9,36 @@
 // ============================================================
 
 export const WORLD = {
-  bounds: 12500,
-  dust: 2600,            // частинки космічного пилу (рух космосу)
+  bounds: 4200,          // м'яка межа всесвіту (як у SPACE-STUDIES boundsLimit 3400 + Земля внизу)
+  dust: 2600,            // частинки космічного пилу біля корабля (рух космосу)
 };
+
+// ------------------------------------------------------------
+// ДЕВ'ЯТЬ ЗОН КОСМОСУ — ТОЧНІ (verbatim) ЗОНИ SPACE-STUDIES:
+// центри, радіуси й палітри нашого всесвіту. НІЧОГО НЕ ЗМІНЕНО.
+// ------------------------------------------------------------
+export const SPACE_ZONES = [
+  { index: 0, id: 'amber',   name: 'AMBER UNIVERSE',  sub: 'Перший світ',        center: [-153.0, -15.0, -470.7],  radius: 340,
+    palette: { fog: '#1a0e05', nebA: '#ff8b03', nebB: '#9b3200', star: '#ffe3b0', light: '#ffc27c', accent: '#ffb159', ambient: '#622704' } },
+  { index: 1, id: 'magenta', name: 'MAGENTA VOID',    sub: 'Фіолетова порожнеча', center: [453.3, 81.0, -469.3],   radius: 340,
+    palette: { fog: '#160517', nebA: '#d027e5', nebB: '#6e03bd', star: '#ffd9f2', light: '#ee9aff', accent: '#e17eff', ambient: '#3b074b' } },
+  { index: 2, id: 'emerald', name: 'EMERALD SPACE',   sub: 'Смарагдовий простір', center: [778.7, 177.0, 223.2],   radius: 340,
+    palette: { fog: '#04140e', nebA: '#00e793', nebB: '#007c6d', star: '#d2ffe8', light: '#64ffc1', accent: '#36ffb9', ambient: '#064530' } },
+  { index: 3, id: 'ice',     name: 'ICE GALAXY',      sub: 'Крижаний архів',      center: [201.1, 273.0, 946.3],   radius: 340,
+    palette: { fog: '#0a1220', nebA: '#88c2ff', nebB: '#235bcb', star: '#eaf4ff', light: '#b8d5ff', accent: '#b8d5ff', ambient: '#0d2a54' } },
+  { index: 4, id: 'crimson', name: 'CRIMSON WORLD',   sub: 'Багровий світ',       center: [-861.8, 369.0, 723.2],  radius: 340,
+    palette: { fog: '#160404', nebA: '#ef0000', nebB: '#7c000f', star: '#ffc9b8', light: '#ff7869', accent: '#ff4034', ambient: '#540703' } },
+  { index: 5, id: 'white',   name: 'WHITE DIMENSION', sub: 'Вимір Білого',        center: [-1189.1, 465.0, -480.5], radius: 340,
+    palette: { fog: '#101318', nebA: '#c9d7ee', nebB: '#96b2db', star: '#ffffff', light: '#b8cbff', accent: '#c3d7f3', ambient: '#2a3754' } },
+  { index: 6, id: 'gold',    name: 'SOLAR GOLD',      sub: 'Сонячне золото',      center: [-320.0, 470.0, -780.0], radius: 340,
+    palette: { fog: '#1c1203', nebA: '#ffc84d', nebB: '#b5641a', star: '#fff3c4', light: '#ffd98c', accent: '#ffbe3d', ambient: '#3c2a08' } },
+  { index: 7, id: 'aqua',    name: 'AQUA DEEP',       sub: 'Аква-глибина',        center: [920.0, 420.0, 640.0],   radius: 340,
+    palette: { fog: '#03151c', nebA: '#1cd0e0', nebB: '#0a6c86', star: '#ccf6ff', light: '#7ce0ff', accent: '#3fd6ee', ambient: '#06333e' } },
+  { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-1120.0, 560.0, 880.0], radius: 340,
+    palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
+];
+
+export const SPAWN = { position: [-102.0, 30.0, -203.7], look_at: [-153.0, -15.0, -470.7] };
 
 // ------------------------------------------------------------
 // ФРАКЦІЇ (кольори — з галереї «Космічні фракції»)
@@ -33,25 +60,29 @@ export const FACTIONS = {
 // palette: nebA/nebB/nebC — шари газу, star — колір зір, sun — колір місцевого сонця
 // ------------------------------------------------------------
 export const GALAXIES = [
-  { id: 'vesper',   name: 'ВЕСПЕР',   tag: 'Перший сигнал',      chapter: 'I',
-    palette: { nebA: '#8b2ff0', nebB: '#e13cf0', nebC: '#2a0a6e', star: '#ffd9f2', sun: '#e8d4ff' }, GR: 5600, sunR: 70 },
-  { id: 'solaris',  name: 'СОЛАРИС',  tag: 'Золота війна',       chapter: 'II',
-    palette: { nebA: '#ffb845', nebB: '#ff7a1e', nebC: '#7c3200', star: '#fff3c4', sun: '#ffd98a' }, GR: 6400, sunR: 80 },
-  { id: 'verdant',  name: 'ВЕРДАНТ',  tag: 'Живий світ',         chapter: 'III',
-    palette: { nebA: '#28e07e', nebB: '#00c9b2', nebC: '#064a3a', star: '#d2ffe8', sun: '#c8ffd9' }, GR: 7100, sunR: 66 },
-  { id: 'inferno',  name: 'ІНФЕРНО',  tag: 'Імперія',            chapter: 'IV',
-    palette: { nebA: '#ff3524', nebB: '#c40f2e', nebC: '#4a0310', star: '#ffc9b8', sun: '#ffb08a' }, GR: 7800, sunR: 74 },
-  { id: 'cryon',    name: 'КРІОН',    tag: 'Крижаний архів',     chapter: 'V',
-    palette: { nebA: '#5fb8ff', nebB: '#2a7de0', nebC: '#0a2a66', star: '#eaf4ff', sun: '#bfe2ff' }, GR: 8400, sunR: 64 },
-  { id: 'obscura',  name: 'ОБСКУРА',  tag: 'Спостерігач',        chapter: 'VI',
-    palette: { nebA: '#7a3cf0', nebB: '#3a2aa0', nebC: '#12063a', star: '#cfc2ff', sun: '#a68cff' }, GR: 9000, sunR: 54 },
-  { id: 'celestia', name: 'ЦЕЛЕСТІЯ', tag: 'Старійшини',         chapter: 'VII',
-    palette: { nebA: '#fff2cf', nebB: '#ffd98a', nebC: '#8a7a9e', star: '#ffffff', sun: '#fff6dd' }, GR: 9600, sunR: 84 },
-  { id: 'fractura', name: 'ФРАКТУРА', tag: 'Розлом',             chapter: 'VIII',
-    palette: { nebA: '#e030c0', nebB: '#18d8c8', nebC: '#3a1070', star: '#ffd9f2', sun: '#e2b6ff' }, GR: 10200, sunR: 64 },
-  { id: 'origin',   name: 'ОРІДЖИН',  tag: 'Нексус',             chapter: 'IX',
-    palette: { nebA: '#1e6aff', nebB: '#ffc84d', nebC: '#0a1030', star: '#dfeaff', sun: '#cfe0ff' }, GR: 4300, sunR: 95 },
+  // zone — назва зони SPACE_ZONES; галактика живе у своїй зоні й носить ЇЇ палітру
+  { id: 'vesper',   name: 'ВЕСПЕР',   tag: 'Перший сигнал',  chapter: 'I',   zone: 0, palette: SPACE_ZONES[0].palette,
+    mainTex: '2k_jupiter.jpg',  mainR: 104, mainHueA: 18,  mainHueB: 42,  mainBanded: true },
+  { id: 'obscura',  name: 'ОБСКУРА',  tag: 'Спостерігач',    chapter: 'VI',  zone: 1, palette: SPACE_ZONES[1].palette,
+    mainTex: '2k_mercury.jpg',  mainR: 74,  mainHueA: 288, mainHueB: 320, mainBanded: false },
+  { id: 'verdant',  name: 'ВЕРДАНТ',  tag: 'Живий світ',     chapter: 'III', zone: 2, palette: SPACE_ZONES[2].palette,
+    mainTex: null,              mainR: 88,  mainHueA: 152, mainHueB: 178, mainBanded: false },
+  { id: 'cryon',    name: 'КРІОН',    tag: 'Крижаний архів', chapter: 'V',   zone: 3, palette: SPACE_ZONES[3].palette,
+    mainTex: '2k_neptune.jpg',  mainR: 88,  mainHueA: 205, mainHueB: 225, mainBanded: false },
+  { id: 'inferno',  name: 'ІНФЕРНО',  tag: 'Імперія',        chapter: 'IV',  zone: 4, palette: SPACE_ZONES[4].palette,
+    mainTex: '2k_mars.jpg',     mainR: 66,  mainHueA: 352, mainHueB: 12,  mainBanded: false },
+  { id: 'celestia', name: 'ЦЕЛЕСТІЯ', tag: 'Старійшини',     chapter: 'VII', zone: 5, palette: SPACE_ZONES[5].palette,
+    mainTex: null,              mainR: 116, mainHueA: 220, mainHueB: 230, mainBanded: false },
+  { id: 'solaris',  name: 'СОЛАРИС',  tag: 'Золота війна',   chapter: 'II',  zone: 6, palette: SPACE_ZONES[6].palette,
+    mainTex: '2k_saturn.jpg',   mainR: 92,  mainHueA: 40,  mainHueB: 55,  mainBanded: true },
+  { id: 'origin',   name: 'ОРІДЖИН',  tag: 'Нексус',         chapter: 'IX',  zone: 7, palette: SPACE_ZONES[7].palette,
+    mainTex: '2k_earth_daymap.jpg', mainR: 70, mainHueA: 190, mainHueB: 210, mainBanded: false },
+  { id: 'fractura', name: 'ФРАКТУРА', tag: 'Розлом',         chapter: 'VIII', zone: 8, palette: SPACE_ZONES[8].palette,
+    mainTex: '2k_venus_atmosphere.jpg', mainR: 76, mainHueA: 330, mainHueB: 350, mainBanded: false },
 ];
+
+// палітра галактики = палітра її зони космосу (наші кольори SPACE-STUDIES)
+export function zoneOf(gal) { return SPACE_ZONES[typeof gal === 'number' ? gal : gal.zone]; }
 
 // ------------------------------------------------------------
 // ТИПИ СВІТІВ — біоми ізометрії, сети будівель, пропси, ціни
@@ -374,7 +405,7 @@ const REAL_TEX = {
 
 // Біоми й сети для конкретних винятків (перевизначення типу)
 const OVERRIDES = {
-  vesper_nova: { r: 40, station: 'Штаб LEGENDA' },
+  vesper_nova: { station: 'Штаб LEGENDA' },
   origin_eden: { type: 'terran' },
 };
 
@@ -396,25 +427,32 @@ export const EARTH_ID = 'earth_hidden';
 // ------------------------------------------------------------
 function planetPosStatic(p) {
   const g = GALAXIES.find(x => x.id === p.g);
-  const ga = (GALAXIES.indexOf(g) / GALAXIES.length) * Math.PI * 2 + 0.35;
-  const gx = Math.cos(ga) * g.GR, gz = Math.sin(ga) * g.GR;
-  return { x: gx + Math.cos(p.angle) * p.orbit, y: p.y, z: gz + Math.sin(p.angle) * p.orbit };
+  if (!g) return { x: 0, y: p.y, z: 0 };
+  const z = SPACE_ZONES[g.zone];
+  // головні світи позиціонує Environment (космос SPACE-STUDIES) — тут приблизно,
+  // точні координати проставляються у space.init() зі збудованих тіл
+  const orbit = p.main ? 300 : (150 + Math.min(150, (p.orbit - 900) * 0.15));
+  return { x: z.center[0] + Math.cos(p.angle) * orbit, y: p.y + z.center[1], z: z.center[2] + Math.sin(p.angle) * orbit };
 }
 
 export const PLANETS = WORLD_ROWS.map((row, i) => {
   const t = TYPE_DEF[(OVERRIDES[row.id] && OVERRIDES[row.id].type) || row.type] || TYPE_DEF.terran;
   const g = GALAXIES.find(x => x.id === row.g);
   const pos = planetPosStatic(row);
+  const zone = g ? SPACE_ZONES[g.zone] : null;
   return {
     id: row.id, name: row.name, galaxy: row.g, main: !!row.main,
     type: (OVERRIDES[row.id] && OVERRIDES[row.id].type) || row.type,
     seed: 1000 + i * 77,
     orbit: row.orbit, angle: row.angle, y: row.y,
-    r: (OVERRIDES[row.id] && OVERRIDES[row.id].r) || row.r,
-    rings: row.type === 'gas' && i % 2 === 0,
-    moons: row.type === 'gas' ? 2 : (row.main ? 1 : 0),
-    tex: REAL_TEX[row.id] || null,
+    // головні світи — великі тіла космосу SPACE-STUDIES (радіус зони-специфікації)
+    r: row.main ? g.mainR : row.r,
+    rings: false,                  // чистий космос SPACE-STUDIES — без штучних кілець
+    moons: row.id === EARTH_ID ? 1 : (row.main ? ['vesper', 'solaris', 'inferno'].includes(row.g) ? 1 : 0 : 0),
+    tex: row.main ? g.mainTex : (REAL_TEX[row.id] || null),
+    // tint лишається біомним — ним тінтується ізометричний світ; космос тінтує зона
     tint: t.tint, emissive: t.emissive,
+    zone: g ? g.zone : null,
     biome: t.biome, set: t.set, props: t.props,
     faction: g ? {
       vesper: 'Терранський Союз', solaris: 'Орбітальний Синдикат', verdant: 'Старійшини',
@@ -450,16 +488,17 @@ PLANETS.push({
 export function galaxyCenter(gid) {
   const g = GALAXIES.find(x => x.id === gid);
   if (!g) return { x: 0, y: 0, z: 0 };
-  const ga = (GALAXIES.indexOf(g) / GALAXIES.length) * Math.PI * 2 + 0.35;
-  return { x: Math.cos(ga) * g.GR, y: 0, z: Math.sin(ga) * g.GR };
+  const z = SPACE_ZONES[g.zone];
+  return { x: z.center[0], y: z.center[1], z: z.center[2] };
 }
 
 export const ASTEROID_BELTS = [
-  { galaxy: 'vesper', orbit: 1200, angleA: 2.2, angleB: 4.0, count: 42, ySpread: 130, label: 'Пояс Астера' },
-  { galaxy: 'solaris', orbit: 1650, angleA: 0.4, angleB: 2.0, count: 40, ySpread: 120, label: 'Золоті Скелі' },
-  { galaxy: 'inferno', orbit: 1600, angleA: 3.4, angleB: 5.2, count: 40, ySpread: 140, label: 'Попелясте Кільце' },
-  { galaxy: 'cryon', orbit: 1600, angleA: 4.6, angleB: 6.0, count: 38, ySpread: 110, label: 'Льодосховище' },
-  { galaxy: 'obscura', orbit: 1150, angleA: 0.2, angleB: 2.4, count: 36, ySpread: 150, label: 'Чорна Гряда' },
+  // кристалічні поля (замість полігонального каміння): світні скупчення кристалів
+  { galaxy: 'vesper', orbit: 430, angleA: 2.2, angleB: 4.0, count: 22, ySpread: 120, label: 'Кристали Веспера' },
+  { galaxy: 'solaris', orbit: 470, angleA: 0.4, angleB: 2.0, count: 20, ySpread: 110, label: 'Золоті Кристали' },
+  { galaxy: 'inferno', orbit: 450, angleA: 3.4, angleB: 5.2, count: 20, ySpread: 130, label: 'Багрові Осколки' },
+  { galaxy: 'cryon', orbit: 470, angleA: 4.6, angleB: 6.0, count: 19, ySpread: 100, label: 'Льодяні Призми' },
+  { galaxy: 'obscura', orbit: 420, angleA: 0.2, angleB: 2.4, count: 18, ySpread: 140, label: 'Фіолетові Голки' },
 ];
 
 // ------------------------------------------------------------

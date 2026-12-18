@@ -10,9 +10,15 @@ import { G, Bus, planetById, addInv, addXp, useMedkit, invCount, checkKillQuests
          interactMain, chiefDialog, sideDialog, suitMax, save } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel } from './ui.js';
 import { BLD_POOLS, PROPS } from './iso-assets.js';
+import { buildHeroFrames, buildNpcFrames } from './legend-hero.js';
 
 const TW = 64, TH = 32;
 const SPR = 1.5;               // масштаб спрайтів (тайл 64px, сет Kenney — 32px)
+
+// ---------- чоловічок «Легенда з Київа» (кадри малюються один раз) ----------
+let HERO_FR = null, NPC_FR = null;
+function heroFrames() { if (!HERO_FR) HERO_FR = buildHeroFrames(); return HERO_FR; }
+function npcFrames() { if (!NPC_FR) NPC_FR = buildNpcFrames(); return NPC_FR; }
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -101,6 +107,8 @@ export class IsoWorld {
     this.keys = {};
     this.fireCd = 0;
     this.hurtCd = 0;
+    this.heroDir = 'F';      // напрямок героя: F/B/R/L (як у legend)
+    this.walkPhase = 0;      // фаза ходьби 0..3
     window.addEventListener('keydown', (e) => { this.keys[e.code] = true; });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
   }
@@ -320,6 +328,12 @@ export class IsoWorld {
         const ny = this.player.y + dy * sp;
         if (!this.blocked(nx, this.player.y)) this.player.x = nx;
         if (!this.blocked(this.player.x, ny)) this.player.y = ny;
+        // напрямок і фаза ходьби героя легенди
+        this.walkPhase += dt * 9;
+        const vert = dx + dy, horiz = dx - dy;
+        this.heroDir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
+      } else if (this.walkPhase % 1 !== 0) {
+        this.walkPhase = 0;   // стоїть — перша фаза
       }
       this.fireCd -= dt;
       if ((this.keys['Space'] || this.keys['KeyF'] || TouchState.fire) && this.fireCd <= 0) this.tryFire();
@@ -766,40 +780,48 @@ export class IsoWorld {
 
   drawNpc(ctx, n, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(n.x, n.y, ox, oy, scale);
-    this.drawHumanoid(ctx, sx, sy, n.color, scale, Math.sin(this.t * 2 + n.x) * 1.4, n.name);
+    const FR = npcFrames();
+    // роль → палітра legend: вартовий (chief), медик (quest), торговка
+    const role = n.kind === 'chief' ? 'guard' : n.kind === 'quest' ? 'medic' : 'trader';
+    const frames = FR[role] || FR.trader;
+    const ph = Math.floor(this.t * 2 + n.x) % 2;
+    this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, n.name, false);
   }
 
   drawPlayer(ctx, pl, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(pl.x, pl.y, ox, oy, scale);
-    this.drawHumanoid(ctx, sx, sy, '#5fe6ff', scale, Math.sin(this.t * 9) * 1.8, null, true);
+    const FR = heroFrames();
+    // під час пострілу — поза з зброєю (як у legend), інакше ходьба/стоп
+    const firing = this.fireCd > 0.32;
+    const idx = firing ? 5 : (Math.floor(this.walkPhase) % 4);
+    this.drawLegendHuman(ctx, sx, sy, FR, this.heroDir, idx, scale, null, true);
   }
 
-  drawHumanoid(ctx, sx, sy, color, scale, bob, name, isPlayer = false) {
+  /* Чоловічок «Легенда з Київа»: 16-бітовий герой legend (оливкова куртка,
+     джинси, рюкзак). Спрайт 64x64, тіло ~30px, ноги на y=58. */
+  drawLegendHuman(ctx, sx, sy, frames, dir, ph, scale, name, isPlayer = false) {
+    const arr = Array.isArray(frames) ? frames : (frames[dir] || frames.F);
+    const c = arr[Math.max(0, Math.min(arr.length - 1, ph))];
+    const D = TW * scale * (64 / 30);   // тіло ≈ ширині тайла, як у legend
+    // тінь під ногами
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 6 * scale, 9 * scale, 4.5 * scale, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, sy + 3 * scale, TW * scale * 0.2, TH * scale * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
-    const h = 20 * scale;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(sx - 5 * scale, sy - h + bob, 10 * scale, h - 8 * scale, 3 * scale);
-    ctx.fill();
-    ctx.fillStyle = '#f2e7d5';
-    ctx.beginPath();
-    ctx.arc(sx, sy - h - 3 * scale + bob, 4.6 * scale, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.imageSmoothingEnabled = false;   // чисті пікселі 16-бітового героя
+    ctx.drawImage(c, sx - D / 2, sy - (58 / 64) * D, D, D);
     if (isPlayer) {
-      ctx.strokeStyle = 'rgba(63,214,238,0.7)';
-      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = 'rgba(63,214,238,0.55)';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(sx, sy + 6 * scale, 12 * scale, 6 * scale, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, sy + 3 * scale, TW * scale * 0.3, TH * scale * 0.32, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (name) {
       ctx.fillStyle = 'rgba(216,230,247,0.85)';
       ctx.font = `600 ${10 * scale}px "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText(name, sx, sy - h - 10 * scale + bob);
+      ctx.fillText(name, sx, sy - (58 / 64) * D - 8 * scale);
     }
   }
 
