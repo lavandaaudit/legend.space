@@ -1,11 +1,12 @@
 // ============================================================
 // LEGENDA SPACE — інтерфейс: HUD, панелі, меню, діалоги, тости
+// Мапа дев'яти галактик · Кодекс сюжету · Зоряні Ключі
 // ============================================================
-import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, NEBULA_PALETTES, TIPS, xpForLevel } from './data.js';
+import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, GALAXIES, KEYS, ENDINGS, FACTIONS, EARTH_ID, TIPS, xpForLevel } from './data.js';
 import { G, Bus, planetById, distBetween, fuelCost, planetPos, priceBuy, priceSell, tradeBuy, tradeSell,
          buyWeapon, equipWeapon, refillAmmo, useMedkit, upgradeShip, repairShip, refuelFromInventory,
          shipFuelMax, shipHullMax, suitMax, cargoMax, cargoUsed, invCount, rankFor, xpNext,
-         mainStage, fragCount, sideState, hasSave, wipeSave, newGame, loadGame } from './systems.js';
+         mainStage, keysCount, keysScanCount, sideState, hasSave, wipeSave, newGame, loadGame } from './systems.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -20,6 +21,7 @@ export const UI = {
   },
   audio: null,
   currentTab: 'map',
+  mapGalaxy: 'vesper',
 };
 
 // ---------------- Завантаження ----------------
@@ -50,11 +52,11 @@ export function showMenu(paused = false) {
   $('btn-continue').disabled = !hasSave();
   $('menu-foot').textContent = hasSave()
     ? 'ЗНАЙДЕНО ЗАПИС РЕЙНДЖЕРА — ПРОДОВЖИТИ [C]'
-    : 'ГАЛАКТИЧНИЙ РЕЄСТР ЛЕГЕНДИ ЧЕКАЄ СВОГО РЕЙНДЖЕРА';
+    : '9 ГАЛАКТИК · 54 СВІТИ · 6 ЗОРЯНИХ КЛЮЧІВ · ЗАГУБЛЕНА ЗЕМЛЯ';
 }
 export function hideMenu() { $('menu').classList.add('hidden'); }
 
-// ---------------- Модалки (налаштування/довідка) ----------------
+// ---------------- Модалки ----------------
 export function showModal(title, html) {
   $('modal-title').textContent = title;
   $('modal-body').innerHTML = html;
@@ -97,7 +99,7 @@ export function showHelp() {
       <tr><td>W / S</td><td>тяга вперед / гальмо</td></tr>
       <tr><td>SHIFT</td><td>форсаж (витрачає паливо)</td></tr>
       <tr><td>E</td><td>дія: видобуток астероїдів, посадка на планету</td></tr>
-      <tr><td>M / T / I / Q / U / P</td><td>мапа / торгівля / інвентар / завдання / корабель / профіль</td></tr>
+      <tr><td>M / T / I / Q / U / P / K</td><td>мапа / торгівля / інвентар / завдання / корабель / профіль / кодекс</td></tr>
       <tr><td>ESC</td><td>меню</td></tr>
     </table>
     <h3>КОСМОС (телефон)</h3>
@@ -106,13 +108,14 @@ export function showHelp() {
     <table>
       <tr><td>WASD / стрілки</td><td>рух</td></tr>
       <tr><td>ПРОБІЛ / F</td><td>вогонь у зброю</td></tr>
-      <tr><td>E</td><td>дія: розмова, термінал, маяк, зліт</td></tr>
+      <tr><td>E</td><td>дія: розмова, термінал, маяк/врата, зліт</td></tr>
       <tr><td>X</td><td>медпакет</td></tr>
       <tr><td>ESC</td><td>закрити панель</td></tr>
     </table>
-    <h3>ГРА</h3>
-    <p>Курсуйте між планетами, торгуйте (у кожної станції свої ціни), виконуйте завдання,
-       видобувайте кристали на астероїдах і мстіть піратам. Апгрейди корабля — за кристали.</p>
+    <h3>СЮЖЕТ</h3>
+    <p>Дев'ять галактик, 54 світи, шість Зоряних Ключів і загублена Земля.
+       Поселення на планетах — процедурні: теранські квартали, шахти, храми,
+       крижані станції, піратські гнізда. Торгуйте, виконуйте завдання, збирайте ключі.</p>
     <h3>МУЗИКА</h3>
     <p>У грі є тільки музика — альбом LAVANDA SPACE MUSIC з YouTube. Кнопка АЛЬБОМ знизу праворуч вмикає/вимикає відтворення. Звукових ефектів у LEGENDA немає.</p>
   `);
@@ -129,16 +132,14 @@ export function toast(text, ms = 3200, cls = '') {
 }
 
 // ---------------- HUD ----------------
-let hudAcc = 0;
 export function hudUpdate() {
   const inSpace = G.loc.mode === 'space';
   const onSurface = G.loc.mode === 'surface';
   const p = planetById(G.loc.planet);
-  const GEN = { 'ЗЕМЛЯ': 'ЗЕМЛІ', 'МІСЯЦЬ': 'МІСЯЦЯ', 'МЕРКУРІЙ': 'МЕРКУРІЯ', 'ВЕНЕРА': 'ВЕНЕРИ', 'МАРС': 'МАРСА', 'ЮПІТЕР': 'ЮПІТЕРА', 'САТУРН': 'САТУРНА', 'УРАН': 'УРАНА', 'НЕПТУН': 'НЕПТУНА' };
-  const genName = p ? (GEN[p.name] || p.name) : null;
+  const gal = p && p.galaxy ? GALAXIES.find(g => g.id === p.galaxy) : null;
   $('hud-loc').textContent = inSpace
-    ? `КОСМОС · ${p ? 'БІЛЯ ' + genName : 'СЕКТОР ЛЕГЕНДА'}`
-    : onSurface ? `${p ? p.name : ''} · ${p ? p.station : ''}` : 'СЕКТОР ЛЕГЕНДА';
+    ? `КОСМОС · ${gal ? gal.name + ' · ' : ''}${p ? p.name : 'ВСЕСВІТ'}`
+    : onSurface ? `${gal ? gal.name + ' · ' : ''}${p ? p.name : ''} · ${p ? p.station : ''}` : 'ВСЕСВІТ ЛЕГЕНДИ';
   $('bar-hull').style.width = Math.max(0, (G.ship.hp / shipHullMax()) * 100) + '%';
   $('bar-fuel').style.width = Math.max(0, (G.ship.fuel / shipFuelMax()) * 100) + '%';
   $('bar-suit-label').textContent = onSurface ? 'КОСТЮМ' : 'ЩИТ';
@@ -147,18 +148,18 @@ export function hudUpdate() {
   hpFill.classList.toggle('low', G.player.hp < G.player.hpMax * 0.3);
   $('hud-coins').textContent = Math.floor(G.player.credits);
   $('hud-crystals').textContent = Math.floor(G.player.crystals);
-  $('hud-mode').textContent = inSpace ? 'МАНДРІВНИК · КОСМОС' : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА';
+  $('hud-mode').textContent = inSpace ? `МАНДРІВНИК · КОСМОС · КЛЮЧІ ${keysCount()}/6` : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА';
   const keysHint = $('hud-keys');
   if (keysHint) keysHint.textContent = inSpace
-    ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · ESC — меню'
+    ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · K — кодекс · ESC — меню'
     : 'WASD — рух · ПРОБІЛ — вогонь · E — дія · X — медпакет · M — мапа · T — торгівля · I — інвентар · ESC — меню';
 
   const st = mainStage();
   const q = $('hud-quest');
-  if (st && st.id !== 'm5' && G.loc.mode !== 'menu') {
+  if (st && st.id !== 'm8' && G.loc.mode !== 'menu') {
     q.classList.remove('hidden');
-    const extra = st.need ? ` — ${fragCount()}/${st.need}` : '';
-    q.innerHTML = `<div class="qtitle">${esc(st.title)}${extra}</div>${esc(st.verb)}`;
+    const extra = st.id === 'm2' ? ` — ${keysScanCount()}/${st.need}` : '';
+    q.innerHTML = `<div class="qtitle">${esc(st.chapter)} · ${esc(st.title)}${extra}</div>${esc(st.verb)}`;
   } else q.classList.add('hidden');
 }
 
@@ -192,32 +193,43 @@ function renderPanel() {
   else if (tab === 'quests') body.innerHTML = tplQuests();
   else if (tab === 'ship') body.innerHTML = tplShip();
   else if (tab === 'profile') body.innerHTML = tplProfile();
+  else if (tab === 'codex') body.innerHTML = tplCodex();
   bindPanel(body);
 }
 
-// ---------- МАПА ----------
+// ---------- МАПА (галактики чіпами) ----------
 function tplMap() {
-  const here = G.loc.mode === 'surface' ? G.loc.planet : G.loc.planet;
-  let cards = `<div class="map-card map-sun-card">
-    <div class="mc-name">СОЛНЦЕ СИСТЕМИ ЛЕГЕНДА</div>
-    <div class="mc-info">Центр сектора. Наближатися без теплозахисту заборонено регламентом Рейнджерів.</div>
+  const curGal = UI.mapGalaxy;
+  const gal = GALAXIES.find(g => g.id === curGal);
+  const chips = GALAXIES.map(g => {
+    const visitedN = PLANETS.filter(p => p.galaxy === g.id && G.loc.visited.includes(p.id)).length;
+    return `<button class="gal-chip ${g.id === curGal ? 'on' : ''}" data-gal="${g.id}"
+      style="--gc:${g.palette.nebA}">${esc(g.name)}<span class="gal-chip-n">${visitedN}/6</span></button>`;
+  }).join('');
+
+  const worlds = PLANETS.filter(p => p.galaxy === curGal && !p.hidden);
+  let cards = `<div class="map-gal-head" style="--gc:${gal.palette.nebA}">
+    <div class="mgh-name">${esc(gal.name)}</div>
+    <div class="mgh-tag">ГЛАВА ${esc(gal.chapter)} · ${esc(gal.tag)}</div>
   </div>`;
-  for (const p of PLANETS) {
+  for (const p of worlds) {
     const dist = G.loc.planet !== p.id ? distBetween(G.loc.planet, p.id) : 0;
     const cost = fuelCost(G.loc.planet, p.id);
     const noFuel = G.ship.fuel < cost;
     const here = G.loc.planet === p.id;
     const visited = G.loc.visited.includes(p.id);
     const dangerDots = '●'.repeat(p.danger) + '○'.repeat(5 - p.danger);
+    const mainTag = p.main ? '<span class="mc-main">СТОЛИЦЯ</span>' : '';
     cards += `<div class="map-card ${here ? 'here' : ''}">
       ${here ? '<span class="mc-here-tag">ВИ ТУТ</span>' : ''}
-      <div class="mc-name">${p.name}</div>
-      <div class="mc-faction" style="color:${factionColor(p.faction)}">${p.faction}</div>
+      <div class="mc-name">${esc(p.name)} ${mainTag}</div>
+      <div class="mc-faction" style="color:${factionColor(p.faction)}">${esc(p.faction)}</div>
       <div class="mc-info">
         ${p.station} · небезпека ${dangerDots}<br/>
         ${visited ? 'відвідано' : 'невідомий сектор'} · ${Math.round(dist)} а.о.<br/>
-        ${esc(p.desc)}
+        ${visited ? esc(p.desc) : '<i>дані поверхні шифруються до сканування</i>'}
       </div>
+      ${p.beacon && visited ? `<div class="mc-beacon">◱ ${esc(p.beacon)}</div>` : ''}
       ${here
         ? `<button class="btn mc-travel" disabled>ВИ ПРИСТИКУВАНІ</button>`
         : noFuel
@@ -225,25 +237,37 @@ function tplMap() {
           : `<button class="btn mc-travel" data-travel="${p.id}">АВТОПІЛОТ · ${cost} ПАЛИВА</button>`}
     </div>`;
   }
+
+  // прихована Земля
+  if (G.quests.earthUnlocked) {
+    const ep = planetById(EARTH_ID);
+    const cost = fuelCost(G.loc.planet, EARTH_ID);
+    const here = G.loc.planet === EARTH_ID;
+    cards += `<div class="map-card map-earth ${here ? 'here' : ''}">
+      <span class="mc-here-tag earth-tag">${here ? 'ВИ ТУТ' : 'ПРИХОВАНЕ ПРИЗНАЧЕННЯ ВІДКРИТО'}</span>
+      <div class="mc-name">ЗЕМЛЯ</div>
+      <div class="mc-info">${esc(ep.desc)}</div>
+      ${here ? `<button class="btn mc-travel" disabled>ВИ ПРИСТИКУВАНІ</button>`
+        : G.ship.fuel < cost
+          ? `<div class="travel-locked">ПОТРІБНО ПАЛИВА: ${cost}</div>`
+          : `<button class="btn mc-travel" data-travel="${EARTH_ID}">РЕЙС ДОДОМУ · ${cost} ПАЛИВА</button>`}
+    </div>`;
+  } else if (G.quests.main >= 5) {
+    cards += `<div class="map-card map-earth locked">
+      <div class="mc-name">ПРИХОВАНЕ ПРИЗНАЧЕННЯ</div>
+      <div class="mc-info">Координати шифруються. Ядро Нексуса на Оріджині Прайм тримає останній шлях.</div>
+    </div>`;
+  }
+
   const emergency = G.ship.fuel <= 0
     ? `<div class="emergency-row"><span>ПАЛИВО ВИЧЕРПАНО. Аварійний стрибок до найближчої станції — 250 монет.</span>
         <button class="btn" id="emergency-jump" ${G.player.credits < 250 ? 'disabled' : ''}>СТРИБОК · 250</button></div>`
     : '';
-  return `<div class="map-grid">${cards}</div>${emergency}
-    <div class="section-title">ТУМАННОСТІ СЕКТОРА</div>
-    <div class="map-info-line" style="font-size:12px;color:var(--text-dim);line-height:1.6">
-      ${NEBULA_PALETTES.map(n => n.name).join(' · ')} — дев'ять далеких галактик огортають сектор.
-    </div>`;
+  return `<div class="gal-chips">${chips}</div>${cards}${emergency}`;
 }
 
 function factionColor(f) {
-  const map = {
-    'Терранський Союз': '#7ce0ff', 'Орбітальний Синдикат': '#ffc27c',
-    'Драксійська Імперія': '#ff7869', 'Дослідницький Альянс': '#b8d5ff',
-    'Марсіанські Колоністи': '#ffb37c', 'Пірати Пустоти': '#ff5a4e',
-    'Давній Орден': '#ffcf6e', 'Крижаний Альянс': '#9fdcff', 'Порядок Вимірів': '#b39aff',
-  };
-  return map[f] || 'var(--text-dim)';
+  return FACTIONS[f] ? FACTIONS[f].color : 'var(--text-dim)';
 }
 
 // ---------- ТОРГІВЛЯ ----------
@@ -342,11 +366,19 @@ function tplInv() {
       <div class="ic-count">${Math.floor(G.player.credits)}</div><div class="ic-name">Монети</div></div>
     <div class="inv-cell"><div class="ic-icon i-crystal"></div>
       <div class="ic-count">${Math.floor(G.player.crystals)}</div><div class="ic-name">Кристали</div></div>`;
-  const art = G.quests.starKey ? `
-    <div class="artifact-card">
-      <div class="art-name">ЗОРЯНИЙ КЛЮЧ I</div>
-      <div class="art-desc">Легендарний артефакт Давнього Ордена. Відкриває шифри Станції Тіней. Проніс крізь три осколки сигналу — і досі гуде в руках.</div>
-    </div>` : '';
+  // Зоряні Ключі
+  let keyCards = '';
+  for (const k of KEYS) {
+    const got = !!G.quests.keys[k.id];
+    keyCards += `<div class="key-card ${got ? 'got' : ''}" style="--kc:${k.color}">
+      <div class="kc-icon"></div>
+      <div><div class="art-name" style="font-size:12px">${esc(k.name)}</div>
+      <div class="art-desc">${got ? esc(k.desc) : 'Ще не знайдено — шукайте за сюжетом.'}</div></div>
+    </div>`;
+  }
+  const ending = G.quests.ending ? ENDINGS.find(e => e.id === G.quests.ending) : null;
+  const endCard = ending ? `<div class="artifact-card"><div class="art-name">ВИБРАНИЙ ФІНАЛ: ${esc(ending.title)}</div>
+    <div class="art-desc">${esc(ending.desc)}</div></div>` : '';
   return `<div class="trade-head">
       <div class="th-planet">ТРЮМ ${cargoUsed()}/${cargoMax()}</div>
       <div class="hud-wallet">
@@ -354,19 +386,23 @@ function tplInv() {
         <span class="crystal-badge"><i class="icon-crystal"></i><b>${Math.floor(G.player.crystals)}</b></span>
       </div>
     </div>
-    <div class="inv-grid">${cells}</div>${art}`;
+    <div class="inv-grid">${cells}</div>
+    <div class="section-title">ЗОРЯНІ КЛЮЧІ · ${keysCount()}/6</div>
+    <div class="key-list">${keyCards}</div>${endCard}`;
 }
 
 // ---------- ЗАВДАННЯ ----------
 function tplQuests() {
   const st = mainStage();
-  let html = `<div class="section-title">ГОЛОВНА ЛІНІЯ</div>
+  let html = `<div class="section-title">ГОЛОВНА ЛІНІЯ · «ЗАГУБЛЕНА ЗЕМЛЯ»</div>
     <div class="quest-card">
+      <div class="q-chapter">${esc(st.chapter)}</div>
       <div class="q-name">${esc(st.title)}</div>
       <div class="q-desc">${esc(st.desc)}</div>
-      ${st.need ? `<div class="q-progress">Осколки: ${fragCount()}/${st.need} · ${['mercury', 'mars', 'neptune'].map(pl => {
-        const done = G.quests.frag[pl]; const nm = planetById(pl).name; return (done ? '✔ ' : '· ') + nm;
+      ${st.id === 'm2' ? `<div class="q-progress">Ключі II–IV: ${keysScanCount()}/${st.need} · ${['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].map(pl => {
+        const done = G.quests.keysFound.includes(pl); const nm = planetById(pl).name; return (done ? '✔ ' : '· ') + nm;
       }).join('  ')}</div>` : ''}
+      <div class="q-progress">Зібрано ключів: ${keysCount()}/6</div>
     </div>`;
   html += `<div class="section-title">ЗАВДАННЯ СТАНЦІЙ</div>`;
   let any = false;
@@ -378,7 +414,7 @@ function tplQuests() {
     const prog = s.state === 'done' ? 'ВИКОНАНО'
       : q.kind === 'kill' ? `прогрес: ${s.progress}/${q.need}` : `у трюмі: ${invCount(q.item)}/${q.need}`;
     html += `<div class="quest-card side ${s.state === 'done' ? 'done' : ''}">
-      <div class="q-name">${esc(q.title)} <span style="font-size:10px;color:var(--text-dim)">· ${p.name}</span></div>
+      <div class="q-name">${esc(q.title)} <span style="font-size:10px;color:var(--text-dim)">· ${p ? p.name : ''}</span></div>
       <div class="q-desc">${esc(q.desc)}</div>
       <div class="q-progress">${prog} · ${q.giver}</div>
     </div>`;
@@ -422,6 +458,9 @@ function tplProfile() {
   const need = xpNext();
   const pct = Math.min(100, (G.player.xp / need) * 100);
   const p = planetById(G.loc.planet);
+  const gal = p && p.galaxy ? GALAXIES.find(g => g.id === p.galaxy) : null;
+  const galsVisited = new Set(PLANETS.filter(pl => G.loc.visited.includes(pl.id) && pl.galaxy).map(pl => pl.galaxy)).size;
+  const ending = G.quests.ending ? ENDINGS.find(e => e.id === G.quests.ending) : null;
   return `<div class="profile-top">
       <div class="rank-badge">${G.player.level}</div>
       <div style="flex:1;min-width:220px">
@@ -436,14 +475,70 @@ function tplProfile() {
       <div class="ship-stat"><div class="ss-val">${G.kills.total}</div><div class="ss-label">ДРОНІВ ЗНИЩЕНО</div></div>
       <div class="ship-stat"><div class="ss-val">${G.stats.mined}</div><div class="ss-label">КРИСТАЛІВ ВИДОБУТО</div></div>
       <div class="ship-stat"><div class="ss-val">${G.loc.visited.length}/${PLANETS.length}</div><div class="ss-label">СВІТІВ ВІДВІДАНО</div></div>
-      <div class="ship-stat"><div class="ss-val">${p ? p.faction : '—'}</div><div class="ss-label">СЕКТОР</div></div>
+      <div class="ship-stat"><div class="ss-val">${galsVisited}/9</div><div class="ss-label">ГАЛАКТИК</div></div>
+      <div class="ship-stat"><div class="ss-val">${gal ? gal.name : '—'}</div><div class="ss-label">СЕКТОР</div></div>
+      <div class="ship-stat"><div class="ss-val">${keysCount()}/6</div><div class="ss-label">КЛЮЧІ</div></div>
     </div>
-    ${G.quests.starKey ? `<div class="artifact-card"><div class="art-name">ЗОРЯНИЙ КЛЮЧ I</div>
-      <div class="art-desc">Активний. Шифри Тіней підкоряються його свіченню.</div></div>` : ''}`;
+    ${ending ? `<div class="artifact-card"><div class="art-name">ФІНАЛ: ${esc(ending.title)}</div>
+      <div class="art-desc">${esc(ending.desc)}</div></div>` : ''}`;
+}
+
+// ---------- КОДЕКС ----------
+function tplCodex() {
+  let gals = '';
+  for (const g of GALAXIES) {
+    const worlds = PLANETS.filter(p => p.galaxy === g.id);
+    gals += `<div class="codex-gal" style="--gc:${g.palette.nebA}">
+      <div class="cg-head">
+        <span class="cg-swatch"></span>
+        <b>${esc(g.name)}</b><span class="cg-chapter">ГЛАВА ${esc(g.chapter)} · ${esc(g.tag)}</span>
+      </div>
+      <div class="cg-worlds">${worlds.map(w => {
+        const vis = G.loc.visited.includes(w.id);
+        return `<span class="cg-w ${vis ? 'vis' : ''}">${vis ? esc(w.name) : '???'}${w.main ? ' ★' : ''}</span>`;
+      }).join('')}</div>
+    </div>`;
+  }
+  let keys = '';
+  for (const k of KEYS) {
+    const got = !!G.quests.keys[k.id];
+    keys += `<div class="key-card ${got ? 'got' : ''}" style="--kc:${k.color}">
+      <div class="kc-icon"></div>
+      <div><div class="art-name" style="font-size:12px">${esc(k.name)}</div>
+      <div class="art-desc">${esc(k.desc)}</div></div>
+    </div>`;
+  }
+  let facs = '';
+  for (const [name, f] of Object.entries(FACTIONS)) {
+    facs += `<div class="codex-fac" style="--fc:${f.color}"><b style="color:${f.color}">${esc(name)}</b><span>${esc(f.desc)}</span></div>`;
+  }
+  let ends = '';
+  for (const e of ENDINGS) {
+    const chosen = G.quests.ending === e.id;
+    ends += `<div class="codex-end ${chosen ? 'chosen' : ''}">
+      <b>${chosen ? '✔ ' : ''}${esc(e.title)}</b><span>${esc(e.desc)}</span>
+    </div>`;
+  }
+  return `
+    <div class="section-title">ДЕВ'ЯТЬ ГАЛАКТИК</div>${gals}
+    <div class="section-title">ШІСТЬ ЗОРЯНИХ КЛЮЧІВ · ${keysCount()}/6</div><div class="key-list">${keys}</div>
+    <div class="section-title">ФРАКЦІЇ ВСЕСВІТУ</div>${facs}
+    <div class="section-title">ФІНАЛИ</div>${ends}
+    <div class="section-title">ЛЕГЕНДА ВСЕСВІТУ</div>
+    <div class="codex-lore">2479 рік. Земля мовчить. Колонії вижили поодинці й виросли у дев'ять галактик
+    із власними характерами. Десь у руїнах Херона рейнджер LEGEND-01 уперше почув передачу:
+    «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ'ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН».
+    Мережа Нексус колись з'єднувала ці світи — її зруйнувала війна за вплив,
+    шість Зоряних Ключів розсипалися галактиками, а Землю сховано від усіх мап.
+    Легенд відкриє шлях. Те, яким він буде — вирішує рейнджер.</div>`;
 }
 
 // --- обробники панелей ---
 function bindPanel(body) {
+  body.querySelectorAll('[data-gal]').forEach(b => b.addEventListener('click', () => {
+    UI.mapGalaxy = b.dataset.gal;
+    renderPanel();
+  }));
   body.querySelectorAll('[data-travel]').forEach(b => b.addEventListener('click', () => {
     closePanel();
     UI.cb.travel(b.dataset.travel);
@@ -562,7 +657,7 @@ export function touchMode(mode) {
 
 // ---------------- Ініціалізація UI ----------------
 export function initUI() {
-  Bus.on('toast', (t) => toast(t.text, 3600, t.cls || ''));
+  Bus.on('toast', (t) => toast(t.text, t.dur || 3600, t.cls || ''));
   Bus.on('state-changed', () => { if (!$('hud').classList.contains('hidden')) hudUpdate(); });
 
   $('panel-close').addEventListener('click', closePanel);

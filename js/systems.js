@@ -1,27 +1,22 @@
 // ============================================================
-// LEGENDA SPACE — ігрові системи: стан, економіка, квести, збереження
+// LEGENDA SPACE — COSMIC LEGEND: стан, економіка, сюжет, збереження
 // ============================================================
-import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, xpForLevel, RANKS } from './data.js';
+import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, KEYS, ENDINGS, EARTH_ID, xpForLevel, RANKS } from './data.js';
 
-// ---------- Шина подій (без циклів імпорту) ----------
+// ---------- Шина подій ----------
 export const Bus = {
   map: {},
   on(type, fn) { (this.map[type] ??= []).push(fn); },
   emit(type, data) { (this.map[type] || []).forEach(fn => { try { fn(data); } catch (e) { console.error(e); } }); },
 };
 
-export const SAVE_KEY = 'legenda-save-v1';
+export const SAVE_KEY = 'legenda-save-v2';
 
 export function planetById(id) { return PLANETS.find(p => p.id === id); }
 export function planetPos(id) {
   const p = planetById(id);
   if (!p) return null;
-  if (p.moonOf) {
-    const host = planetById(p.moonOf);
-    const hx = Math.cos(host.angle) * host.orbit, hz = Math.sin(host.angle) * host.orbit;
-    return { x: hx + p.moonDist, y: host.y + 90, z: hz };
-  }
-  return { x: Math.cos(p.angle) * p.orbit, y: p.y, z: Math.sin(p.angle) * p.orbit };
+  return p.pos;
 }
 export function distBetween(aId, bId) {
   const a = planetPos(aId), b = planetPos(bId);
@@ -29,19 +24,25 @@ export function distBetween(aId, bId) {
   const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
-export function fuelCost(aId, bId) { return Math.max(6, Math.round(distBetween(aId, bId) / 85)); }
+export function fuelCost(aId, bId) { return Math.max(8, Math.round(distBetween(aId, bId) / 110)); }
 
 // ---------- Стан гри ----------
 function defaultState() {
   return {
-    v: 1, ready: false, started: false,
+    v: 2, ready: false, started: false,
     player: { credits: 850, crystals: 60, xp: 0, level: 1, hp: 100, hpMax: 100 },
-    ship: { engine: 0, tank: 0, cargo: 0, hull: 0, shield: 0, hp: 100, fuel: 80 },
+    ship: { engine: 0, tank: 0, cargo: 0, hull: 0, shield: 0, hp: 100, fuel: 120 },
     inv: { crystal: 4, metal: 2, medkit: 2, fuel: 2, chip: 0, battery: 3 },
     weapons: { owned: ['pistol'], equipped: 'pistol' },
     ammo: { pistol: 12 },
-    loc: { mode: 'menu', planet: 'earth', visited: ['earth'] },
-    quests: { main: 0, side: {}, frag: { mercury: false, mars: false, neptune: false }, starKey: false },
+    loc: { mode: 'menu', planet: 'vesper_nova', visited: ['vesper_nova'] },
+    quests: {
+      main: 0, side: {},
+      keys: {},              // k1..k6 -> true
+      keysFound: [],         // світи, де зібрано ключі II–IV
+      ending: null,          // id фіналу
+      earthUnlocked: false,
+    },
     settings: { vol: 0.7 },
     kills: { total: 0, byPlanet: {} },
     stats: { jumps: 0, mined: 0, trades: 0, landed: 0 },
@@ -80,6 +81,7 @@ export function loadGame() {
     Object.assign(G, defaultState());
     mergeDefaults(s, defaultState());
     Object.keys(s).forEach(k => { if (s[k] !== undefined) G[k] = s[k]; });
+    if (!planetById(G.loc.planet)) G.loc.planet = 'vesper_nova';
     G.ready = true;
     G.started = true;
     return true;
@@ -221,8 +223,8 @@ export function useMedkit() {
   Bus.emit('state-changed');
 }
 
-// ---------- Корабель: апгрейди, ремонт, паливо ----------
-export function shipFuelMax() { return 100 + G.ship.tank * 40; }
+// ---------- Корабель ----------
+export function shipFuelMax() { return 120 + G.ship.tank * 40; }
 export function shipHullMax() { return 100 + G.ship.hull * 40; }
 export function suitMax() { return (100 + G.ship.shield * 15); }
 
@@ -262,7 +264,7 @@ export function refuelFromInventory() {
   Bus.emit('state-changed'); save();
 }
 
-// ---------- Квести ----------
+// ---------- Побічні квести ----------
 export function sideState(id) { return G.quests.side[id] || null; }
 export function activateSide(id) {
   if (G.quests.side[id]) return false;
@@ -307,80 +309,156 @@ export function checkKillQuests(planetId) {
   }
 }
 
-// Головна сюжетна лінія
+// ---------- Головна сюжетна лінія ----------
 export function mainStage() { return MAIN_QUEST[Math.min(G.quests.main, MAIN_QUEST.length - 1)]; }
-export function fragCount() { return ['mercury', 'mars', 'neptune'].filter(p => G.quests.frag[p]).length; }
+export function keysCount() { return KEYS.filter(k => G.quests.keys[k.id]).length; }
+export function keysScanCount() { return G.quests.keysFound.length; }
+export function keyById(id) { return KEYS.find(k => k.id === id); }
 
-// Виклик інтерактивного об'єкта на поверхні (beacon/npc) — рухає сюжет
+function grantKey(keyId, planetId) {
+  const key = keyById(keyId);
+  if (!G.quests.keys[keyId]) {
+    G.quests.keys[keyId] = true;
+    Bus.emit('toast', { text: `ОТРИМАНО АРТЕФАКТ: ${key ? key.name : keyId} (${keysCount()}/6)`, cls: 'good', dur: 5200 });
+  }
+  if (planetId && !G.quests.keysFound.includes(planetId)) G.quests.keysFound.push(planetId);
+  addXp(150);
+  save(); Bus.emit('state-changed');
+}
+
+function unlockEarth() {
+  if (G.quests.earthUnlocked) return;
+  G.quests.earthUnlocked = true;
+  Bus.emit('toast', { text: 'ВІДКРИТО ПРИХОВАНЕ ПРИЗНАЧЕННЯ: ЗЕМЛЯ — шукайте на мапі нижче Ядра', cls: 'good', dur: 6000 });
+  save(); Bus.emit('state-changed');
+}
+
+// Фінальний вибір на Ядрі Нексуса
+export function chooseEnding(id) {
+  const e = ENDINGS.find(x => x.id === id) || ENDINGS[0];
+  G.quests.ending = e.id;
+  G.quests.main = 7;
+  gain({ coins: 3000, crystals: 100 });
+  addXp(300);
+  unlockEarth();
+  save(); Bus.emit('state-changed');
+  return e;
+}
+
+// Виклик beacon/chief на поверхні — рухає сюжет
 export function interactMain(targetPlanet, npcKind) {
-  const stage = mainStage();
   const idx = G.quests.main;
-  if (idx === 0 && targetPlanet === 'earth' && npcKind === 'chief') {
+
+  // m0 — доповідь Роуену
+  if (idx === 0 && targetPlanet === 'vesper_nova' && npcKind === 'chief') {
     G.quests.main = 1;
-    Bus.emit('toast', { text: 'СЮЖЕТ: Слід на Місяці', cls: 'good' });
+    Bus.emit('toast', { text: 'СЮЖЕТ: Перший Зоряний Ключ', cls: 'good' });
     addXp(80); save(); Bus.emit('state-changed');
     return {
-      title: 'Командир Кай',
-      text: 'Рейнджер, радий бачити. Напередодні Аванпост на Місяці перестав відповідати, а наші антени ловлять сигнал, що повторює твоє ім’я.\n\nВирушай на Місяць і проскануй Маяк-7. Імпульсну гвинтівку тобі залишив квартирмайстер — дрони біля посту не люблять гостей.',
-      actions: [{ label: 'Виконати', act: 'close' }],
+      title: 'Командир Роуен',
+      text: 'Легенде, наші антени ловлять передачу, що повторює старі слова: «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ’ЯТЬ ГАЛАКТИК».\n\nСтарі архіви вказують на руїни Херона — там спить Зоряний Ключ I. Вирушай. І візьми гвинтівку у квартирмайстра: руїни охороняють піратські дрони.',
+      actions: [{ label: 'Вирушити до Херона', act: 'close' }],
     };
   }
-  if (idx === 1 && targetPlanet === 'moon' && npcKind === 'beacon') {
+
+  // m1 — Ключ I на Хероні
+  if (idx === 1 && targetPlanet === 'vesper_kharon' && npcKind === 'beacon') {
+    grantKey('k1');
     G.quests.main = 2;
-    Bus.emit('toast', { text: 'СЮЖЕТ: Осколки сигналу (0/3)', cls: 'good' });
-    addXp(100); save(); Bus.emit('state-changed');
+    Bus.emit('toast', { text: 'СЮЖЕТ: Ключі II–IV (0/3)', cls: 'good' });
+    save(); Bus.emit('state-changed');
     return {
-      title: 'Маяк-7 · сканування',
-      text: 'Маяк тріщить помехами й розпадається на три потоки даних. Три координати: Меркурій. Марс. Нептун.\n\nСигнальні пости охороняють піратські дрони. Збери всі три осколки.',
+      title: 'Врата Херона · сканування',
+      text: 'Ключ входить у камінь, і руїни ожили на мить. Голос у голові: «ЗНАЙДЕШ РЕШТУ — ВІДКРИЄШ ШЛЯХ».\n\nТри координати: Елізіум у Целестії (Зір), Ванта в Обскурі (Гравітація), Сераф у Целестії (Пам’ять).',
       actions: [{ label: 'Прийняти', act: 'close' }],
     };
   }
-  if (idx === 2 && npcKind === 'beacon' && ['mercury', 'mars', 'neptune'].includes(targetPlanet)) {
-    if (G.quests.frag[targetPlanet]) {
-      return { title: 'Сигнальний пост', text: 'Осколок звідси вже зібрано.', actions: [{ label: 'Закрити', act: 'close' }] };
+
+  // m2 — три сканування
+  if (idx === 2 && npcKind === 'beacon' && ['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].includes(targetPlanet)) {
+    if (G.quests.keysFound.includes(targetPlanet)) {
+      return { title: 'Давні врата', text: 'Ключ звідси вже зібрано.', actions: [{ label: 'Закрити', act: 'close' }] };
     }
-    G.quests.frag[targetPlanet] = true;
-    const n = fragCount();
-    addXp(90);
-    if (n >= 3) { G.quests.main = 3; Bus.emit('toast', { text: 'УСІ ОСКОЛКИ ЗІБРАНО — повертайтесь на Землю', cls: 'good' }); }
-    else Bus.emit('toast', { text: `ОСКОЛОК ЗІБРАНО: ${n}/3`, cls: 'good' });
+    const keyId = { celestia_elysium: 'k2', obscura_vanta: 'k3', celestia_seraph: 'k4' }[targetPlanet];
+    grantKey(keyId, targetPlanet);
+    const n = keysScanCount();
+    if (n >= 3) { G.quests.main = 3; Bus.emit('toast', { text: 'УСІ ТРИ КЛЮЧІ ЗІБРАНО — повертайтесь на Нову Прайм', cls: 'good' }); }
+    else Bus.emit('toast', { text: `КЛЮЧІ ЗІБРАНО: ${n}/3`, cls: 'good' });
     save(); Bus.emit('state-changed');
     return {
-      title: 'Сигнальний пост',
-      text: `Осколок сигналу отримано (${n}/3).\n\nУ пам’яті посту — фрагмент чужого голосу: «...ЛЕ-ГЕН-ДА... ідентифікація підтверджена...»`,
+      title: 'Давні врата',
+      text: `Ключ отримано (${n}/3).\n\nУ відлунні скану — шепіт Старійшин: «МЕРЕЖА БУЛА МОСТОМ. НЕ ДОЗВОЛЬТЕ ЗРОБИТИ ЇЇ ЗБРОЄЮ».`,
       actions: [{ label: 'Прибрати', act: 'close' }],
     };
   }
-  if (idx === 3 && targetPlanet === 'earth' && npcKind === 'chief') {
+
+  // m3 — доповідь
+  if (idx === 3 && targetPlanet === 'vesper_nova' && npcKind === 'chief') {
     G.quests.main = 4;
-    G.quests.starKey = true;
-    Bus.emit('toast', { text: 'ОТРИМАНО АРТЕФАКТ: Зоряний Ключ I', cls: 'good' });
+    Bus.emit('toast', { text: 'СЮЖЕТ: Ключ Оріджина', cls: 'good' });
     addXp(150); save(); Bus.emit('state-changed');
     return {
-      title: 'Командир Кай',
-      text: 'Три осколки склалися в одне: сигнал — це клич про допомогу зі Станції Тіней на Нептуні. Той самий голос, що назвав тебе ЛЕГЕНДОЮ.\n\nБереги Зоряний Ключ I — без нього шифр Тіней не відкриється. Курс на Нептун.',
-      actions: [{ label: 'Вирушити', act: 'close' }],
+      title: 'Командир Роуен',
+      text: 'Чотири ключі зчепилися в одну мапу — вона веде до Оріджина, дев’ятої галактики. Там, на Арку — кораблі розміром із планету — тримають п’ятий ключ.\n\nОбережно: Імперія вже знає про тебе. Їхні флоти збираються біля Тітана.',
+      actions: [{ label: 'Курс на Оріджин', act: 'close' }],
     };
   }
-  if (idx === 4 && targetPlanet === 'neptune' && npcKind === 'beacon') {
+
+  // m4 — Ключ V на Арку
+  if (idx === 4 && targetPlanet === 'origin_ark' && npcKind === 'beacon') {
+    grantKey('k5');
     G.quests.main = 5;
-    gain({ coins: 3000, crystals: 100 });
-    addXp(300);
     save(); Bus.emit('state-changed');
     return {
-      title: 'Станція Тіней · Зоряний Ключ',
-      text: 'Ключ входить у шлюз, і темрява розступається. На екрані — обличчя: «Рейнджер LEGENDA. Ми довго тебе чекали».\n\nГоловна лінія завершена. Сектор легендний. Галактичний реєстр приймає твоє ім’я.\n\n(Вільний політ, торгівля та полювання на піратів тривають.)',
-      actions: [{ label: 'Завершити', act: 'close' }],
+      title: 'Машинне Ядро Арка',
+      text: 'Ядро прокидається від ключа, і коридори корабля-планети висвічуються вперше за тисячоліття.\n\nНа внутрішніх екранах — історія Старійшин і остання дорожня мапа: шостий ключ чекає на Вратах Терри, на Тері Новій.',
+      actions: [{ label: 'До Врат Терри', act: 'close' }],
     };
   }
+
+  // m5 — Ключ VI на Тері Новій
+  if (idx === 5 && targetPlanet === 'origin_terranova' && npcKind === 'beacon') {
+    grantKey('k6');
+    G.quests.main = 6;
+    save(); Bus.emit('state-changed');
+    return {
+      title: 'Врата Терри',
+      text: 'Шостий ключ стає на місце, і врата малюють у просторі блакитну крапку — координати Землі.\n\nЗалишився останній крок: Ядро Нексуса на Оріджині Прайм. Там вирішиться майбутнє дев’яти галактик.',
+      actions: [{ label: 'До Ядра Нексуса', act: 'close' }],
+    };
+  }
+
+  // m6 — фінальний вибір
+  if (idx === 6 && targetPlanet === 'origin_prime' && npcKind === 'beacon') {
+    return {
+      title: 'Ядро Нексуса · ОСТАТНЄ РІШЕННЯ',
+      text: 'Шість ключів стають у гнізда, і мережа оживає. Галактики чекають твого слова.\n\nОбери майбутнє — Земля відкриється за будь-якого вибору.',
+      actions: ENDINGS.map(e => ({ label: e.title, act: 'choose-ending', data: e.id })),
+    };
+  }
+
+  // m7 — епілог на Землі
+  if (idx === 7 && targetPlanet === EARTH_ID) {
+    G.quests.main = 8;
+    gain({ coins: 5000, crystals: 150 });
+    addXp(400);
+    save(); Bus.emit('state-changed');
+    const e = ENDINGS.find(x => x.id === G.quests.ending) || ENDINGS[0];
+    return {
+      title: 'ЗЕМЛЯ · ЕПІЛОГ',
+      text: `Океани. Хмаринки над Атлантикою. Мертві міста й живе небо.\n\nТвій фінал: «${e.title}» — ${e.desc}\n\nОригінальне Ядро Нексуса мовчки фіксує: ЛЕГЕНДА ПОВЕРНУЛАСЯ ДОДОМУ. Дякуємо, що грали. Вільний політ, торгівля й полювання на піратів тривають.`,
+      actions: [{ label: 'Завершити Легенду', act: 'close' }],
+    };
+  }
+
   return null;
 }
 
-// Діалог начальника станції (загальний)
+// Діалог начальника станції
 export function chiefDialog(planetId) {
   const p = planetById(planetId);
   const stage = mainStage();
-  const mainHint = stage.target === planetId ? `\n\nЗараз у фокусі: «${stage.title}» — ${stage.desc}` : '';
+  const mainHint = stage && stage.target === planetId ? `\n\nЗараз у фокусі: «${stage.title}» — ${stage.desc}` : '';
   return {
     title: p.chief,
     text: `Вітаю в ${p.station}, рейнджер. ${p.faction} контролює цей сектор.${mainHint}`,

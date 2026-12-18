@@ -1,148 +1,480 @@
 // ============================================================
-// LEGENDA SPACE — дані світу
-// Всесвіт успадковано з SPACE-STUDIES (IBONARIUM): палітри дев'яти
-// зон стали туманностями, планети носять реальні текстури
-// Solar System Scope (CC BY 4.0). Музика — альбом каналу
-// LAVANDA SPACE MUSIC з YouTube.
+// LEGENDA SPACE — COSMIC LEGEND: база всесвіту
+// 9 галактик · 54 світи · 6 Зоряних Ключів · Загублена Земля.
+// Всесвіт IBONARIUM GAMEWORK; палітри галактик — з референс-галереї
+// «Космічні фракції». Планети — детерміновані процедурні тіла
+// з текстурами Solar System Scope (CC BY 4.0) на ключовых мирах.
+// Ізометричні поселення збираються зі спрайтових сетів (Kenney CC0,
+// репозиторій legend) — світи будуємо процедурно.
 // ============================================================
 
 export const WORLD = {
-  sun: { radius: 220, color: '#ffdf9e', glowScale: 2400 },
-  bounds: 9800,
+  bounds: 12500,
+  dust: 2600,            // частинки космічного пилу (рух космосу)
 };
 
-// Палітри дев'яти зон галереї -> кольори далеких туманностей
-export const NEBULA_PALETTES = [
-  { id: 'amber',   name: 'Бурштинова',    nebA: '#ff8b03', nebB: '#9b3200', star: '#ffe3b0' },
-  { id: 'magenta', name: 'Магентова',     nebA: '#d027e5', nebB: '#6e03bd', star: '#ffd9f2' },
-  { id: 'emerald', name: 'Смарагдова',    nebA: '#00e793', nebB: '#007c6d', star: '#d2ffe8' },
-  { id: 'ice',     name: 'Крижана',       nebA: '#88c2ff', nebB: '#235bcb', star: '#eaf4ff' },
-  { id: 'crimson', name: 'Багряна',       nebA: '#ef0000', nebB: '#7c000f', star: '#ffc9b8' },
-  { id: 'white',   name: 'Перлова',       nebA: '#c9d7ee', nebB: '#96b2db', star: '#ffffff' },
-  { id: 'gold',    name: 'Сонячне золото',nebA: '#ffc84d', nebB: '#b5641a', star: '#fff3c4' },
-  { id: 'aqua',    name: 'Аквамаринова',  nebA: '#1cd0e0', nebB: '#0a6c86', star: '#ccf6ff' },
-  { id: 'rose',    name: 'Трояндова',     nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8' },
+// ------------------------------------------------------------
+// ФРАКЦІЇ (кольори — з галереї «Космічні фракції»)
+// ------------------------------------------------------------
+export const FACTIONS = {
+  'Терранський Союз':    { color: '#7ce0ff', desc: 'Людські колонії. Мета — повернутись додому й відновити зв’язок із Землею.' },
+  'Орбітальний Синдикат':{ color: '#ffc27c', desc: 'Торгова федерація. Контролює маршрути, ринки й рідкісні ресурси.' },
+  'Старійшини':          { color: '#8ef2a8', desc: 'Давня цивілізація, що створила Нексус. Береже технології мережі.' },
+  'Драксійська Імперія': { color: '#ff7869', desc: 'Мілітаристи. Полюють на Зоряні Ключі й панування над Нексусом.' },
+  'Дослідницький Альянс':{ color: '#9fdcff', desc: 'Вчені крижаного фронтира. Архіви, зразки, експедиції.' },
+  'Пірати Пустоти':      { color: '#ff5a4e', desc: 'Незалежні флотилії. Рейди, контрабанда, сховища.' },
+  'Давній Орден':        { color: '#ffdf8e', desc: 'Спадкоємці Старійшин. Храми, архіви, дипломатія.' },
+  'Орден Вимірів':       { color: '#c99aff', desc: 'Хранителі зламаних просторів. Досліджують Фрактуру.' },
+  'Штаб Нексуса':        { color: '#ffd76e', desc: 'Останні сили мережі Нексус біля Ядра.' },
+};
+
+// ------------------------------------------------------------
+// 9 ГАЛАКТИК — колір, газ, туманності
+// palette: nebA/nebB/nebC — шари газу, star — колір зір, sun — колір місцевого сонця
+// ------------------------------------------------------------
+export const GALAXIES = [
+  { id: 'vesper',   name: 'ВЕСПЕР',   tag: 'Перший сигнал',      chapter: 'I',
+    palette: { nebA: '#8b2ff0', nebB: '#e13cf0', nebC: '#2a0a6e', star: '#ffd9f2', sun: '#e8d4ff' }, GR: 5600, sunR: 70 },
+  { id: 'solaris',  name: 'СОЛАРИС',  tag: 'Золота війна',       chapter: 'II',
+    palette: { nebA: '#ffb845', nebB: '#ff7a1e', nebC: '#7c3200', star: '#fff3c4', sun: '#ffd98a' }, GR: 6400, sunR: 80 },
+  { id: 'verdant',  name: 'ВЕРДАНТ',  tag: 'Живий світ',         chapter: 'III',
+    palette: { nebA: '#28e07e', nebB: '#00c9b2', nebC: '#064a3a', star: '#d2ffe8', sun: '#c8ffd9' }, GR: 7100, sunR: 66 },
+  { id: 'inferno',  name: 'ІНФЕРНО',  tag: 'Імперія',            chapter: 'IV',
+    palette: { nebA: '#ff3524', nebB: '#c40f2e', nebC: '#4a0310', star: '#ffc9b8', sun: '#ffb08a' }, GR: 7800, sunR: 74 },
+  { id: 'cryon',    name: 'КРІОН',    tag: 'Крижаний архів',     chapter: 'V',
+    palette: { nebA: '#5fb8ff', nebB: '#2a7de0', nebC: '#0a2a66', star: '#eaf4ff', sun: '#bfe2ff' }, GR: 8400, sunR: 64 },
+  { id: 'obscura',  name: 'ОБСКУРА',  tag: 'Спостерігач',        chapter: 'VI',
+    palette: { nebA: '#7a3cf0', nebB: '#3a2aa0', nebC: '#12063a', star: '#cfc2ff', sun: '#a68cff' }, GR: 9000, sunR: 54 },
+  { id: 'celestia', name: 'ЦЕЛЕСТІЯ', tag: 'Старійшини',         chapter: 'VII',
+    palette: { nebA: '#fff2cf', nebB: '#ffd98a', nebC: '#8a7a9e', star: '#ffffff', sun: '#fff6dd' }, GR: 9600, sunR: 84 },
+  { id: 'fractura', name: 'ФРАКТУРА', tag: 'Розлом',             chapter: 'VIII',
+    palette: { nebA: '#e030c0', nebB: '#18d8c8', nebC: '#3a1070', star: '#ffd9f2', sun: '#e2b6ff' }, GR: 10200, sunR: 64 },
+  { id: 'origin',   name: 'ОРІДЖИН',  tag: 'Нексус',             chapter: 'IX',
+    palette: { nebA: '#1e6aff', nebB: '#ffc84d', nebC: '#0a1030', star: '#dfeaff', sun: '#cfe0ff' }, GR: 4300, sunR: 95 },
 ];
 
 // ------------------------------------------------------------
-// ПЛАНЕТИ (9 свiтiв-локацій + Сонце в центрі)
-// orbit — радіус орбіти, angle — кут розташування, y — вертикальний зсув
-// biome — кольори ізометричної землі, mult — множники цін товарів
+// ТИПИ СВІТІВ — біоми ізометрії, сети будівель, пропси, ціни
+// set — пул категорій bld_<cat>_i.png; props — спрайти декору
 // ------------------------------------------------------------
-export const PLANETS = [
-  {
-    id: 'mercury', name: 'МЕРКУРІЙ', station: 'Фортеця Геліос',
-    faction: 'Орбітальний Синдикат', danger: 1,
-    orbit: 1500, angle: 0.6, y: 60, r: 56,
-    tex: '2k_mercury.jpg', tint: '#e8dcc8', emissive: 0.14,
-    biome: { groundA: '#a89468', groundB: '#8f7c54', rock: '#6e5e40', decor: '#c9b98c', hazard: null, hazardName: '' },
-    mult: { crystal: 0.75, metal: 0.6, medkit: 1.25, fuel: 1.15, chip: 1.2, battery: 1.0 },
-    desc: 'Шахтарський світ Синдикату. Дешеві метали, крихка поверхня.',
-    chief: 'Бригадир Орн', trader: 'Торгівець Гасс', quest: 'sq_mercury', beacon: 'Сигнальний пост Меркурія',
-  },
-  {
-    id: 'venus', name: 'ВЕНЕРА', station: 'Вулкан-Пост',
-    faction: 'Драксійська Імперія', danger: 4,
-    orbit: 2150, angle: 2.4, y: -80, r: 62,
-    tex: '2k_venus_atmosphere.jpg', tint: '#ffd9c2', emissive: 0.16,
-    biome: { groundA: '#5c3527', groundB: '#46251a', rock: '#331a12', decor: '#e8763a', hazard: '#ff5a1e', hazardName: 'лава' },
-    mult: { crystal: 1.35, metal: 1.4, medkit: 0.8, fuel: 1.3, chip: 1.15, battery: 1.25 },
-    desc: 'Вулканічна імперія Драксіанів. Медпакети тут рятують життя.',
-    chief: 'Наглядач Ксел', trader: 'Імперський скупник', quest: 'sq_venus', beacon: null,
-  },
-  {
-    id: 'earth', name: 'ЗЕМЛЯ', station: 'Штаб LEGENDA',
-    faction: 'Терранський Союз', danger: 0,
-    orbit: 2900, angle: 4.1, y: 0, r: 66, moon: true,
-    tex: '2k_earth_daymap.jpg', tint: '#cfe8ff', emissive: 0.15,
+export const TYPE_DEF = {
+  terran: {
+    tint: '#d6ecff', emissive: 0.14, rMin: 30, rMax: 38,
     biome: { groundA: '#3e7c3a', groundB: '#2f6330', rock: '#5a6b4a', decor: '#7fce5e', hazard: '#1c5f9e', hazardName: 'вода' },
+    set: ['khrus', 'panel9', 'moderna', 'shop1', 'market', 'school', 'admin3', 'tower16'],
+    props: ['tree_o', 'tree_o2', 'tree_chestnut', 'bush', 'lamp', 'bench_r', 'fountain', 'crate', 'flowerbed'],
     mult: { crystal: 1.0, metal: 1.0, medkit: 1.0, fuel: 1.0, chip: 1.0, battery: 1.0 },
-    desc: 'Домашній світ. Штаб Рейнджерів і командир Кай.',
-    chief: 'Командир Кай', trader: 'Квартирмайстер Іра', quest: null, beacon: null,
   },
-  {
-    id: 'moon', name: 'МІСЯЦЬ', station: 'Місячний Аванпост',
-    faction: 'Дослідницький Альянс', danger: 1,
-    orbit: 2900, angle: 4.1, y: 0, moonOf: 'earth', moonDist: 520, r: 26,
-    tex: '2k_moon.jpg', tint: '#d9d9d9', emissive: 0.2,
-    biome: { groundA: '#9a9a94', groundB: '#7f7f7a', rock: '#63625e', decor: '#c5c4bd', hazard: null, hazardName: '' },
-    mult: { crystal: 0.9, metal: 0.85, medkit: 1.1, fuel: 1.2, chip: 0.9, battery: 0.9 },
-    desc: 'Аванпост Альянсу. Саме тут мовчить загублений маяк.',
-    chief: 'Доктор Лін', trader: 'Інженер Юн', quest: 'sq_moon', beacon: 'Маяк-7',
+  desert: {
+    tint: '#ffcf9e', emissive: 0.15, rMin: 26, rMax: 34,
+    biome: { groundA: '#a89468', groundB: '#8f7c54', rock: '#6e5e40', decor: '#e8c27c', hazard: '#c96a1e', hazardName: 'піщаний вихор' },
+    set: ['factory', 'garage', 'warehouse_b', 'stalin', 'zhek', 'shop1', 'ind_hangar'],
+    props: ['mtn_rock', 'mtn_rock2', 'tank', 'crate2', 'container_r', 'lamp_b', 'fpipe_h', 'antenna'],
+    mult: { crystal: 0.8, metal: 0.7, medkit: 1.25, fuel: 1.2, chip: 1.15, battery: 1.0 },
   },
-  {
-    id: 'mars', name: 'МАРС', station: 'Колонія Арес',
-    faction: 'Марсіанські Колоністи', danger: 3,
-    orbit: 3600, angle: 5.6, y: 110, r: 52,
-    tex: '2k_mars.jpg', tint: '#ffcdb2', emissive: 0.14,
-    biome: { groundA: '#a5502e', groundB: '#8a3f22', rock: '#5e2c18', decor: '#d98850', hazard: null, hazardName: '' },
-    mult: { crystal: 1.1, metal: 1.25, medkit: 0.9, fuel: 0.85, chip: 1.0, battery: 1.0 },
-    desc: 'Колоністи копають червоні каньйони. Пірати люблять ці каньйони.',
-    chief: 'Президент Тара', trader: 'Барахольник Джо', quest: 'sq_mars', beacon: 'Сигнальний пост Марса',
+  ocean: {
+    tint: '#bfe0ff', emissive: 0.18, rMin: 28, rMax: 36,
+    biome: { groundA: '#3a7a5e', groundB: '#2c614c', rock: '#4e6e5e', decor: '#7fe0c8', hazard: '#10406e', hazardName: 'глибина' },
+    set: ['dacha1', 'dacha2', 'villa_r', 'pech_villa', 'shop2', 'moderna'],
+    props: ['tree_willow', 'tree_park', 'bush', 'boat_row', 'boat_fish', 'buoy', 'pier_w', 'fence_park'],
+    mult: { crystal: 1.1, metal: 0.9, medkit: 1.1, fuel: 1.0, chip: 1.0, battery: 1.05 },
   },
-  {
-    id: 'jupiter', name: 'ЮПІТЕР', station: 'Дрейфова Платформа',
-    faction: 'Пірати Пустоти', danger: 5,
-    orbit: 4500, angle: 1.5, y: -140, r: 132,
-    tex: '2k_jupiter.jpg', tint: '#ffd9a6', emissive: 0.12, moons: 2,
-    biome: { groundA: '#8a6a48', groundB: '#6e5338', rock: '#4e3a26', decor: '#d9a668', hazard: 'void', hazardName: 'пропасть' },
-    mult: { crystal: 0.7, metal: 1.5, medkit: 1.5, fuel: 0.9, chip: 0.85, battery: 0.8 },
-    desc: 'Плавучі платформи Піратів Пустоти. Максимальна небезпека.',
-    chief: 'Капітан Вух', trader: 'Контрабандист Кіо', quest: null, beacon: null,
+  ice: {
+    tint: '#d8f2ff', emissive: 0.2, rMin: 26, rMax: 34,
+    biome: { groundA: '#9ec8e8', groundB: '#7fb2d8', rock: '#5a88a8', decor: '#e8f8ff', hazard: '#2e86c9', hazardName: 'крижана щілина' },
+    set: ['panel9b', 'cool_b', 'glass', 'stalin', 'khrus', 'clinic'],
+    props: ['mtn_rock3', 'pine', 'mtn_rock', 'lamp', 'barric_win', 'crate'],
+    mult: { crystal: 0.65, metal: 1.0, medkit: 1.2, fuel: 0.8, chip: 1.1, battery: 0.85 },
   },
-  {
-    id: 'saturn', name: 'САТУРН', station: 'Золота Тераса',
-    faction: 'Давній Орден', danger: 2,
-    orbit: 5400, angle: 3.3, y: 150, r: 112, rings: true,
-    tex: '2k_saturn.jpg', tint: '#ffe9b3', emissive: 0.12,
-    biome: { groundA: '#c9a95c', groundB: '#a8894a', rock: '#7c6432', decor: '#ffe9a0', hazard: 'void', hazardName: 'пропасть' },
-    mult: { crystal: 1.2, metal: 0.9, medkit: 1.0, fuel: 1.1, chip: 1.4, battery: 1.1 },
-    desc: 'Золоті тераси Давнього Ордена над кільцями.',
-    chief: 'Пріор Солай', trader: 'Літург Овен', quest: 'sq_saturn', beacon: null,
+  volcanic: {
+    tint: '#ffab84', emissive: 0.22, rMin: 24, rMax: 32,
+    biome: { groundA: '#5c3527', groundB: '#46251a', rock: '#331a12', decor: '#ff7a3a', hazard: '#ff5a1e', hazardName: 'лава' },
+    set: ['factory2', 'tec_hall', 'cool_b', 'factory', 'garage', 'ind_hangar'],
+    props: ['chimney', 'tank', 'fmachine', 'fboiler', 'fpipe_valve', 'crate3', 'container_r', 'mtn_rock2'],
+    mult: { crystal: 1.3, metal: 1.35, medkit: 0.85, fuel: 1.25, chip: 1.1, battery: 1.2 },
   },
-  {
-    id: 'uranus', name: 'УРАН', station: 'Кріо-База',
-    faction: 'Крижаний Альянс', danger: 2,
-    orbit: 6100, angle: 0.1, y: -60, r: 78, procTex: 'ice',
-    tex: null, tint: '#bff0ff', emissive: 0.18,
-    biome: { groundA: '#7cc4dd', groundB: '#5da3c2', rock: '#3e7c96', decor: '#d8f4ff', hazard: '#3ea6c9', hazardName: 'крижана щілина' },
-    mult: { crystal: 0.65, metal: 1.0, medkit: 1.2, fuel: 0.75, chip: 1.1, battery: 0.85 },
-    desc: 'Крижані поля Альянсу. Дешеві кристали й паливо.',
-    chief: 'Гідролог Сніг', trader: 'Купець Вітер', quest: 'sq_uranus', beacon: null,
+  jungle: {
+    tint: '#c2f0c8', emissive: 0.16, rMin: 28, rMax: 36,
+    biome: { groundA: '#2e6e3a', groundB: '#22582c', rock: '#3e5e3a', decor: '#a8ff6e', hazard: '#7e2ea0', hazardName: 'спори в повітрі' },
+    set: ['dacha1', 'dacha3', 'cottage2_b', 'villa_r', 'shop2', 'market'],
+    props: ['tree_o', 'pine', 'tree_lime', 'tree_willow', 'bush', 'bush', 'flowerbed', 'fence_park'],
+    mult: { crystal: 1.0, metal: 0.85, medkit: 1.3, fuel: 0.95, chip: 0.9, battery: 1.0 },
   },
-  {
-    id: 'neptune', name: 'НЕПТУН', station: 'Станція Тіней',
-    faction: 'Порядок Вимірів', danger: 4,
-    orbit: 6800, angle: 2.0, y: 90, r: 74,
-    tex: '2k_neptune.jpg', tint: '#a6c4ff', emissive: 0.2,
-    biome: { groundA: '#2e4a8e', groundB: '#223a72', rock: '#16265c', decor: '#6e8fe0', hazard: '#12083c', hazardName: 'темний розлом' },
-    mult: { crystal: 1.4, metal: 1.2, medkit: 1.3, fuel: 1.25, chip: 0.7, battery: 1.2 },
-    desc: 'Край відомого космосу. Станція Тіней зберігає таємницю сигналу.',
-    chief: 'Оракул Вейл', trader: 'Тінь Маро', quest: null, beacon: 'Сигнальний пост Нептуна',
+  rocky: {
+    tint: '#d8c8b8', emissive: 0.12, rMin: 22, rMax: 30,
+    biome: { groundA: '#8a7a68', groundB: '#6e6254', rock: '#4e4438', decor: '#a89878', hazard: null, hazardName: '' },
+    set: ['garage', 'warehouse_b', 'depo_m', 'tec_hall', 'stalin'],
+    props: ['mtn_rock', 'mtn_rock2', 'mtn_rock3', 'cone', 'pallet_r', 'planks_r', 'crate'],
+    mult: { crystal: 0.9, metal: 1.4, medkit: 1.0, fuel: 0.9, chip: 0.9, battery: 1.0 },
   },
+  toxic: {
+    tint: '#d8e88a', emissive: 0.2, rMin: 24, rMax: 32,
+    biome: { groundA: '#6e7a3a', groundB: '#55622c', rock: '#3e441e', decor: '#d8f06e', hazard: '#9ec41e', hazardName: 'кислотний туман' },
+    set: ['factory', 'factory2', 'depo_m', 'garage', 'zhek'],
+    props: ['chimney', 'fpipe_h', 'fpipe_valve', 'tank', 'dumpster', 'barric_door', 'mtn_rock'],
+    mult: { crystal: 1.15, metal: 1.1, medkit: 1.45, fuel: 1.1, chip: 1.0, battery: 1.1 },
+  },
+  crystal: {
+    tint: '#d0c2ff', emissive: 0.3, rMin: 22, rMax: 30,
+    biome: { groundA: '#5e4e8e', groundB: '#483a72', rock: '#342a56', decor: '#b88aff', hazard: '#7e3aff', hazardName: 'енергетичне поле' },
+    set: ['glass', 'moderna', 'admin4', 'buscenter'],
+    props: ['bcolumn', 'light_d', 'bpipe', 'mtn_rock2', 'antenna'],
+    mult: { crystal: 1.5, metal: 0.9, medkit: 1.0, fuel: 1.0, chip: 1.2, battery: 1.3 },
+  },
+  gas: {
+    tint: '#ffd9a6', emissive: 0.14, rMin: 40, rMax: 52,
+    biome: { groundA: '#8a6a48', groundB: '#6e5338', rock: '#4e3a26', decor: '#ffcf8a', hazard: 'void', hazardName: 'пропасть' },
+    set: ['ind_hangar', 'hangar', 'garage', 'busdepot_b', 'tec_hall'],
+    props: ['antenna', 'bpipe', 'fbox', 'crate2', 'tank', 'barr_s'],
+    mult: { crystal: 0.75, metal: 1.5, medkit: 1.4, fuel: 0.9, chip: 0.85, battery: 0.8 },
+  },
+  anomaly: {
+    tint: '#b0a0e8', emissive: 0.3, rMin: 22, rMax: 30,
+    biome: { groundA: '#3a3a6e', groundB: '#2a2a54', rock: '#1e1e42', decor: '#8a7aff', hazard: '#4a1ea8', hazardName: 'розлом' },
+    set: ['hist2', 'admin4', 'old_manor', 'glass'],
+    props: ['bcolumn', 'bpipe', 'light_d', 'mtn_rock3', 'antenna', 'lamp_b'],
+    mult: { crystal: 1.35, metal: 1.0, medkit: 1.15, fuel: 1.0, chip: 1.4, battery: 1.15 },
+  },
+  ancient: {
+    tint: '#f2e2b8', emissive: 0.2, rMin: 26, rMax: 34,
+    biome: { groundA: '#a89868', groundB: '#8e7e50', rock: '#6e5e38', decor: '#ffe9a0', hazard: '#3a6e9e', hazardName: 'стародавня пастка' },
+    set: ['hist2', 'hist3', 'old_manor', 'khres_grand', 'podil_merch', 'hist2b'],
+    props: ['tree_park', 'fountain', 'flowerbed', 'park_lamp', 'bcolumn', 'park_gate', 'mtn_rock'],
+    mult: { crystal: 1.2, metal: 0.8, medkit: 1.0, fuel: 1.0, chip: 1.3, battery: 1.0 },
+  },
+  artificial: {
+    tint: '#cfe2f2', emissive: 0.26, rMin: 28, rMax: 36,
+    biome: { groundA: '#5e6e7e', groundB: '#4a5866', rock: '#34404e', decor: '#7ce0ff', hazard: '#1e2e3e', hazardName: 'енергетичний канал' },
+    set: ['glass', 'buscenter', 'tower16', 'moderna', 'admin4', 'office_c'],
+    props: ['lamp_b', 'light_d', 'bcolumn', 'bpipe', 'antenna', 'crate3'],
+    mult: { crystal: 1.1, metal: 1.2, medkit: 1.0, fuel: 0.9, chip: 1.45, battery: 1.2 },
+  },
+  military: {
+    tint: '#e8b8a8', emissive: 0.14, rMin: 24, rMax: 32,
+    biome: { groundA: '#6e5a4a', groundB: '#584638', rock: '#3e3026', decor: '#c98a5e', hazard: '#c94a1e', hazardName: 'мінне поле' },
+    set: ['hangar', 'ind_hangar', 'garage', 'busdepot_b', 'warehouse_b', 'tec_hall'],
+    props: ['barr', 'barric_win', 'barric_win2', 'barric_door', 'antenna', 'cone', 'tank', 'barr_s', 'fence'],
+    mult: { crystal: 0.85, metal: 1.3, medkit: 1.2, fuel: 1.15, chip: 0.95, battery: 1.25 },
+  },
+  trade: {
+    tint: '#ffe2b8', emissive: 0.18, rMin: 28, rMax: 36,
+    biome: { groundA: '#c9a95c', groundB: '#a8894a', rock: '#7c6432', decor: '#ffe9a0', hazard: null, hazardName: '' },
+    set: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'gum_b'],
+    props: ['lamp', 'bench_r', 'awning_r', 'crate', 'crate2', 'crate3', 'container_r', 'fountain', 'lamp_b'],
+    mult: { crystal: 0.95, metal: 0.95, medkit: 0.95, fuel: 0.85, chip: 0.85, battery: 0.9 },
+  },
+};
+
+// ------------------------------------------------------------
+// 54 СВІТИ + ПРИХОВАНА ЗЕМЛЯ
+// [id, name, type, orbit, angle, y, r, station, chief, trader, desc]
+// main — головна планета галактики
+// ------------------------------------------------------------
+const WORLD_ROWS = [
+  // I ВЕСПЕР
+  { g: 'vesper', id: 'vesper_nova', name: 'НОВА ПРАЙМ', type: 'terran', main: true, orbit: 900, angle: 0.5, y: 40, r: 38,
+    station: 'База Висадка', chief: 'Командир Роуен', trader: 'Квартирмайстер Іра',
+    desc: 'Перше людське поселення у Всесвіті. Штаб рейнджерів і точка відліку Легенди.', tex: '2k_earth_daymap.jpg' },
+  { g: 'vesper', id: 'vesper_aster', name: 'АСТЕР', type: 'rocky', orbit: 1450, angle: 1.7, y: -70, r: 24,
+    station: 'Покинутий Порт', chief: 'Смотритель Дан', trader: 'Мародер Кіо',
+    desc: 'Занедбана колонія. Коридори мовчать, вантажі лежать там, де їх кинули.' },
+  { g: 'vesper', id: 'vesper_morra', name: 'МОРРА', type: 'desert', orbit: 1900, angle: 3.0, y: 90, r: 28,
+    station: 'Шахтарський Рудник', chief: 'Бригадир Орн', trader: 'Торгівець Гасс',
+    desc: 'Пустельний видобувний світ Синдикату. Дешеві метали, дороги — з пилу.', quest: 'sq_morra', beacon: 'Сигнальний пост Морри' },
+  { g: 'vesper', id: 'vesper_velis', name: 'ВЕЛІС', type: 'ocean', orbit: 1300, angle: 4.3, y: -110, r: 30,
+    station: 'Плавучі Доки', chief: 'Адмірал Тесс', trader: 'Купець Ліман',
+    desc: 'Океанічна планета. Міста стоять на понтоках, риба світиться вночі.' },
+  { g: 'vesper', id: 'vesper_kharon', name: 'ХАРОН', type: 'ancient', orbit: 1750, angle: 5.4, y: 120, r: 27,
+    station: 'Руїни Хэрона', chief: 'Археолог Майя', trader: 'Антиквар Сет',
+    desc: 'Давні руїни Старійшин. Саме тут спить перший Зоряний Ключ.', beacon: 'Врата Хэрона' },
+  { g: 'vesper', id: 'vesper_nox', name: 'НОКС', type: 'anomaly', orbit: 2100, angle: 0.9, y: -40, r: 23,
+    station: 'Станція Спостереження', chief: 'Оракул Вейл', trader: 'Тінь Маро',
+    desc: 'Світ-аномалія. Час тут тече вбік, а сигнал іде звідусіль і нізвідки.' },
+
+  // II СОЛАРИС
+  { g: 'solaris', id: 'solaris_aurelion', name: 'АУРЕЛІОН', type: 'trade', main: true, orbit: 950, angle: 2.2, y: -60, r: 34,
+    station: 'Золотий Базар', chief: 'Магнат Оро', trader: 'Пріор Солай',
+    desc: 'Торгова столиця Синдикату. Ціни тут блищать, як місцеве сонце.' },
+  { g: 'solaris', id: 'solaris_ignis', name: 'ІГНІС', type: 'volcanic', orbit: 1500, angle: 3.6, y: 100, r: 27,
+    station: 'Енергетичні Печі', chief: 'Наглядач Ксел', trader: 'Імперський скупник',
+    desc: 'Вулканічна енергетика. Медпакети тут рятують життя щодня.', quest: 'sq_ignis' },
+  { g: 'solaris', id: 'solaris_helion', name: 'ГЕЛІОН', type: 'desert', orbit: 1850, angle: 5.0, y: -90, r: 28,
+    station: 'Сонячна Ферма', chief: 'Пріор Гелія', trader: 'Барахольник Джо',
+    desc: 'Сонячна пустеля. Панелі до горизонту, вода — на вагу золота.' },
+  { g: 'solaris', id: 'solaris_ceres', name: 'ЦЕРЕС', type: 'rocky', orbit: 1350, angle: 0.7, y: 60, r: 25,
+    station: 'Мінеральний Двір', chief: 'Бригадир Юм', trader: 'Скупник Вад',
+    desc: 'Мінеральне багатство Соляриса. Конвої часто губляться в піратських рейдах.' },
+  { g: 'solaris', id: 'solaris_orbis', name: 'ОРБІС', type: 'trade', orbit: 1750, angle: 1.6, y: -30, r: 30,
+    station: 'Кільцева Біржа', chief: 'Брокер Нає', trader: 'Торгівець Гасс',
+    desc: 'Планета-ринок. Тут можна продати все, аж до власного корабля.', quest: 'sq_orbis' },
+  { g: 'solaris', id: 'solaris_pyra', name: 'ПІРА', type: 'volcanic', orbit: 2050, angle: 4.0, y: 130, r: 26,
+    station: 'Нестабільний Пост', chief: 'Начальник Фло', trader: 'Контрабандист Кіо',
+    desc: 'Нестабільна зоряна зона. Приливні хвилі плазми — щогодини.' },
+
+  // III ВЕРДАНТ
+  { g: 'verdant', id: 'verdant_eden9', name: 'ЕДЕН-9', type: 'jungle', main: true, orbit: 900, angle: 3.8, y: 50, r: 34,
+    station: 'Купольний Сад', chief: 'Дослідниця Флора', trader: 'Ботанік Рут',
+    desc: 'Джунглі, що дихають. Купола міст приховують біологічні таємниці.' },
+  { g: 'verdant', id: 'verdant_flora', name: 'ФЛОРА', type: 'jungle', orbit: 1400, angle: 5.1, y: -80, r: 27,
+    station: 'Зеленава', chief: 'Лісничий Оак', trader: 'Травник Іва',
+    desc: 'Джунглевий світ. Рослини тут шепочуть, якщо слухати довше.' },
+  { g: 'verdant', id: 'verdant_mycel', name: 'МИЦЕЛЬ', type: 'jungle', orbit: 1800, angle: 0.3, y: 110, r: 26,
+    station: 'Спорна Лабораторія', chief: 'Мікор Фунг', trader: 'Споролог Пень',
+    desc: 'Грибний світ. Мережа міцелію старіша за будь-яку цивілізацію.' },
+  { g: 'verdant', id: 'verdant_thalos', name: 'ТАЛОС', type: 'ocean', orbit: 1500, angle: 1.9, y: -120, r: 31,
+    station: 'Підводні Вежі', chief: 'Гідролог Сніг', trader: 'Дайвер Кор',
+    desc: 'Океанічна цивілізація. Вежі світяться крізь тисячу метрів води.', quest: 'sq_thalos' },
+  { g: 'verdant', id: 'verdant_virex', name: 'ВІРЕКС', type: 'toxic', orbit: 1900, angle: 3.1, y: 80, r: 24,
+    station: 'Карантинний Кордон', chief: 'Лікар Ксі', trader: 'Медбрат Уро',
+    desc: 'Небезпечний біологічний світ. Карантин тримається на честі дронів.' },
+  { g: 'verdant', id: 'verdant_sylva', name: 'СИЛЬВА', type: 'jungle', orbit: 2100, angle: 4.6, y: -50, r: 25,
+    station: 'Дикий Аванпост', chief: 'Слідопит Гар', trader: 'Збирач Мох',
+    desc: 'Дика природа без кінця. Тут навіть компас росте з дерева.' },
+
+  // IV ІНФЕРНО
+  { g: 'inferno', id: 'inferno_draxus', name: 'ДРАКСУС', type: 'volcanic', main: true, orbit: 950, angle: 5.6, y: -60, r: 35,
+    station: 'Імперська Цитадель', chief: 'Генерал Дракс', trader: 'Зброяр Кров',
+    desc: 'Серце Драксійської Імперії. Гарнізони, вежі, і жерло вулкана за палацом.' },
+  { g: 'inferno', id: 'inferno_vulcan', name: 'ВУЛКАН', type: 'volcanic', orbit: 1500, angle: 0.9, y: 90, r: 28,
+    station: 'Заводські Поля', chief: 'Майстер Ковад', trader: 'Скупник Шлак',
+    desc: 'Індустріальний вулканічний світ. Імперія кує тут свої флоти.', quest: 'sq_vulcan' },
+  { g: 'inferno', id: 'inferno_scorn', name: 'СКОРН', type: 'military', orbit: 1850, angle: 2.3, y: -100, r: 27,
+    station: 'Військова Фортеця', chief: 'Полковник Гейл', trader: 'Інтендант Стал',
+    desc: 'Фортеця імперії. Радари, бараки, і жодної зайвої деталі декору.' },
+  { g: 'inferno', id: 'inferno_mord', name: 'МОРД', type: 'rocky', orbit: 1400, angle: 3.7, y: 70, r: 24,
+    station: 'Поле Битви', chief: 'Ветеран Кора', trader: 'Трофейщик Вольт',
+    desc: 'Руїни минулих битв. Металошлами тут дорожчий за хліб.', quest: 'sq_mord' },
+  { g: 'inferno', id: 'inferno_ashen', name: 'ЕШЕН', type: 'toxic', orbit: 1750, angle: 4.9, y: -40, r: 25,
+    station: 'Попеляста Колонія', chief: 'Пріор Ір', trader: 'Зольник Прах',
+    desc: 'Колонія попелу. Небо сіре, вантажівки білі, надії чорні.' },
+  { g: 'inferno', id: 'inferno_rift', name: 'РОЗЛОМ', type: 'anomaly', orbit: 2050, angle: 1.3, y: 120, r: 23,
+    station: 'Розвідвузол', chief: 'Провідник Тінь', trader: 'Торгівець Ір',
+    desc: 'Простір тріскається тут по швах. Дрони губляться в повітрі.' },
+
+  // V КРІОН
+  { g: 'cryon', id: 'cryon_frostheim', name: 'ФРОСТХАЙМ', type: 'ice', main: true, orbit: 950, angle: 1.1, y: 60, r: 33,
+    station: 'Крижана Столиця', chief: 'Гідролог Айс', trader: 'Купець Вітер',
+    desc: 'Столиця крижаного фронтиру. Купола, льодосховища, гарячий чай.' },
+  { g: 'cryon', id: 'cryon_glacis', name: 'ГЛАКІС', type: 'ice', orbit: 1500, angle: 2.5, y: -80, r: 26,
+    station: 'Гірничий Крила', chief: 'Провідник Юр', trader: 'Льодоруб Кріс',
+    desc: 'Змерзлі гори. Траншеї довбуть прямо в льодовику.' },
+  { g: 'cryon', id: 'cryon_boreal', name: 'БОРЕАЛ', type: 'ice', orbit: 1800, angle: 3.9, y: 100, r: 28,
+    station: 'Сніжне Місто', chief: 'Мер Бореал', trader: 'Крамниця Снігу',
+    desc: 'Засніжена цивілізація. Ліхтарі горять цілодобово — ніч тут довга.' },
+  { g: 'cryon', id: 'cryon_nival', name: 'НІВАЛ', type: 'ice', orbit: 1450, angle: 5.2, y: -50, r: 24,
+    station: 'Льодова Станція', chief: 'Керівник Мару', trader: 'Полярник Зен',
+    desc: 'Глетчеровий світ. Під кілометром льоду — стародавні коридори.' },
+  { g: 'cryon', id: 'cryon_abyss', name: 'АБІС', type: 'ocean', orbit: 1900, angle: 0.5, y: -110, r: 26,
+    station: 'Підльодний Порт', chief: 'Капітан Проруб', trader: 'Купець Вітер',
+    desc: 'Океан під шаром льоду. Чим глибше — тим гучніше мовчання.' },
+  { g: 'cryon', id: 'cryon_zero', name: 'ЗЕРО', type: 'artificial', orbit: 2100, angle: 2.0, y: 40, r: 25,
+    station: 'Заморожена Станція', chief: 'Доктор Лін', trader: 'Інженер Юн',
+    desc: 'Штучна станція вічного холоду. Архіви тут не тануть тисячоліттями.', quest: 'sq_zero', beacon: 'Крижаний Архів' },
+
+  // VI ОБСКУРА
+  { g: 'obscura', id: 'obscura_umbra', name: 'УМБРА', type: 'anomaly', main: true, orbit: 900, angle: 4.4, y: -70, r: 30,
+    station: 'Тіньова Пристань', chief: 'Капітан Вух', trader: 'Контрабандист Кіо',
+    desc: 'Столиця Піратів Пустоти. Лампи тут горять лише для своїх.' },
+  { g: 'obscura', id: 'obscura_eclipse', name: 'ЕКЛІПС', type: 'anomaly', orbit: 1400, angle: 5.8, y: 80, r: 23,
+    station: 'Пост Вимірювань', chief: 'Астроном Нуль', trader: 'Продавець Мла',
+    desc: 'Вічна темрява. Зорі тут не сходили ні разу за всю історію.' },
+  { g: 'obscura', id: 'obscura_phantom', name: 'ФАНТОМ', type: 'anomaly', orbit: 1750, angle: 1.0, y: -90, r: 22,
+    station: 'Сигнальна Вежа', chief: 'Медіум Сон', trader: 'Пастір Ехо',
+    desc: 'Тут бачать те, чого нема. Спостерігач дивиться звідси.' },
+  { g: 'obscura', id: 'obscura_null', name: 'НУЛЬ', type: 'rocky', orbit: 1500, angle: 2.4, y: 60, r: 22,
+    station: 'Порожній Дім', chief: 'Смотритель Пусто', trader: 'Оцінювач Мало',
+    desc: 'Здається порожнім. Це не завжди так, і це не завжди добре.' },
+  { g: 'obscura', id: 'obscura_echo', name: 'ЕХО', type: 'crystal', orbit: 1850, angle: 3.6, y: -40, r: 24,
+    station: 'Ретранслятор', chief: 'Оператор Сигнал', trader: 'Тінь Маро',
+    desc: 'Планета передає сигнал. Ніхто не знає — кому і чому саме тут.' },
+  { g: 'obscura', id: 'obscura_vanta', name: 'ВАНТА', type: 'crystal', orbit: 2050, angle: 5.0, y: 110, r: 25,
+    station: 'Гравітаційний Вузол', chief: 'Фізик Гравій', trader: 'Торгівець Вага',
+    desc: 'Незвична гравітація. Третій Зоряний Ключ спить у її колисці.', beacon: 'Гравітаційні Врата' },
+
+  // VII ЦЕЛЕСТІЯ
+  { g: 'celestia', id: 'celestia_astraeum', name: 'АСТРЕУМ', type: 'ancient', main: true, orbit: 950, angle: 0.2, y: 50, r: 34,
+    station: 'Золотий Престол', chief: 'Пріор Солай', trader: 'Літург Овен',
+    desc: 'Світлива столиця Старійшин. Архітектура, що старше мови.' },
+  { g: 'celestia', id: 'celestia_elysium', name: 'ЕЛІЗІУМ', type: 'artificial', orbit: 1500, angle: 1.5, y: -60, r: 30,
+    station: 'Досконала Місто', chief: 'Архонт Сяйво', trader: 'Куратор Ясно',
+    desc: 'Цивілізація, що досягла досконалості. І занудьгує від цього.', beacon: 'Врата Зору' },
+  { g: 'celestia', id: 'celestia_solum', name: 'СОЛУМ', type: 'ancient', orbit: 1850, angle: 2.9, y: 90, r: 27,
+    station: 'Давні Храми', chief: 'Жрець Тихо', trader: 'Паломник Амен',
+    desc: 'Храмовий світ. Кожен камінь тут — сторінка втраченої книги.' },
+  { g: 'celestia', id: 'celestia_lyra', name: 'ЛІРА', type: 'crystal', orbit: 1450, angle: 4.2, y: -100, r: 24,
+    station: 'Акустична Вежа', chief: 'Композитор Тон', trader: 'Музикант Клав',
+    desc: 'Планета звучить. Мости тут настроєні на лад вітру.' },
+  { g: 'celestia', id: 'celestia_axiom', name: 'АКСІОМ', type: 'artificial', orbit: 1800, angle: 5.5, y: 70, r: 26,
+    station: 'Дослідний Ринг', chief: 'Професор Аксі', trader: 'Лаборант Гіпо',
+    desc: 'Наукова планета Ордена. Тут доводять навіть те, що очевидно.' },
+  { g: 'celestia', id: 'celestia_seraph', name: 'СЕРАФ', type: 'ancient', orbit: 2050, angle: 1.0, y: -30, r: 25,
+    station: 'Давній Архів', chief: 'Бібліотекар Сторіж', trader: 'Переписувач Чорнило',
+    desc: 'Останній архів Старійшин. Четвертий Ключ лежить під престолом.', beacon: 'Архів Пам’яті' },
+
+  // VIII ФРАКТУРА
+  { g: 'fractura', id: 'fractura_paradox', name: 'ПАРАДОКС', type: 'anomaly', main: true, orbit: 900, angle: 2.8, y: -80, r: 30,
+    station: 'Зламаний Рінг', chief: 'Провідник Стир', trader: 'Торгівець Вузол',
+    desc: 'Столиця зламаних просторів. Тут схід одночасно захід і обидва — неправда.' },
+  { g: 'fractura', id: 'fractura_split', name: 'СПЛІТ', type: 'rocky', orbit: 1450, angle: 4.1, y: 90, r: 24,
+    station: 'Розколотий Порт', chief: 'Половинка Два', trader: 'Купець Ціле',
+    desc: 'Світ, що розколовся. Половини досі сперечаються, чия orbita істинна.' },
+  { g: 'fractura', id: 'fractura_mirror', name: 'МІРРОР', type: 'crystal', orbit: 1800, angle: 5.5, y: -100, r: 25,
+    station: 'Дзеркальна Пристань', chief: 'Відблеск Перш', trader: 'Продавець Відлунь',
+    desc: 'Альтернативні реальності. Твій двійник тут, і він не дуже ввічливий.' },
+  { g: 'fractura', id: 'fractura_drift', name: 'ДРІФТ', type: 'anomaly', orbit: 1500, angle: 0.6, y: 60, r: 23,
+    station: 'Дрейфуюча База', chief: 'Шкіпатель Хвиля', trader: 'Течією Товар',
+    desc: 'Нестабільна орбіта. Мапу доводиться перемальовувати щоранку.' },
+  { g: 'fractura', id: 'fractura_loop', name: 'ЛУП', type: 'anomaly', orbit: 1850, angle: 1.9, y: -50, r: 22,
+    station: 'Кільце Часу', chief: 'Хронометрист Так', trader: 'Знову Так',
+    desc: 'Повторюваний цикл часу. Ви вже були тут. І ще будете.' },
+  { g: 'fractura', id: 'fractura_quasar', name: 'КВАЗАР', type: 'crystal', orbit: 2050, angle: 3.3, y: 110, r: 24,
+    station: 'Джерело Аномалії', chief: 'Енергетик Пік', trader: 'Випромінювач Світло',
+    desc: 'Аномалія-джерело. Звідси витікає вся дивогідь Фрактури.' },
+
+  // IX ОРІДЖИН
+  { g: 'origin', id: 'origin_prime', name: 'ОРІДЖИН ПРАЙМ', type: 'artificial', main: true, orbit: 850, angle: 6.0, y: -40, r: 36,
+    station: 'Центр Нексуса', chief: 'Голос Нексуса', trader: 'Хранитель Ключів',
+    desc: 'Центральний світ мережі Нексус. Фінальна точка великого шляху.', beacon: 'Ядро Нексуса' },
+  { g: 'origin', id: 'origin_genesis', name: 'ГЕНЕЗИС', type: 'ancient', orbit: 1400, angle: 1.3, y: 80, r: 28,
+    station: 'Давня Колонія', chief: 'Старійшина Еон', trader: 'Хранитель Минуле',
+    desc: 'Перша колонія Нексуса. Врата ще пам’ятають відправлення.' },
+  { g: 'origin', id: 'origin_ark', name: 'АРК', type: 'artificial', orbit: 1750, angle: 2.7, y: -90, r: 30,
+    station: 'Ковчег-Станція', chief: 'Капітан Аркад', trader: 'Бортмайстер Рейс',
+    desc: 'Космічний корабель розміром із планету. П’ятий Ключ у його машинному серці.', beacon: 'Машинне Ядро Арка' },
+  { g: 'origin', id: 'origin_titan', name: 'ТІТАН', type: 'military', orbit: 1500, angle: 4.0, y: 100, r: 27,
+    station: 'Останній Бастіон', chief: 'Командор Щит', trader: 'Квартирмайстер Стал',
+    desc: 'Військова фортеця фінальної війни. Флоти збираються саме тут.' },
+  { g: 'origin', id: 'origin_eden', name: 'ЕДЕН', type: 'terran', orbit: 1900, angle: 5.3, y: -60, r: 29,
+    station: 'Штучний Рай', chief: 'Садівник Світ', trader: 'Прораб Мрія',
+    desc: 'Штучний рай. Створений як пам’ять про світ, який не знайдено.' },
+  { g: 'origin', id: 'origin_terranova', name: 'ТЕРРА НОВА', type: 'terran', orbit: 2100, angle: 0.8, y: 50, r: 31,
+    station: 'Друга Земля', chief: 'Картограф Зоря', trader: 'Переселенець Надія',
+    desc: 'Землеподібний світ на краю Оріджина. Шостий Ключ відкриває шлях додому.', beacon: 'Врата Терри' },
 ];
+
+// Сонячні текстури для найбільш відповідних світів (Solar System Scope, CC BY 4.0)
+const REAL_TEX = {
+  vesper_nova: '2k_earth_daymap.jpg',
+  vesper_morra: '2k_mars.jpg',
+  vesper_velis: '2k_earth_daymap.jpg',
+  vesper_nox: '2k_moon.jpg',
+  solaris_pyra: '2k_venus_atmosphere.jpg',
+  solaris_ignis: '2k_venus_atmosphere.jpg',
+  solaris_helion: '2k_mars.jpg',
+  solaris_aurelion: '2k_saturn.jpg',
+  inferno_draxus: '2k_venus_atmosphere.jpg',
+  cryon_frostheim: '2k_neptune.jpg',
+  verdant_thalos: '2k_earth_daymap.jpg',
+  origin_terranova: '2k_earth_daymap.jpg',
+  origin_genesis: '2k_mars.jpg',
+  obscura_echo: '2k_neptune.jpg',
+  celestia_lyra: '2k_venus_atmosphere.jpg',
+  fractura_mirror: '2k_venus_atmosphere.jpg',
+};
+
+// Біоми й сети для конкретних винятків (перевизначення типу)
+const OVERRIDES = {
+  vesper_nova: { r: 40, station: 'Штаб LEGENDA' },
+  origin_eden: { type: 'terran' },
+};
+
+// ------------------------------------------------------------
+// ЗОРЯНІ КЛЮЧІ
+// ------------------------------------------------------------
+export const KEYS = [
+  { id: 'k1', name: 'Зоряний Ключ I · НАВІГАЦІЯ', planet: 'vesper_kharon', color: '#ffd76e', desc: 'Відкриває перші давні врата. Знайдений у руїнах Херона.' },
+  { id: 'k2', name: 'Зоряний Ключ II · ЗІР',       planet: 'celestia_elysium', color: '#7ce0ff', desc: 'Відкриває приховані світи й маршрути.' },
+  { id: 'k3', name: 'Зоряний Ключ III · ГРАВІТАЦІЯ', planet: 'obscura_vanta', color: '#c99aff', desc: 'Керує просторовими аномаліями.' },
+  { id: 'k4', name: 'Зоряний Ключ IV · ПАМ’ЯТЬ',  planet: 'celestia_seraph', color: '#8ef2a8', desc: 'Оживляє давні станції й архіви.' },
+  { id: 'k5', name: 'Зоряний Ключ V · ОРІДЖИН',   planet: 'origin_ark', color: '#ff9a6e', desc: 'Розкриває історію Старійшин.' },
+  { id: 'k6', name: 'Зоряний Ключ VI · ТЕРРА',    planet: 'origin_terranova', color: '#ff7eb0', desc: 'Відкриває координати Землі.' },
+];
+export const EARTH_ID = 'earth_hidden';
+
+// ------------------------------------------------------------
+// РОЗШИРЕННЯ РЯДІВ У ПОВНІ ОБ'ЄКТИ ПЛАНЕТ
+// ------------------------------------------------------------
+function planetPosStatic(p) {
+  const g = GALAXIES.find(x => x.id === p.g);
+  const ga = (GALAXIES.indexOf(g) / GALAXIES.length) * Math.PI * 2 + 0.35;
+  const gx = Math.cos(ga) * g.GR, gz = Math.sin(ga) * g.GR;
+  return { x: gx + Math.cos(p.angle) * p.orbit, y: p.y, z: gz + Math.sin(p.angle) * p.orbit };
+}
+
+export const PLANETS = WORLD_ROWS.map((row, i) => {
+  const t = TYPE_DEF[(OVERRIDES[row.id] && OVERRIDES[row.id].type) || row.type] || TYPE_DEF.terran;
+  const g = GALAXIES.find(x => x.id === row.g);
+  const pos = planetPosStatic(row);
+  return {
+    id: row.id, name: row.name, galaxy: row.g, main: !!row.main,
+    type: (OVERRIDES[row.id] && OVERRIDES[row.id].type) || row.type,
+    seed: 1000 + i * 77,
+    orbit: row.orbit, angle: row.angle, y: row.y,
+    r: (OVERRIDES[row.id] && OVERRIDES[row.id].r) || row.r,
+    rings: row.type === 'gas' && i % 2 === 0,
+    moons: row.type === 'gas' ? 2 : (row.main ? 1 : 0),
+    tex: REAL_TEX[row.id] || null,
+    tint: t.tint, emissive: t.emissive,
+    biome: t.biome, set: t.set, props: t.props,
+    faction: g ? {
+      vesper: 'Терранський Союз', solaris: 'Орбітальний Синдикат', verdant: 'Старійшини',
+      inferno: 'Драксійська Імперія', cryon: 'Дослідницький Альянс', obscura: 'Пірати Пустоти',
+      celestia: 'Давній Орден', fractura: 'Орден Вимірів', origin: 'Штаб Нексуса',
+    }[row.g] : 'Терранський Союз',
+    danger: row.main ? 1 : (row.type === 'anomaly' || row.type === 'volcanic' ? 4 : (row.type === 'ice' || row.type === 'ocean' ? 2 : 3)),
+    station: (OVERRIDES[row.id] && OVERRIDES[row.id].station) || row.station,
+    chief: row.chief, trader: row.trader,
+    quest: row.quest || null, beacon: row.beacon || null,
+    desc: row.desc,
+    mult: t.mult,
+    pos,
+  };
+});
+
+// Прихована Земля — окреме призначення поза дев'ятьма галактиками
+PLANETS.push({
+  id: EARTH_ID, name: 'ЗЕМЛЯ', galaxy: null, main: false, hidden: true,
+  type: 'terran', seed: 777, orbit: 0, angle: 0, y: -2800, r: 44,
+  rings: false, moons: 1, tex: '2k_earth_daymap.jpg',
+  tint: '#cfe8ff', emissive: 0.15,
+  biome: TYPE_DEF.terran.biome, set: TYPE_DEF.terran.set, props: TYPE_DEF.terran.props,
+  faction: 'Терранський Союз', danger: 0,
+  station: 'Остання Присутність', chief: 'Слід Людства', trader: 'Старий Зв’язківець',
+  quest: null, beacon: 'Оригінальне Ядро Нексуса',
+  desc: 'Загублена колиска людства. Океани, материки, мертві міста й оригінальне ядро Нексуса.',
+  mult: TYPE_DEF.terran.mult,
+  pos: { x: 0, y: -2800, z: 0 },
+});
+
+// Позиція з урахуванням живого сцени (мета-сумісність зі старим кодом)
+export function galaxyCenter(gid) {
+  const g = GALAXIES.find(x => x.id === gid);
+  if (!g) return { x: 0, y: 0, z: 0 };
+  const ga = (GALAXIES.indexOf(g) / GALAXIES.length) * Math.PI * 2 + 0.35;
+  return { x: Math.cos(ga) * g.GR, y: 0, z: Math.sin(ga) * g.GR };
+}
 
 export const ASTEROID_BELTS = [
-  { orbit: 3200, angleA: 0.8, angleB: 2.6, count: 60, ySpread: 140, label: 'Пояс астероїдів' },
-  { orbit: 5750, angleA: 4.4, angleB: 5.8, count: 44, ySpread: 120, label: 'Кільцеві скелі Сатурна' },
+  { galaxy: 'vesper', orbit: 1200, angleA: 2.2, angleB: 4.0, count: 42, ySpread: 130, label: 'Пояс Астера' },
+  { galaxy: 'solaris', orbit: 1650, angleA: 0.4, angleB: 2.0, count: 40, ySpread: 120, label: 'Золоті Скелі' },
+  { galaxy: 'inferno', orbit: 1600, angleA: 3.4, angleB: 5.2, count: 40, ySpread: 140, label: 'Попелясте Кільце' },
+  { galaxy: 'cryon', orbit: 1600, angleA: 4.6, angleB: 6.0, count: 38, ySpread: 110, label: 'Льодосховище' },
+  { galaxy: 'obscura', orbit: 1150, angleA: 0.2, angleB: 2.4, count: 36, ySpread: 150, label: 'Чорна Гряда' },
 ];
 
 // ------------------------------------------------------------
-// ТОВАРИ (валюти: монети + кристали)
+// ТОВАРИ / ЗБРОЯ / АПГРЕЙДИ (без змін — економіка лишається)
 // ------------------------------------------------------------
 export const GOODS = {
   crystal: { name: 'Енергетичні кристали', base: 120, coins: true, desc: 'Універсальне паливо технологій. Апгрейди корабля купуються за кристали.' },
-  metal:   { name: 'Рідкісні метали',      base: 240, coins: true, desc: 'Корпусні сплави. Конструїкційна сировина станцій.' },
+  metal:   { name: 'Рідкісні метали',      base: 240, coins: true, desc: 'Корпусні сплави. Конструкційна сировина станцій.' },
   medkit:  { name: 'Медпакети',            base: 180, coins: true, desc: 'Польова медицина. Лікує рейнджера на поверхні.' },
   fuel:    { name: 'Паливні блоки',        base: 90,  coins: true, desc: '1 блок = +40 одиниць палива корабля.' },
-  chip:    { name: 'Дата-чипи',            base: 300, coins: true, desc: 'Звіртка даних. Дослідники платують щедро.' },
+  chip:    { name: 'Дата-чипи',            base: 300, coins: true, desc: 'Звірка даних. Дослідники платять щедро.' },
   battery: { name: 'Енергобатареї',        base: 60,  coins: true, desc: '1 батарея = повна перезарядка всієї зброї.' },
 };
 export const SELL_MULT = 0.72;
 
-// ------------------------------------------------------------
-// ЗБРОЯ (isометричний бій)
-// ------------------------------------------------------------
 export const WEAPONS = {
   pistol:  { name: 'Рейнджерський пістолет', tier: 'ЗВИЧАЙНА', dmg: 25,  acc: 0.85, ammoMax: 12, range: 4.0, price: 0,    desc: 'Надійний напарник кожного рейнджера.' },
   rifle:   { name: 'Імпульсна гвинтівка',    tier: 'ЯКІСНА',   dmg: 40,  acc: 0.80, ammoMax: 24, range: 5.2, price: 900,  desc: 'Подвійні імпульси пробивають щити дронів.' },
@@ -150,9 +482,6 @@ export const WEAPONS = {
   rockets: { name: 'Ракетна установка',      tier: 'ЛЕГЕНДАРНА', dmg: 110, acc: 0.70, ammoMax: 6, range: 7.5, price: 4800, desc: 'Спадщина перших рейнджерів. Один постріл — один дрон.' },
 };
 
-// ------------------------------------------------------------
-// АПГРЕЙДИ КОРАБЛЯ LEGEND-01 (ціни — в кристалах)
-// ------------------------------------------------------------
 export const UPGRADES = {
   engine: { name: 'Двигун',  desc: 'Швидкість і прискорення', costs: [200, 400, 600, 900, 1300], effect: l => `+${l * 18}% тяги` },
   tank:   { name: 'Паливний бак', desc: 'Запас палива', costs: [150, 300, 500, 800, 1200], effect: l => `${100 + l * 40} од. палива` },
@@ -162,70 +491,89 @@ export const UPGRADES = {
 };
 
 // ------------------------------------------------------------
-// КВЕСТИ
+// СЮЖЕТ — ГОЛОВНА ЛІНІЯ «ЗАГУБЛЕНА ЗЕМЛЯ» (9 глав, 6 ключів)
 // ------------------------------------------------------------
 export const MAIN_QUEST = [
   {
-    id: 'm0', title: 'Загублений сигнал',
-    desc: 'Рейнджер, на зв’язку командир Кай. Приземліться на Землі та з’явіться в Штабі LEGENDA. На орбіті Землі зафіксовано дивний сигнал, який повторює ваше ім’я.',
-    target: 'earth', npc: 'chief', verb: 'Доповісти командиру',
+    id: 'm0', chapter: 'I · ВЕСПЕР', title: 'Перший сигнал',
+    desc: 'Навігація LEGEND-01 ловить незнайому передачу: «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ’ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН». Приземліться на Новій Прайм і доповідьте командиру Роуену.',
+    target: 'vesper_nova', npc: 'chief', verb: 'Доповісти командиру Роуену',
   },
   {
-    id: 'm1', title: 'Слід на Місяці',
-    desc: 'Сигнал іде з Місячного Аванпосту. Приземліться на Місяці та проскануйте Маяк-7 — останнє, що бачив Аванпост до мовчання.',
-    target: 'moon', npc: 'beacon', verb: 'Просканувати Маяк-7',
+    id: 'm1', chapter: 'I · ВЕСПЕР', title: 'Перший Зоряний Ключ',
+    desc: 'Сигнал вказує на руїни Херона у Веспері. Стародавні Врата Херона сховують Зоряний Ключ I — Навігацію. Приземліться та проскануйте врата.',
+    target: 'vesper_kharon', npc: 'beacon', verb: 'Просканувати Врата Херона',
   },
   {
-    id: 'm2', title: 'Осколки сигналу',
-    desc: 'Маяк розпався на три фрагменти даних. Сліди ведуть на Меркурій, Марс і Нептун — знайдіть сигнальні пости та зберіть усі три осколки. Охорону постів тримають дрони.',
-    target: null, need: 3, verb: 'Зібрати осколки (0/3)',
+    id: 'm2', chapter: 'II–VI · ДЕВ’ЯТЬ ГАЛАКТИК', title: 'Ключі II–IV',
+    desc: 'Врата відкрили три координати: Елізіум (Целестія) — Ключ Зору, Ванта (Обскура) — Ключ Гравітації, Сераф (Целестія) — Ключ Пам’яті. Знайдіть усі три.',
+    target: null, need: 3, verb: 'Зібрати ключі (0/3)',
   },
   {
-    id: 'm3', title: 'Доповідь',
-    desc: 'Усі три осколки зібрано. Поверніться на Землю — командир Кай чекає доповіді в Штабі LEGENDA.',
-    target: 'earth', npc: 'chief', verb: 'Доповісти командиру',
+    id: 'm3', chapter: 'VII · ЦЕЛЕСТІЯ', title: 'Доповідь Старійшин',
+    desc: 'Три ключі зібрано. Поверніться на Нову Прайм — командир Роуен зібрав дані Старійшин і знає, де шукати п’ятий ключ.',
+    target: 'vesper_nova', npc: 'chief', verb: 'Доповісти командиру',
   },
   {
-    id: 'm4', title: 'Координати Тіней',
-    desc: 'Кай розшифрував сигнал: це клич про допомогу зі Станції Тіней на Нептуні. Активуйте Зоряний Ключ на посту зв’язку Нептуна та відкрийте шлях.',
-    target: 'neptune', npc: 'beacon', verb: 'Активувати Зоряний Ключ',
+    id: 'm4', chapter: 'IX · ОРІДЖИН', title: 'Ключ Оріджина',
+    desc: 'Координати вказують на Арк у галактиці Оріджин — корабель розміром із планету. Його машинне ядро тримає Зоряний Ключ V.',
+    target: 'origin_ark', npc: 'beacon', verb: 'Активувати Машинне Ядро Арка',
   },
   {
-    id: 'm5', title: 'ЛЕГЕНДА',
-    desc: 'Сигнал заглох — Станція Тіней врятована, а Ваше ім’я внесено до Галактичного реєстру. ЛЕГЕНДА має обличчя. Дякуємо, що грали.',
+    id: 'm5', chapter: 'IX · ОРІДЖИН', title: 'Ключ Терри',
+    desc: 'Ядро Арка відкрило останню мапу шляхів. Зоряний Ключ VI — Терра — чекає на Вратах Терри на Тері Новій. Він покаже координати загубленої Землі.',
+    target: 'origin_terranova', npc: 'beacon', verb: 'Активувати Врата Терри',
+  },
+  {
+    id: 'm6', chapter: 'IX · ОРІДЖИН', title: 'Центр Нексуса',
+    desc: 'Шість ключів в руках. Ядро Нексуса на Оріджині Прайм чекає остаточного рішення. Імперія збирає флоти. Виберіть майбутнє Всесвіту.',
+    target: 'origin_prime', npc: 'beacon', verb: 'З’єднатися з Ядром Нексуса',
+  },
+  {
+    id: 'm7', chapter: 'ФІНАЛ · ТЕРРА', title: 'Загублена Земля',
+    desc: 'Координати Землі відкриті. Рейс крізь порожнечу до блакитної колиски людства. Приземліться — і завершіть Легенду.',
+    target: EARTH_ID, npc: 'beacon', verb: 'Пристикуватись до Оригінального Ядра',
+  },
+  {
+    id: 'm8', chapter: 'ЕПІЛОГ', title: 'ЛЕГЕНДА',
+    desc: 'Земля знайдена, Нексус вирішено, ім’я внесено до Галактичного реєстру. ЛЕГЕНДА має обличчя. Дякуємо, що грали. Вільний політ, торгівля й полювання на піратів тривають.',
     target: null, verb: '',
   },
 ];
 
-export const SIDE_QUESTS = [
-  { id: 'sq_mercury', planet: 'mercury', title: 'Кришталевий заказ', giver: 'Торгівець Гасс', desc: 'Гасс платить за енергетичні кристали: принесіть 8 штук з астероїдних полів або видобутку.', need: 8, kind: 'deliver', item: 'crystal', reward: { coins: 400, crystals: 20 } },
-  { id: 'sq_moon', planet: 'moon', title: 'Метеоритний метал', giver: 'Інженер Юн', desc: 'Аванпост розвалюється. Принесіть інженеру Юну 6 одиниць рідкісних металів.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 450, crystals: 10 } },
-  { id: 'sq_mars', planet: 'mars', title: 'Чистка секторів', giver: 'Президент Тара', desc: 'Піратські дрони сюдять колонію. Знищіть 5 дронів на Марсі.', need: 5, kind: 'kill', item: null, reward: { coins: 600, crystals: 25 } },
-  { id: 'sq_venus', planet: 'venus', title: 'Медична місія', giver: 'Наглядач Ксел', desc: 'На Вулкан-Пості бракує медицини. Доставте 3 медпакети наглядачу Кселу.', need: 3, kind: 'deliver', item: 'medkit', reward: { coins: 500, crystals: 15 } },
-  { id: 'sq_saturn', planet: 'saturn', title: 'Золото ордену', giver: 'Літург Овен', desc: 'Орден збудує нову терасу. Доставте 4 одиниці рідкісних металів літургу Овену.', need: 4, kind: 'deliver', item: 'metal', reward: { coins: 800, crystals: 30 } },
-  { id: 'sq_uranus', planet: 'uranus', title: 'Криогенні дані', giver: 'Купець Вітер', desc: 'Кріо-База застрягла без дослідницьких даних. Купіть 2 дата-чипи та віднесіть їх Вітру.', need: 2, kind: 'deliver', item: 'chip', reward: { coins: 700, crystals: 35 } },
+export const ENDINGS = [
+  { id: 'home',    title: 'ПОВЕРНЕННЯ ДО ДОМУ',   desc: 'Легенд веде флоти Союзу до Землі. Людство повертається додому, і реєстр Нексуса вписує нову зоряну дорогу.' },
+  { id: 'alliance',title: 'ОБ’ЄДНАНІ ГАЛАКТИКИ',  desc: 'Дев’ять галактик підписують Союзний Кодекс. Нексус стає мостом, а не зброєю.' },
+  { id: 'master',  title: 'ВОЛОДАР НЕКСУСА',      desc: 'Легенд приймає керування мережею. Двері дев’яти галактик відкриває одна рука.' },
+  { id: 'destroy', title: 'ЗНИЩИТИ НЕКСУС',       desc: 'Мережу закрито назавжди. Ніхто більше не повторить війну Старійшин.' },
+  { id: 'unknown', title: 'НЕВІДОМЕ',             desc: 'За дев’ятьма галактиками відкривається десятий шлях — і Легенд іде туди першим.' },
 ];
 
-// ------------------------------------------------------------
-// ЗВАННЯ / РАНГИ
-// ------------------------------------------------------------
-export const RANKS = [
-  'КАДЕТ', 'РЕЙНДЖЕР III', 'РЕЙНДЖЕР II', 'РЕЙНДЖЕР I', 'АС-РЕЙНДЖЕР', 'ВЕТЕРАН', 'ЛЕГЕНДА',
+// Побічні завдання станцій (переприв’язані до нових світів)
+export const SIDE_QUESTS = [
+  { id: 'sq_morra',  planet: 'vesper_morra',  title: 'Кришталеве замовлення', giver: 'Торгівець Гасс', desc: 'Гасс платить за енергетичні кристали: принесіть 8 штук з астероїдних полів або видобутку.', need: 8, kind: 'deliver', item: 'crystal', reward: { coins: 400, crystals: 20 } },
+  { id: 'sq_ignis',  planet: 'solaris_ignis', title: 'Медична місія',     giver: 'Наглядач Ксел', desc: 'На Енергетичних Печах бракує медицини. Доставте 3 медпакети наглядачу Кселу.', need: 3, kind: 'deliver', item: 'medkit', reward: { coins: 500, crystals: 15 } },
+  { id: 'sq_orbis',  planet: 'solaris_orbis', title: 'Метал для біржі',   giver: 'Брокер Нає', desc: 'Кільцева Біржа будує новий ангар. Принесіть 6 одиниць рідкісних металів.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 450, crystals: 10 } },
+  { id: 'sq_thalos', planet: 'verdant_thalos',title: 'Дані з глибини',    giver: 'Гідролог Сніг', desc: 'Підводні Вежі хочуть дата-чипи для сонара. Купіть 2 і віднесіть Снігу.', need: 2, kind: 'deliver', item: 'chip', reward: { coins: 700, crystals: 35 } },
+  { id: 'sq_mord',   planet: 'inferno_mord',  title: 'Чистка секторів',   giver: 'Ветеран Кора', desc: 'Піратські дрони гніздяться у руїнах Морда. Знищіть 5 дронів.', need: 5, kind: 'kill', item: null, reward: { coins: 600, crystals: 25 } },
+  { id: 'sq_zero',   planet: 'cryon_zero',    title: 'Криогенні метали',  giver: 'Інженер Юн', desc: 'Заморожена Станція розвалюється. Принесіть інженеру Юну 4 одиниці металів.', need: 4, kind: 'deliver', item: 'metal', reward: { coins: 800, crystals: 30 } },
 ];
+
+// Звання / підказки
+export const RANKS = ['КАДЕТ', 'РЕЙНДЖЕР III', 'РЕЙНДЖЕР II', 'РЕЙНДЖЕР I', 'АС-РЕЙНДЖЕР', 'ВЕТЕРАН', 'ЛЕГЕНДА'];
 export const xpForLevel = (lvl) => Math.round(120 * Math.pow(lvl, 1.35));
 
-// ------------------------------------------------------------
-// ПІДКАЗКИ НА ЕКРАНІ ЗАВАНТАЖЕННЯ
-// ------------------------------------------------------------
 export const TIPS = [
-  'Порада: галактична мапа [M] — ваш найкращий інструмент планування маршруту.',
-  'Порада: автопілот до планети витрачає менше пального, ніж вільний політ.',
+  'Порада: галактична мапа [M] — виберіть галактику чіпом, потім планету.',
+  'Порада: автопілот між галактиками коштує багато палива — тримайте бак повним.',
   'Порада: астероїдні поля приховують кристали — підлетіть і натисніть [E].',
   'Порада: паливо закінчується? Купуйте паливні блоки на будь-якій станції.',
-  'Порада: на Юпітері краще не з’являтися без хорошої зброї.',
+  'Порада: у Обскурі краще не з’являтися без хорошої зброї — там пірати.',
   'Порада: кожна планета купує товари за своїми цінами — торгівля приносить монети.',
   'Порада: енергобатареї перезаряджають всю зброю до повного магазину.',
   'Порада: медпакет [X] лікує костюм на поверхні планети.',
-  'Порада: цінні осколки сигналу — у сигнальних постах Меркурія, Марса і Нептуна.',
+  'Порада: шість Зоряних Ключів — шість світів зі Вратами: Херон, Елізіум, Ванта, Сераф, Арк, Терра Нова.',
   'Порада: музика — це альбом LAVANDA SPACE MUSIC. Інших звуків у LEGENDA немає.',
+  'Порада: поселення на планетах різні — теранські квартали, шахти, храми, крижані станції.',
+  'Порада: після фіналу на Оріджині Прайм відкриється Земля.',
 ];

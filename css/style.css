@@ -269,3 +269,55 @@ body.is-touch .hud-quest { top: 118px; bottom: auto; max-width: 44vw; font-size:
 body.is-touch .toast { font-size: 11px; padding: 7px 12px; }
 body.is-touch .hud-prompt { bottom: 200px; max-width: 86vw; }
 body.is-touch .hud-speed { display: none; }
+
+/* ==================== МАПА ГАЛАКТИК ==================== */
+.gal-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.gal-chip {
+  --gc: var(--cyan);
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 12px; border-radius: 16px; font-size: 11px; font-weight: 700; letter-spacing: 0.12em;
+  color: var(--text-dim); background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.10); transition: all .15s;
+}
+.gal-chip::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--gc); box-shadow: 0 0 10px var(--gc); }
+.gal-chip.on { color: #fff; border-color: var(--gc); background: color-mix(in srgb, var(--gc) 14%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--gc) 40%, transparent); }
+.gal-chip-n { font-size: 9px; opacity: 0.75; }
+.map-gal-head { border-left: 3px solid var(--gc); padding: 4px 0 4px 14px; margin-bottom: 12px; }
+.map-gal-head .mgh-name { font-size: 20px; font-weight: 800; letter-spacing: 0.18em; color: #fff; text-shadow: 0 0 16px var(--gc); }
+.map-gal-head .mgh-tag { font-size: 11px; letter-spacing: 0.22em; color: var(--text-dim); margin-top: 3px; }
+.mc-main { font-size: 9px; letter-spacing: 0.14em; color: var(--gold); border: 1px solid rgba(255,207,110,0.4); border-radius: 8px; padding: 2px 7px; margin-left: 8px; vertical-align: middle; }
+.mc-beacon { font-size: 11px; color: var(--gold); margin-top: 6px; letter-spacing: 0.06em; }
+.map-card.map-earth { border-color: rgba(124,224,255,0.5); background: linear-gradient(160deg, rgba(20,50,90,0.5), rgba(8,18,38,0.9)); }
+.map-card.map-earth.locked { opacity: 0.75; }
+.map-card .earth-tag { background: rgba(124,224,255,0.15); color: var(--cyan-soft); }
+
+/* ==================== ЗОРЯНІ КЛЮЧІ ==================== */
+.key-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 10px; }
+.key-card { --kc: var(--text-dim); display: flex; gap: 12px; align-items: center;
+  background: var(--panel-soft); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 10px 12px; opacity: 0.55; }
+.key-card.got { opacity: 1; border-color: color-mix(in srgb, var(--kc) 60%, transparent); box-shadow: inset 0 0 18px color-mix(in srgb, var(--kc) 14%, transparent); }
+.kc-icon { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, color-mix(in srgb, var(--kc) 85%, #fff), var(--kc) 55%, transparent 72%);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--kc) 55%, transparent); opacity: 0.35; }
+.key-card.got .kc-icon { opacity: 1; }
+.artifact-card { margin-top: 12px; background: var(--panel-soft); border: 1px solid rgba(255,215,110,0.45); border-radius: 10px; padding: 12px 14px; }
+.artifact-card .art-name { color: var(--gold); letter-spacing: 0.12em; font-weight: 800; }
+.artifact-card .art-desc { font-size: 12px; color: var(--text-dim); margin-top: 4px; line-height: 1.5; }
+
+/* ==================== КОДЕКС ==================== */
+.codex-gal { background: var(--panel-soft); border: 1px solid rgba(255,255,255,0.08); border-left: 3px solid var(--gc); border-radius: 8px; padding: 10px 14px; margin-bottom: 8px; }
+.codex-gal .cg-head { display: flex; align-items: center; gap: 10px; }
+.codex-gal .cg-head b { color: #fff; letter-spacing: 0.14em; }
+.cg-chapter { font-size: 10px; letter-spacing: 0.16em; color: var(--text-dim); margin-left: auto; }
+.cg-worlds { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cg-w { font-size: 11px; color: var(--text-dim); border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; padding: 3px 9px; }
+.cg-w.vis { color: #fff; border-color: color-mix(in srgb, var(--gc) 55%, transparent); background: color-mix(in srgb, var(--gc) 10%, transparent); }
+.codex-fac { display: flex; flex-direction: column; gap: 2px; background: var(--panel-soft); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 9px 13px; margin-bottom: 7px; font-size: 12px; }
+.codex-fac b { letter-spacing: 0.1em; }
+.codex-fac span { color: var(--text-dim); line-height: 1.45; }
+.codex-end { background: var(--panel-soft); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 9px 13px; margin-bottom: 7px; opacity: 0.6; }
+.codex-end.chosen { opacity: 1; border-color: rgba(255,215,110,0.5); }
+.codex-end b { color: var(--gold); font-size: 12px; letter-spacing: 0.1em; }
+.codex-end span { display: block; font-size: 12px; color: var(--text-dim); margin-top: 3px; line-height: 1.45; }
+.codex-lore { font-size: 13px; color: var(--text-dim); line-height: 1.75; background: var(--panel-soft); border: 1px solid rgba(255,255,255,0.08); border-radius: 8px; padding: 14px 16px; }
+.q-chapter { font-size: 10px; letter-spacing: 0.22em; color: var(--cyan-soft); margin-bottom: 6px; }

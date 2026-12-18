@@ -2,7 +2,7 @@
 // LEGENDA SPACE — головний модуль: запуск, режими, цикл
 // ============================================================
 import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, invCount,
-         activateSide, tryCompleteSide, mainStage, suitMax } from './systems.js';
+         activateSide, tryCompleteSide, mainStage, suitMax, chooseEnding } from './systems.js';
 import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
          closeDialog, showDialog, hideModal, touchMode, IS_TOUCH } from './ui.js';
@@ -45,6 +45,15 @@ Bus.on('dialog-action', (a) => {
   if (a.act === 'close') return;
   if (a.act === 'exit-surface') { leaveSurface(); return; }
   if (a.act === 'accept-side') { activateSide(a.data); return; }
+  if (a.act === 'choose-ending') {
+    const e = chooseEnding(a.data);
+    showDialog({
+      title: 'ФІНАЛ: ' + e.title,
+      text: e.desc + '\n\nКоординати Землі відкриті. Шукайте приховане призначення на мапі [M] — під площиною галактик.',
+      actions: [{ label: 'Рейс додому', act: 'close' }],
+    });
+    return;
+  }
   if (a.act === 'complete-side') {
     const res = tryCompleteSide(a.data);
     if (res) showDialog({ title: 'Здавання завдання', text: res.msg, actions: [{ label: 'Гаразд', act: 'close' }] });
@@ -71,15 +80,16 @@ Bus.on('land', (planetId) => enterSurface(planetId));
 function startNewGame() {
   newGame();
   G.loc.mode = 'space';
-  G.loc.planet = 'earth';
+  G.loc.planet = 'vesper_nova';
   G.player.hpMax = suitMax();
   G.player.hp = G.player.hpMax;
   audio.startWorld();
   paused = false;
   enterSpaceMode(true);
   hideMenu();
-  toast('РЕЙНДЖЕР, ВІТАЄМО В СЕКТОРІ ЛЕГЕНДА. ВІДКРИЙТЕ МАПУ [M] — І ВИРУШАЙТЕ', 6000);
-  setTimeout(() => toast('СЮЖЕТ: «Загублений сигнал» — доповідьте командиру Кай на Землі', 6000, 'good'), 2400);
+  toast('ЛЕГЕНД-01 · 2479 РІК · ДЕВ’ЯТЬ ГАЛАКТИК ЧЕКАЮТЬ. ВІДКРИЙТЕ МАПУ [M]', 6200);
+  setTimeout(() => toast('СЮЖЕТ: «Перший сигнал» — приземліться на Новій Прайм і доповідьте командиру Роуену', 7000, 'good'), 2600);
+  setTimeout(() => toast('«ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ’ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН»', 7000, ''), 9800);
 }
 
 function continueGame() {
@@ -186,6 +196,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyQ') { UI.currentTab === 'quests' && panelOpen() ? closePanel() : openPanel('quests'); return; }
   if (code === 'KeyU') { UI.currentTab === 'ship' && panelOpen() ? closePanel() : openPanel('ship'); return; }
   if (code === 'KeyP') { UI.currentTab === 'profile' && panelOpen() ? closePanel() : openPanel('profile'); return; }
+  if (code === 'KeyK') { UI.currentTab === 'codex' && panelOpen() ? closePanel() : openPanel('codex'); return; }
 
   // взаємодія
   if (code === 'KeyE') {
