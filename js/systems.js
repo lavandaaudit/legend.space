@@ -1,0 +1,418 @@
+// ============================================================
+// LEGENDA SPACE — ігрові системи: стан, економіка, квести, збереження
+// ============================================================
+import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, xpForLevel, RANKS } from './data.js';
+
+// ---------- Шина подій (без циклів імпорту) ----------
+export const Bus = {
+  map: {},
+  on(type, fn) { (this.map[type] ??= []).push(fn); },
+  emit(type, data) { (this.map[type] || []).forEach(fn => { try { fn(data); } catch (e) { console.error(e); } }); },
+};
+
+export const SAVE_KEY = 'legenda-save-v1';
+
+export function planetById(id) { return PLANETS.find(p => p.id === id); }
+export function planetPos(id) {
+  const p = planetById(id);
+  if (!p) return null;
+  if (p.moonOf) {
+    const host = planetById(p.moonOf);
+    const hx = Math.cos(host.angle) * host.orbit, hz = Math.sin(host.angle) * host.orbit;
+    return { x: hx + p.moonDist, y: host.y + 90, z: hz };
+  }
+  return { x: Math.cos(p.angle) * p.orbit, y: p.y, z: Math.sin(p.angle) * p.orbit };
+}
+export function distBetween(aId, bId) {
+  const a = planetPos(aId), b = planetPos(bId);
+  if (!a || !b) return 9999;
+  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+export function fuelCost(aId, bId) { return Math.max(6, Math.round(distBetween(aId, bId) / 85)); }
+
+// ---------- Стан гри ----------
+function defaultState() {
+  return {
+    v: 1, ready: false, started: false,
+    player: { credits: 850, crystals: 60, xp: 0, level: 1, hp: 100, hpMax: 100 },
+    ship: { engine: 0, tank: 0, cargo: 0, hull: 0, shield: 0, hp: 100, fuel: 80 },
+    inv: { crystal: 4, metal: 2, medkit: 2, fuel: 2, chip: 0, battery: 3 },
+    weapons: { owned: ['pistol'], equipped: 'pistol' },
+    ammo: { pistol: 12 },
+    loc: { mode: 'menu', planet: 'earth', visited: ['earth'] },
+    quests: { main: 0, side: {}, frag: { mercury: false, mars: false, neptune: false }, starKey: false },
+    settings: { vol: 0.7 },
+    kills: { total: 0, byPlanet: {} },
+    stats: { jumps: 0, mined: 0, trades: 0, landed: 0 },
+  };
+}
+
+export const G = defaultState();
+
+function mergeDefaults(dst, def) {
+  for (const k of Object.keys(def)) {
+    if (dst[k] === undefined) dst[k] = def[k];
+    else if (dst[k] && typeof dst[k] === 'object' && !Array.isArray(dst[k]) && typeof def[k] === 'object') {
+      mergeDefaults(dst[k], def[k]);
+    }
+  }
+  return dst;
+}
+
+export function newGame() {
+  Object.keys(G).forEach(k => delete G[k]);
+  Object.assign(G, defaultState());
+  G.ready = true;
+  G.started = true;
+  save();
+  Bus.emit('state-changed');
+}
+
+export function hasSave() { return !!localStorage.getItem(SAVE_KEY); }
+
+export function loadGame() {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (!raw) return false;
+  try {
+    const s = JSON.parse(raw);
+    Object.keys(G).forEach(k => delete G[k]);
+    Object.assign(G, defaultState());
+    mergeDefaults(s, defaultState());
+    Object.keys(s).forEach(k => { if (s[k] !== undefined) G[k] = s[k]; });
+    G.ready = true;
+    G.started = true;
+    return true;
+  } catch (e) { console.error('save parse error', e); return false; }
+}
+
+export function save() {
+  if (!G.ready) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {}
+}
+export function wipeSave() { localStorage.removeItem(SAVE_KEY); }
+
+// ---------- Рівні / звання ----------
+export function xpNext() { return xpForLevel(G.player.level); }
+export function rankFor() { return RANKS[Math.min(G.player.level - 1, RANKS.length - 1)]; }
+export function addXp(n) {
+  G.player.xp += n;
+  let up = false;
+  while (G.player.xp >= xpNext()) {
+    G.player.xp -= xpNext();
+    G.player.level++;
+    G.player.hpMax += 8;
+    G.player.hp = G.player.hpMax;
+    up = true;
+  }
+  if (up) Bus.emit('toast', { text: `НОВЕ ЗВАННЯ: ${rankFor()} · рівень ${G.player.level}`, cls: 'good' });
+  Bus.emit('state-changed');
+}
+
+// ---------- Інвентар / вантаж ----------
+export function cargoMax() { return 50 + G.ship.cargo * 30; }
+export function cargoUsed() {
+  let n = 0;
+  for (const id of Object.keys(GOODS)) n += (G.inv[id] || 0);
+  return n;
+}
+export function invCount(id) { return G.inv[id] || 0; }
+export function addInv(id, n) {
+  if (n <= 0) return 0;
+  const free = Math.max(0, cargoMax() - cargoUsed());
+  const add = Math.min(n, free);
+  if (add > 0) G.inv[id] = invCount(id) + add;
+  if (add < n) Bus.emit('toast', { text: 'ТРЮМ ПОВНИЙ — частину довелося лишити', cls: 'warn' });
+  Bus.emit('state-changed');
+  return add;
+}
+export function removeInv(id, n) {
+  const have = invCount(id);
+  const take = Math.min(have, n);
+  if (take > 0) { G.inv[id] = have - take; Bus.emit('state-changed'); }
+  return take;
+}
+
+// ---------- Гроші ----------
+export function pay({ coins = 0, crystals = 0 }) {
+  if (G.player.credits < coins || G.player.crystals < crystals) return false;
+  G.player.credits -= coins; G.player.crystals -= crystals;
+  Bus.emit('state-changed');
+  return true;
+}
+export function gain({ coins = 0, crystals = 0 }) {
+  G.player.credits += coins; G.player.crystals += crystals;
+  Bus.emit('state-changed');
+}
+
+// ---------- Ціни ----------
+export function priceBuy(planetId, goodId) {
+  const p = planetById(planetId);
+  if (!p) return GOODS[goodId].base;
+  return Math.round(GOODS[goodId].base * (p.mult[goodId] ?? 1));
+}
+export function priceSell(planetId, goodId) {
+  return Math.max(5, Math.round(priceBuy(planetId, goodId) * SELL_MULT));
+}
+
+// ---------- Торгівля ----------
+export function tradeBuy(goodId, qty) {
+  const price = priceBuy(G.loc.planet, goodId);
+  const cost = price * qty;
+  const free = cargoMax() - cargoUsed();
+  const canQty = Math.min(qty, free, Math.floor(G.player.credits / price));
+  if (canQty <= 0) {
+    Bus.emit('toast', { text: free <= 0 ? 'ТРЮМ ПОВНИЙ' : 'НЕДОСТАТНЬО МОНЕТ', cls: 'warn' });
+    return 0;
+  }
+  const paid = price * canQty;
+  G.player.credits -= paid;
+  G.inv[goodId] = invCount(goodId) + canQty;
+  G.stats.trades += canQty;
+  Bus.emit('toast', { text: `КУПЛЕНО: ${GOODS[goodId].name} ×${canQty} — ${paid} монет`, cls: '' });
+  Bus.emit('state-changed');
+  save();
+  return canQty;
+}
+export function tradeSell(goodId, qty) {
+  const have = invCount(goodId);
+  const n = Math.min(have, qty);
+  if (n <= 0) return 0;
+  const price = priceSell(G.loc.planet, goodId);
+  const got = price * n;
+  G.inv[goodId] = have - n;
+  G.player.credits += got;
+  G.stats.trades += n;
+  Bus.emit('toast', { text: `ПРОДАНО: ${GOODS[goodId].name} ×${n} — +${got} монет`, cls: 'good' });
+  Bus.emit('state-changed');
+  save();
+  return n;
+}
+
+// ---------- Зброя ----------
+export function buyWeapon(id) {
+  const w = WEAPONS[id];
+  if (!w || G.weapons.owned.includes(id)) return false;
+  if (!pay({ coins: w.price })) { Bus.emit('toast', { text: 'НЕДОСТАТНЬО МОНЕТ', cls: 'warn' }); return false; }
+  G.weapons.owned.push(id);
+  G.ammo[id] = w.ammoMax;
+  Bus.emit('toast', { text: `КУПЛЕНО ЗБРОЮ: ${w.name}`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return true;
+}
+export function equipWeapon(id) {
+  if (!G.weapons.owned.includes(id)) return;
+  G.weapons.equipped = id;
+  Bus.emit('state-changed'); save();
+}
+export function refillAmmo() {
+  if (invCount('battery') <= 0) { Bus.emit('toast', { text: 'Немає енергобатарей — купіть у торгівлі', cls: 'warn' }); return; }
+  removeInv('battery', 1);
+  for (const id of G.weapons.owned) G.ammo[id] = WEAPONS[id].ammoMax;
+  Bus.emit('toast', { text: 'ЗБРОЮ ПЕРЕЗАРЯДЖЕНО (1 батарея)', cls: 'good' });
+  Bus.emit('state-changed'); save();
+}
+export function useMedkit() {
+  if (invCount('medkit') <= 0) { Bus.emit('toast', { text: 'Немає медпакетів', cls: 'warn' }); return; }
+  if (G.player.hp >= G.player.hpMax) { Bus.emit('toast', { text: 'Костюм у повному порядку', cls: '' }); return; }
+  removeInv('medkit', 1);
+  G.player.hp = Math.min(G.player.hpMax, G.player.hp + 45);
+  Bus.emit('toast', { text: 'МЕДПАКЕТ ЗАСТОСОВАНО +45', cls: 'good' });
+  Bus.emit('state-changed');
+}
+
+// ---------- Корабель: апгрейди, ремонт, паливо ----------
+export function shipFuelMax() { return 100 + G.ship.tank * 40; }
+export function shipHullMax() { return 100 + G.ship.hull * 40; }
+export function suitMax() { return (100 + G.ship.shield * 15); }
+
+export function upgradeShip(key) {
+  const u = UPGRADES[key];
+  const lvl = G.ship[key];
+  if (!u || lvl >= 5) return;
+  const cost = u.costs[lvl];
+  if (!pay({ crystals: cost })) { Bus.emit('toast', { text: `ПОТРІБНО ${cost} КРИСТАЛІВ`, cls: 'warn' }); return; }
+  G.ship[key] = lvl + 1;
+  if (key === 'tank') G.ship.fuel = shipFuelMax();
+  if (key === 'hull') G.ship.hp = shipHullMax();
+  if (key === 'shield') G.player.hpMax = suitMax();
+  Bus.emit('toast', { text: `АПГРЕЙД: ${u.name} — рівень ${G.ship[key]}/5 (${cost} кристалів)`, cls: 'good' });
+  addXp(30);
+  Bus.emit('state-changed'); save();
+}
+export function repairShip() {
+  const max = shipHullMax();
+  const missing = max - G.ship.hp;
+  if (missing <= 0) { Bus.emit('toast', { text: 'Корпус у цілості', cls: '' }); return; }
+  const cost = Math.ceil(missing * 3);
+  if (!pay({ coins: cost })) { Bus.emit('toast', { text: `РЕМОНТ КОШТУЄ ${cost} МОНЕТ`, cls: 'warn' }); return; }
+  G.ship.hp = max;
+  Bus.emit('toast', { text: `КОРПУС ВІДРЕМОНТОВАНО — ${cost} монет`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+}
+export function refuelFromInventory() {
+  const blocks = invCount('fuel');
+  const missing = shipFuelMax() - G.ship.fuel;
+  if (missing <= 0) { Bus.emit('toast', { text: 'Бак повний', cls: '' }); return; }
+  if (blocks <= 0) { Bus.emit('toast', { text: 'Немає паливних блоків — купіть у торгівлі', cls: 'warn' }); return; }
+  const use = Math.min(blocks, Math.ceil(missing / 40));
+  removeInv('fuel', use);
+  G.ship.fuel = Math.min(shipFuelMax(), G.ship.fuel + use * 40);
+  Bus.emit('toast', { text: `ЗАПРАВКА: +${use * 40} палива`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+}
+
+// ---------- Квести ----------
+export function sideState(id) { return G.quests.side[id] || null; }
+export function activateSide(id) {
+  if (G.quests.side[id]) return false;
+  G.quests.side[id] = { state: 'active', progress: 0 };
+  const q = SIDE_QUESTS.find(x => x.id === id);
+  Bus.emit('toast', { text: `НОВЕ ЗАВДАННЯ: ${q ? q.title : id}`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return true;
+}
+export function questProgress(questId, n = 1) {
+  const st = G.quests.side[questId];
+  if (!st || st.state !== 'active') return false;
+  st.progress = Math.min(st.progress + n, (SIDE_QUESTS.find(q => q.id === questId) || {}).need || 99);
+  Bus.emit('state-changed'); save();
+  return true;
+}
+export function tryCompleteSide(id) {
+  const q = SIDE_QUESTS.find(x => x.id === id);
+  const st = G.quests.side[id];
+  if (!q || !st || st.state !== 'active') return null;
+  if (q.kind === 'deliver') {
+    if (invCount(q.item) < q.need) {
+      return { ok: false, msg: `Потрібно ${q.need} × ${GOODS[q.item].name} — у вас ${invCount(q.item)}.` };
+    }
+    removeInv(q.item, q.need);
+  } else if (q.kind === 'kill') {
+    if (st.progress < q.need) return { ok: false, msg: `Знищено дронів: ${st.progress}/${q.need}.` };
+  }
+  st.state = 'done';
+  gain(q.reward);
+  addXp(60);
+  Bus.emit('toast', { text: `ЗАВДАННЯ ВИКОНАНО: ${q.title} — +${q.reward.coins} монет, +${q.reward.crystals} кристалів`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return { ok: true, msg: 'Винагороду отримано.' };
+}
+export function checkKillQuests(planetId) {
+  for (const q of SIDE_QUESTS) {
+    const st = G.quests.side[q.id];
+    if (q.kind === 'kill' && q.planet === planetId && st && st.state === 'active') {
+      questProgress(q.id, 1);
+    }
+  }
+}
+
+// Головна сюжетна лінія
+export function mainStage() { return MAIN_QUEST[Math.min(G.quests.main, MAIN_QUEST.length - 1)]; }
+export function fragCount() { return ['mercury', 'mars', 'neptune'].filter(p => G.quests.frag[p]).length; }
+
+// Виклик інтерактивного об'єкта на поверхні (beacon/npc) — рухає сюжет
+export function interactMain(targetPlanet, npcKind) {
+  const stage = mainStage();
+  const idx = G.quests.main;
+  if (idx === 0 && targetPlanet === 'earth' && npcKind === 'chief') {
+    G.quests.main = 1;
+    Bus.emit('toast', { text: 'СЮЖЕТ: Слід на Місяці', cls: 'good' });
+    addXp(80); save(); Bus.emit('state-changed');
+    return {
+      title: 'Командир Кай',
+      text: 'Рейнджер, радий бачити. Напередодні Аванпост на Місяці перестав відповідати, а наші антени ловлять сигнал, що повторює твоє ім’я.\n\nВирушай на Місяць і проскануй Маяк-7. Імпульсну гвинтівку тобі залишив квартирмайстер — дрони біля посту не люблять гостей.',
+      actions: [{ label: 'Виконати', act: 'close' }],
+    };
+  }
+  if (idx === 1 && targetPlanet === 'moon' && npcKind === 'beacon') {
+    G.quests.main = 2;
+    Bus.emit('toast', { text: 'СЮЖЕТ: Осколки сигналу (0/3)', cls: 'good' });
+    addXp(100); save(); Bus.emit('state-changed');
+    return {
+      title: 'Маяк-7 · сканування',
+      text: 'Маяк тріщить помехами й розпадається на три потоки даних. Три координати: Меркурій. Марс. Нептун.\n\nСигнальні пости охороняють піратські дрони. Збери всі три осколки.',
+      actions: [{ label: 'Прийняти', act: 'close' }],
+    };
+  }
+  if (idx === 2 && npcKind === 'beacon' && ['mercury', 'mars', 'neptune'].includes(targetPlanet)) {
+    if (G.quests.frag[targetPlanet]) {
+      return { title: 'Сигнальний пост', text: 'Осколок звідси вже зібрано.', actions: [{ label: 'Закрити', act: 'close' }] };
+    }
+    G.quests.frag[targetPlanet] = true;
+    const n = fragCount();
+    addXp(90);
+    if (n >= 3) { G.quests.main = 3; Bus.emit('toast', { text: 'УСІ ОСКОЛКИ ЗІБРАНО — повертайтесь на Землю', cls: 'good' }); }
+    else Bus.emit('toast', { text: `ОСКОЛОК ЗІБРАНО: ${n}/3`, cls: 'good' });
+    save(); Bus.emit('state-changed');
+    return {
+      title: 'Сигнальний пост',
+      text: `Осколок сигналу отримано (${n}/3).\n\nУ пам’яті посту — фрагмент чужого голосу: «...ЛЕ-ГЕН-ДА... ідентифікація підтверджена...»`,
+      actions: [{ label: 'Прибрати', act: 'close' }],
+    };
+  }
+  if (idx === 3 && targetPlanet === 'earth' && npcKind === 'chief') {
+    G.quests.main = 4;
+    G.quests.starKey = true;
+    Bus.emit('toast', { text: 'ОТРИМАНО АРТЕФАКТ: Зоряний Ключ I', cls: 'good' });
+    addXp(150); save(); Bus.emit('state-changed');
+    return {
+      title: 'Командир Кай',
+      text: 'Три осколки склалися в одне: сигнал — це клич про допомогу зі Станції Тіней на Нептуні. Той самий голос, що назвав тебе ЛЕГЕНДОЮ.\n\nБереги Зоряний Ключ I — без нього шифр Тіней не відкриється. Курс на Нептун.',
+      actions: [{ label: 'Вирушити', act: 'close' }],
+    };
+  }
+  if (idx === 4 && targetPlanet === 'neptune' && npcKind === 'beacon') {
+    G.quests.main = 5;
+    gain({ coins: 3000, crystals: 100 });
+    addXp(300);
+    save(); Bus.emit('state-changed');
+    return {
+      title: 'Станція Тіней · Зоряний Ключ',
+      text: 'Ключ входить у шлюз, і темрява розступається. На екрані — обличчя: «Рейнджер LEGENDA. Ми довго тебе чекали».\n\nГоловна лінія завершена. Сектор легендний. Галактичний реєстр приймає твоє ім’я.\n\n(Вільний політ, торгівля та полювання на піратів тривають.)',
+      actions: [{ label: 'Завершити', act: 'close' }],
+    };
+  }
+  return null;
+}
+
+// Діалог начальника станції (загальний)
+export function chiefDialog(planetId) {
+  const p = planetById(planetId);
+  const stage = mainStage();
+  const mainHint = stage.target === planetId ? `\n\nЗараз у фокусі: «${stage.title}» — ${stage.desc}` : '';
+  return {
+    title: p.chief,
+    text: `Вітаю в ${p.station}, рейнджер. ${p.faction} контролює цей сектор.${mainHint}`,
+    actions: [{ label: 'Закрити', act: 'close' }],
+  };
+}
+
+export function sideDialog(planetId) {
+  const p = planetById(planetId);
+  const q = SIDE_QUESTS.find(x => x.id === p.quest);
+  if (!q) return null;
+  const st = sideState(q.id);
+  if (!st) {
+    return {
+      title: q.giver,
+      text: `${q.desc}\n\nВинагорода: ${q.reward.coins} монет + ${q.reward.crystals} кристалів.`,
+      actions: [
+        { label: 'Прийняти завдання', act: 'accept-side', data: q.id },
+        { label: 'Пізніше', act: 'close' },
+      ],
+    };
+  }
+  if (st.state === 'active') {
+    const prog = q.kind === 'kill' ? `Знищено дронів: ${st.progress}/${q.need}` : `У трюмі: ${invCount(q.item)}/${q.need}`;
+    return {
+      title: q.giver,
+      text: `«${q.title}» ще в роботі. ${prog}`,
+      actions: [
+        { label: 'Здати завдання', act: 'complete-side', data: q.id },
+        { label: 'Закрити', act: 'close' },
+      ],
+    };
+  }
+  return { title: q.giver, text: 'Дякую, рейнджер. Сектор тебе запам’ятає.', actions: [{ label: 'Закрити', act: 'close' }] };
+}

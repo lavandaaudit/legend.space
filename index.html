@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#050a18" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>LEGENDA SPACE — космічна гра рейнджера</title>
+<meta name="description" content="LEGENDA SPACE — браузерна космічна гра: вільний політ серед планет і туманностей, ізометричні землі, торгівля, квести та пірати. Музика — альбом LAVANDA SPACE MUSIC." />
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js"
+  }
+}
+</script>
+<link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+
+<canvas id="space-canvas"></canvas>
+<canvas id="iso-canvas" class="hidden"></canvas>
+
+<!-- ==================== ЗАВАНТАЖЕННЯ ==================== -->
+<div id="loading">
+  <div class="load-brand">LEGENDA<span class="load-accent">SPACE</span></div>
+  <div class="load-sub">КОСМІЧНИЙ РЕЙНДЖЕР · СЕКТОР ЛЕГЕНДА</div>
+  <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
+  <div class="load-status" id="load-status">ПРОБУДЖЕННЯ ВСЕСВІТУ</div>
+  <div class="load-pct" id="load-pct">0%</div>
+  <div class="load-tip" id="load-tip"></div>
+</div>
+
+<!-- ==================== ГОЛОВНЕ МЕНЮ ==================== -->
+<div id="menu" class="hidden">
+  <div class="menu-stars" aria-hidden="true"></div>
+  <div class="menu-inner">
+    <div class="menu-eyebrow">LAVANDA SPACE MUSIC · АЛЬБОМ У КОСМОСІ · 2026</div>
+    <h1 class="menu-title">LEGENDA<span class="menu-accent">SPACE</span></h1>
+    <div class="menu-divider"></div>
+    <div class="menu-tagline">Дев'ять світів · Пірати Пустоти · Шлях Рейнджера</div>
+    <nav class="menu-nav" id="menu-nav">
+      <button class="menu-btn hidden" id="btn-resume">ПОВЕРНУТИСЬ ДО ГРИ<span class="menu-key">C</span></button>
+      <button class="menu-btn" id="btn-new">НОВА ГРА<span class="menu-key">N</span></button>
+      <button class="menu-btn" id="btn-continue">ПРОДОВЖИТИ<span class="menu-key">C</span></button>
+      <button class="menu-btn" id="btn-settings">НАЛАШТУВАННЯ<span class="menu-key">S</span></button>
+      <button class="menu-btn" id="btn-help">ДОВІДКА · КЕРУВАННЯ<span class="menu-key">H</span></button>
+    </nav>
+    <div class="menu-foot" id="menu-foot">РЕЙНДЖЕР · ГАЛАКТИЧНИЙ РЕЄСТР ЛЕГЕНДИ</div>
+  </div>
+</div>
+
+<!-- ==================== НАЛАШТУВАННЯ / ДОВІДКА ==================== -->
+<div id="modal" class="hidden">
+  <div class="modal-box">
+    <div class="modal-title" id="modal-title">НАЛАШТУВАННЯ</div>
+    <div class="modal-body" id="modal-body"></div>
+    <button class="btn modal-close" id="modal-close">ЗАКРИТИ</button>
+  </div>
+</div>
+
+<!-- ==================== HUD ==================== -->
+<div id="hud" class="hidden">
+  <div class="hud-top-left">
+    <div class="hud-loc" id="hud-loc">ЗЕМЛЯ · СИСТЕМА ЛЕГЕНДА</div>
+    <div class="hud-bars">
+      <div class="hud-bar"><span class="hud-bar-label">КОРПУС</span><div class="bar"><div class="fill fill-hull" id="bar-hull"></div></div></div>
+      <div class="hud-bar"><span class="hud-bar-label">ПАЛИВО</span><div class="bar"><div class="fill fill-fuel" id="bar-fuel"></div></div></div>
+      <div class="hud-bar hud-bar-suit"><span class="hud-bar-label" id="bar-suit-label">ЩИТ</span><div class="bar"><div class="fill fill-hp" id="bar-hp"></div></div></div>
+    </div>
+    <div class="hud-speed" id="hud-speed">ШВИДКІСТЬ 000</div>
+  </div>
+  <div class="hud-top-right">
+    <div class="hud-wallet">
+      <span class="coin-badge"><i class="icon-coin"></i><b id="hud-coins">0</b></span>
+      <span class="crystal-badge"><i class="icon-crystal"></i><b id="hud-crystals">0</b></span>
+    </div>
+    <div class="hud-mode" id="hud-mode">МАНДРІВНИК</div>
+    <button class="hud-menu-btn" id="hud-menu-btn">МЕНЮ</button>
+  </div>
+  <div class="hud-prompt hidden" id="hud-prompt"></div>
+  <div class="hud-quest hidden" id="hud-quest"></div>
+  <div class="hud-keys" id="hud-keys">W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · ESC — меню</div>
+</div>
+
+<!-- ==================== ПАНЕЛІ (Мапа/Торгівля/...) ==================== -->
+<div id="panel" class="hidden">
+  <div class="panel-box">
+    <div class="panel-head">
+      <div class="panel-tabs" id="panel-tabs">
+        <button data-tab="map" class="ptab">МАПА</button>
+        <button data-tab="trade" class="ptab">ТОРГІВЛЯ</button>
+        <button data-tab="arsenal" class="ptab">АРСЕНАЛ</button>
+        <button data-tab="inv" class="ptab">ІНВЕНТАР</button>
+        <button data-tab="quests" class="ptab">ЗАВДАННЯ</button>
+        <button data-tab="ship" class="ptab">КОРАБЕЛЬ</button>
+        <button data-tab="profile" class="ptab">РЕЙНДЖЕР</button>
+      </div>
+      <button class="panel-close" id="panel-close">ESC</button>
+    </div>
+    <div class="panel-body" id="panel-body"></div>
+  </div>
+</div>
+
+<!-- ==================== ДІАЛОГ NPC ==================== -->
+<div id="dialog" class="hidden">
+  <div class="dialog-box">
+    <div class="dialog-name" id="dialog-name"></div>
+    <div class="dialog-text" id="dialog-text"></div>
+    <div class="dialog-actions" id="dialog-actions"></div>
+  </div>
+</div>
+
+<!-- ==================== ТОСТИ ==================== -->
+<div id="toasts"></div>
+
+<!-- ==================== МУЗИКА (прихований радіо-гравець) ==================== -->
+<div id="music-widget" title="Альбом: AMBIENTWORK — LAVANDA SPACE MUSIC">
+  <span class="mw-note"></span><span class="mw-label">АЛЬБОМ</span>
+</div>
+<div id="yt-radio-mount"></div>
+
+<!-- ==================== МОБІЛЬНЕ КЕРУВАННЯ (тільки touch) ==================== -->
+<div id="touch-ui" class="hidden">
+  <div id="joystick"><div id="joy-knob"></div></div>
+  <div class="touch-cluster">
+    <button class="tbtn tbtn-thrust" data-act="thrust">ТЯГА</button>
+    <button class="tbtn tbtn-boost" data-act="boost">ФОРСАЖ</button>
+    <button class="tbtn tbtn-act" data-act="interact">ДІЯ</button>
+    <button class="tbtn tbtn-fire hidden" data-act="fire">БІЙ</button>
+  </div>
+  <div class="touch-panels">
+    <button class="tbtn-sm" data-panel="map">МАПА</button>
+    <button class="tbtn-sm" data-panel="inv">ІНВ.</button>
+    <button class="tbtn-sm" data-panel="quests">ЗАВД.</button>
+    <button class="tbtn-sm" data-panel="ship">КОР.</button>
+  </div>
+</div>
+
+<div id="warp"></div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

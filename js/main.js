@@ -1,0 +1,244 @@
+// ============================================================
+// LEGENDA SPACE — головний модуль: запуск, режими, цикл
+// ============================================================
+import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, invCount,
+         activateSide, tryCompleteSide, mainStage, suitMax } from './systems.js';
+import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
+         toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
+         closeDialog, showDialog, hideModal, touchMode, IS_TOUCH } from './ui.js';
+import { SpaceWorld } from './space.js';
+import { IsoWorld } from './iso.js';
+import { AudioManager } from './audio.js';
+import { MAIN_QUEST } from './data.js';
+
+// ---------------- WebGL ----------------
+function webglAvailable() {
+  try {
+    const c = document.createElement('canvas');
+    return !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+  } catch (e) { return false; }
+}
+
+if (!webglAvailable()) {
+  document.getElementById('loading').innerHTML =
+    '<div class="load-brand">LEGENDA<span class="load-accent">SPACE</span></div>' +
+    '<div class="load-status">WEBGL НЕДОСТУПНИЙ — ГРА ПОТРЕБУЄ СУЧАСНИЙ БРАУЗЕР</div>';
+  throw new Error('WebGL unavailable');
+}
+
+// ---------------- об'єкти гри ----------------
+const audio = new AudioManager();
+UI.audio = audio;
+
+const space = new SpaceWorld();
+const iso = new IsoWorld();
+
+const $ = (id) => document.getElementById(id);
+
+let paused = false;
+let elapsed = 0;
+
+// ---------------- діалогові дії ----------------
+Bus.on('dialog', (d) => showDialog(d));
+
+Bus.on('dialog-action', (a) => {
+  if (a.act === 'close') return;
+  if (a.act === 'exit-surface') { leaveSurface(); return; }
+  if (a.act === 'accept-side') { activateSide(a.data); return; }
+  if (a.act === 'complete-side') {
+    const res = tryCompleteSide(a.data);
+    if (res) showDialog({ title: 'Здавання завдання', text: res.msg, actions: [{ label: 'Гаразд', act: 'close' }] });
+    return;
+  }
+});
+
+Bus.on('open-menu', () => openMenu(true));
+Bus.on('state-changed', () => hudUpdate());
+
+// ----------------_callbacks UI----------------
+UI.cb = {
+  newGame: () => { startNewGame(); },
+  continueGame: () => { continueGame(); },
+  resume: () => { resumeGame(); },
+  travel: (id) => { space.startJump(id); },
+  emergencyJump: () => { space.emergencyJump(); },
+  land: () => {},
+};
+
+Bus.on('land', (planetId) => enterSurface(planetId));
+
+// ---------------- режими ----------------
+function startNewGame() {
+  newGame();
+  G.loc.mode = 'space';
+  G.loc.planet = 'earth';
+  G.player.hpMax = suitMax();
+  G.player.hp = G.player.hpMax;
+  audio.startWorld();
+  paused = false;
+  enterSpaceMode(true);
+  hideMenu();
+  toast('РЕЙНДЖЕР, ВІТАЄМО В СЕКТОРІ ЛЕГЕНДА. ВІДКРИЙТЕ МАПУ [M] — І ВИРУШАЙТЕ', 6000);
+  setTimeout(() => toast('СЮЖЕТ: «Загублений сигнал» — доповідьте командиру Кай на Землі', 6000, 'good'), 2400);
+}
+
+function continueGame() {
+  if (!loadGame()) return;
+  audio.startWorld();
+  paused = false;
+  if (G.loc.mode === 'surface') {
+    enterSurfaceModeFromSave();
+  } else {
+    G.loc.mode = 'space';
+    enterSpaceMode(false);
+  }
+  hideMenu();
+}
+
+function enterSpaceMode(fresh) {
+  paused = false;
+  document.getElementById('iso-canvas').classList.add('hidden');
+  document.getElementById('space-canvas').classList.remove('hidden');
+  if (fresh) space.spawnDefault();
+  else space.placeNearPlanet(G.loc.planet, 2.8);
+  document.getElementById('hud').classList.remove('hidden');
+  touchMode('space');
+  hudUpdate();
+}
+
+function enterSurface(planetId) {
+  G.loc.mode = 'surface';
+  G.loc.planet = planetId;
+  if (!G.loc.visited.includes(planetId)) G.loc.visited.push(planetId);
+  G.stats.landed++;
+  G.player.hpMax = suitMax();
+  iso.enter(planetId);
+  document.getElementById('space-canvas').classList.add('hidden');
+  document.getElementById('iso-canvas').classList.remove('hidden');
+  touchMode('surface');
+  hudUpdate();
+  save();
+}
+
+function enterSurfaceModeFromSave() {
+  iso.enter(G.loc.planet);
+  document.getElementById('space-canvas').classList.add('hidden');
+  document.getElementById('iso-canvas').classList.remove('hidden');
+  document.getElementById('hud').classList.remove('hidden');
+  touchMode('surface');
+  hudUpdate();
+}
+
+function leaveSurface() {
+  iso.exit();
+  G.loc.mode = 'space';
+  document.getElementById('iso-canvas').classList.add('hidden');
+  document.getElementById('space-canvas').classList.remove('hidden');
+  space.placeNearPlanet(G.loc.planet, 3.2);
+  space.shipVel.set(0, 6, 0);
+  touchMode('space');
+  hudUpdate();
+  save();
+}
+
+function openMenu(fromGame) {
+  paused = true;
+  showMenu(fromGame);
+}
+
+function resumeGame() {
+  paused = false;
+  hideMenu();
+  document.getElementById('hud').classList.remove('hidden');
+  touchMode(G.loc.mode === 'surface' ? 'surface' : 'space');
+  hudUpdate();
+}
+
+// ---------------- клавіатура ----------------
+window.addEventListener('keydown', (e) => {
+  const code = e.code;
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e.preventDefault();
+
+  // меню
+  const menuVisible = !document.getElementById('menu').classList.contains('hidden');
+  if (menuVisible) {
+    if (code === 'KeyN') startNewGame();
+    else if (code === 'KeyC') { if (paused) resumeGame(); else if (hasSave()) continueGame(); }
+    else if (code === 'KeyS') showSettings();
+    else if (code === 'KeyH') showHelp();
+    return;
+  }
+
+  if (code === 'Escape') {
+    if (dialogOpen()) { closeDialog(); Bus.emit('dialog-action', { act: 'close' }); }
+    else if (!$('modal').classList.contains('hidden')) hideModal();
+    else if (panelOpen()) closePanel();
+    else openMenu(true);
+    return;
+  }
+
+  if (paused) return;
+
+  // панелі
+  if (code === 'KeyM') { UI.currentTab === 'map' && panelOpen() ? closePanel() : openPanel('map'); return; }
+  if (code === 'KeyT') { UI.currentTab === 'trade' && panelOpen() ? closePanel() : openPanel('trade'); return; }
+  if (code === 'KeyI') { UI.currentTab === 'inv' && panelOpen() ? closePanel() : openPanel('inv'); return; }
+  if (code === 'KeyQ') { UI.currentTab === 'quests' && panelOpen() ? closePanel() : openPanel('quests'); return; }
+  if (code === 'KeyU') { UI.currentTab === 'ship' && panelOpen() ? closePanel() : openPanel('ship'); return; }
+  if (code === 'KeyP') { UI.currentTab === 'profile' && panelOpen() ? closePanel() : openPanel('profile'); return; }
+
+  // взаємодія
+  if (code === 'KeyE') {
+    if (G.loc.mode === 'space') space.handleKeyE();
+    else if (G.loc.mode === 'surface') iso.tryInteract();
+  }
+});
+
+// ---------------- запуск ----------------
+async function boot() {
+  showLoading();
+  setLoading(0.06, 'ПРОБУДЖЕННЯ ВСЕСВІТУ');
+  initUI();
+
+  setLoading(0.1, 'ЗБИРАЄМО КОРАБЕЛЬ');
+  await new Promise(r => setTimeout(r, 60));
+
+  space.init(document.getElementById('space-canvas'), (p, s) => setLoading(p, s));
+  setLoading(1, 'ГОТОВО');
+  await new Promise(r => setTimeout(r, 300));
+  hideLoading();
+  showMenu(false);
+  hudUpdate();
+
+  // перший рендер — красивий фон меню
+  space.spawnDefault();
+
+  // автозбереження
+  setInterval(() => { if (G.ready && G.loc.mode !== 'menu') save(); }, 30000);
+}
+
+// ---------------- головний цикл ----------------
+let last = performance.now();
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  elapsed += dt;
+
+  const menuVisible = !document.getElementById('menu').classList.contains('hidden');
+
+  if (G.loc.mode === 'surface') {
+    iso.update(paused || menuVisible ? 0.0001 : dt);
+  } else {
+    space.frozen = paused || menuVisible;
+    space.update(paused || menuVisible ? dt * 0.25 : dt, elapsed);
+  }
+}
+
+boot().then(() => {
+  loop();
+});
+
+// маленький дебаг-хендл (як у SPACE-STUDIES)
+window.LEGENDA = { G, space, iso, audio };

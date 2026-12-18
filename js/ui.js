@@ -1,0 +1,592 @@
+// ============================================================
+// LEGENDA SPACE — інтерфейс: HUD, панелі, меню, діалоги, тости
+// ============================================================
+import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, NEBULA_PALETTES, TIPS, xpForLevel } from './data.js';
+import { G, Bus, planetById, distBetween, fuelCost, planetPos, priceBuy, priceSell, tradeBuy, tradeSell,
+         buyWeapon, equipWeapon, refillAmmo, useMedkit, upgradeShip, repairShip, refuelFromInventory,
+         shipFuelMax, shipHullMax, suitMax, cargoMax, cargoUsed, invCount, rankFor, xpNext,
+         mainStage, fragCount, sideState, hasSave, wipeSave, newGame, loadGame } from './systems.js';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+export const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
+
+// Колбеки призначає main.js
+export const UI = {
+  cb: {
+    newGame: () => {}, continueGame: () => {}, travel: () => {}, emergencyJump: () => {},
+    resume: () => {}, land: () => {}, exitSurface: () => {},
+  },
+  audio: null,
+  currentTab: 'map',
+};
+
+// ---------------- Завантаження ----------------
+let tipTimer = null;
+export function showLoading() {
+  $('loading').classList.remove('hidden');
+  const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
+  $('load-tip').textContent = tip;
+}
+export function setLoading(p, status) {
+  $('load-fill').style.width = Math.round(p * 100) + '%';
+  $('load-pct').textContent = Math.round(p * 100) + '%';
+  if (status) $('load-status').textContent = status;
+}
+export function hideLoading() {
+  $('loading').classList.add('hidden');
+  if (tipTimer) clearInterval(tipTimer);
+}
+
+// ---------------- Меню ----------------
+export function showMenu(paused = false) {
+  $('menu').classList.remove('hidden');
+  $('hud').classList.add('hidden');
+  $('panel').classList.add('hidden');
+  $('dialog').classList.add('hidden');
+  $('touch-ui').classList.add('hidden');
+  $('btn-resume').classList.toggle('hidden', !paused);
+  $('btn-continue').disabled = !hasSave();
+  $('menu-foot').textContent = hasSave()
+    ? 'ЗНАЙДЕНО ЗАПИС РЕЙНДЖЕРА — ПРОДОВЖИТИ [C]'
+    : 'ГАЛАКТИЧНИЙ РЕЄСТР ЛЕГЕНДИ ЧЕКАЄ СВОГО РЕЙНДЖЕРА';
+}
+export function hideMenu() { $('menu').classList.add('hidden'); }
+
+// ---------------- Модалки (налаштування/довідка) ----------------
+export function showModal(title, html) {
+  $('modal-title').textContent = title;
+  $('modal-body').innerHTML = html;
+  $('modal').classList.remove('hidden');
+}
+export function hideModal() { $('modal').classList.add('hidden'); }
+
+export function showSettings() {
+  const vol = G.settings.vol ?? 0.7;
+  showModal('НАЛАШТУВАННЯ', `
+    <h3>МУЗИКА (єдиний звук LEGENDA)</h3>
+    <div class="vol-row">
+      <span>Гучність</span>
+      <input type="range" id="set-vol" min="0" max="100" value="${Math.round(vol * 100)}" />
+      <b id="set-vol-val">${Math.round(vol * 100)}%</b>
+    </div>
+    <h3>КЕРУВАННЯ</h3>
+    <p>Дивіться розділ «ДОВІДКА». Мишка веде курс корабля — як рух голови у всесвіті SPACE-STUDIES.</p>
+    <h3>СКИНУТИ ПРОГРЕС</h3>
+    <button class="btn btn-danger" id="set-wipe">ВИДАЛИТИ ЗАПИС ГРИ</button>
+  `);
+  $('set-vol').addEventListener('input', (e) => {
+    const v = e.target.value / 100;
+    G.settings.vol = v;
+    $('set-vol-val').textContent = e.target.value + '%';
+    if (UI.audio) UI.audio.setMusicVolume(v);
+  });
+  $('set-wipe').addEventListener('click', () => {
+    wipeSave();
+    $('btn-continue').disabled = true;
+    hideModal();
+  });
+}
+
+export function showHelp() {
+  showModal('ДОВІДКА · КЕРУВАННЯ', `
+    <h3>КОСМОС (комп'ютер)</h3>
+    <table>
+      <tr><td>МИШКА</td><td>курс корабля (рух голови)</td></tr>
+      <tr><td>W / S</td><td>тяга вперед / гальмо</td></tr>
+      <tr><td>SHIFT</td><td>форсаж (витрачає паливо)</td></tr>
+      <tr><td>E</td><td>дія: видобуток астероїдів, посадка на планету</td></tr>
+      <tr><td>M / T / I / Q / U / P</td><td>мапа / торгівля / інвентар / завдання / корабель / профіль</td></tr>
+      <tr><td>ESC</td><td>меню</td></tr>
+    </table>
+    <h3>КОСМОС (телефон)</h3>
+    <p>Джойстик зліва веде курс, кнопка ТЯГА — рух, ФОРСАЖ — прискорення, ДІЯ — посадка/видобуток.</p>
+    <h3>ЗЕМЛІ (ізометрія)</h3>
+    <table>
+      <tr><td>WASD / стрілки</td><td>рух</td></tr>
+      <tr><td>ПРОБІЛ / F</td><td>вогонь у зброю</td></tr>
+      <tr><td>E</td><td>дія: розмова, термінал, маяк, зліт</td></tr>
+      <tr><td>X</td><td>медпакет</td></tr>
+      <tr><td>ESC</td><td>закрити панель</td></tr>
+    </table>
+    <h3>ГРА</h3>
+    <p>Курсуйте між планетами, торгуйте (у кожної станції свої ціни), виконуйте завдання,
+       видобувайте кристали на астероїдах і мстіть піратам. Апгрейди корабля — за кристали.</p>
+    <h3>МУЗИКА</h3>
+    <p>У грі є тільки музика — альбом LAVANDA SPACE MUSIC з YouTube. Кнопка АЛЬБОМ знизу праворуч вмикає/вимикає відтворення. Звукових ефектів у LEGENDA немає.</p>
+  `);
+}
+
+// ---------------- Тости ----------------
+export function toast(text, ms = 3200, cls = '') {
+  const box = document.createElement('div');
+  box.className = 'toast ' + cls;
+  box.textContent = text;
+  $('toasts').appendChild(box);
+  requestAnimationFrame(() => box.classList.add('show'));
+  setTimeout(() => { box.classList.remove('show'); setTimeout(() => box.remove(), 350); }, ms);
+}
+
+// ---------------- HUD ----------------
+let hudAcc = 0;
+export function hudUpdate() {
+  const inSpace = G.loc.mode === 'space';
+  const onSurface = G.loc.mode === 'surface';
+  const p = planetById(G.loc.planet);
+  const GEN = { 'ЗЕМЛЯ': 'ЗЕМЛІ', 'МІСЯЦЬ': 'МІСЯЦЯ', 'МЕРКУРІЙ': 'МЕРКУРІЯ', 'ВЕНЕРА': 'ВЕНЕРИ', 'МАРС': 'МАРСА', 'ЮПІТЕР': 'ЮПІТЕРА', 'САТУРН': 'САТУРНА', 'УРАН': 'УРАНА', 'НЕПТУН': 'НЕПТУНА' };
+  const genName = p ? (GEN[p.name] || p.name) : null;
+  $('hud-loc').textContent = inSpace
+    ? `КОСМОС · ${p ? 'БІЛЯ ' + genName : 'СЕКТОР ЛЕГЕНДА'}`
+    : onSurface ? `${p ? p.name : ''} · ${p ? p.station : ''}` : 'СЕКТОР ЛЕГЕНДА';
+  $('bar-hull').style.width = Math.max(0, (G.ship.hp / shipHullMax()) * 100) + '%';
+  $('bar-fuel').style.width = Math.max(0, (G.ship.fuel / shipFuelMax()) * 100) + '%';
+  $('bar-suit-label').textContent = onSurface ? 'КОСТЮМ' : 'ЩИТ';
+  const hpFill = $('bar-hp');
+  hpFill.style.width = Math.max(0, (G.player.hp / G.player.hpMax) * 100) + '%';
+  hpFill.classList.toggle('low', G.player.hp < G.player.hpMax * 0.3);
+  $('hud-coins').textContent = Math.floor(G.player.credits);
+  $('hud-crystals').textContent = Math.floor(G.player.crystals);
+  $('hud-mode').textContent = inSpace ? 'МАНДРІВНИК · КОСМОС' : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА';
+  const keysHint = $('hud-keys');
+  if (keysHint) keysHint.textContent = inSpace
+    ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · ESC — меню'
+    : 'WASD — рух · ПРОБІЛ — вогонь · E — дія · X — медпакет · M — мапа · T — торгівля · I — інвентар · ESC — меню';
+
+  const st = mainStage();
+  const q = $('hud-quest');
+  if (st && st.id !== 'm5' && G.loc.mode !== 'menu') {
+    q.classList.remove('hidden');
+    const extra = st.need ? ` — ${fragCount()}/${st.need}` : '';
+    q.innerHTML = `<div class="qtitle">${esc(st.title)}${extra}</div>${esc(st.verb)}`;
+  } else q.classList.add('hidden');
+}
+
+export function hudSpeed(v) { $('hud-speed').textContent = 'ШВИДКІСТЬ ' + String(Math.round(v)).padStart(3, '0'); }
+
+export function prompt(text) {
+  const el = $('hud-prompt');
+  if (!text) { el.classList.add('hidden'); return; }
+  el.classList.remove('hidden');
+  el.innerHTML = text;
+}
+
+// ---------------- Панелі ----------------
+export function openPanel(tab) {
+  UI.currentTab = tab || UI.currentTab;
+  $('panel').classList.remove('hidden');
+  document.querySelectorAll('.ptab').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.currentTab));
+  renderPanel();
+}
+export function closePanel() { $('panel').classList.add('hidden'); }
+export function panelOpen() { return !$('panel').classList.contains('hidden'); }
+export function dialogOpen() { return !$('dialog').classList.contains('hidden'); }
+
+function renderPanel() {
+  const body = $('panel-body');
+  const tab = UI.currentTab;
+  if (tab === 'map') body.innerHTML = tplMap();
+  else if (tab === 'trade') body.innerHTML = tplTrade();
+  else if (tab === 'arsenal') body.innerHTML = tplArsenal();
+  else if (tab === 'inv') body.innerHTML = tplInv();
+  else if (tab === 'quests') body.innerHTML = tplQuests();
+  else if (tab === 'ship') body.innerHTML = tplShip();
+  else if (tab === 'profile') body.innerHTML = tplProfile();
+  bindPanel(body);
+}
+
+// ---------- МАПА ----------
+function tplMap() {
+  const here = G.loc.mode === 'surface' ? G.loc.planet : G.loc.planet;
+  let cards = `<div class="map-card map-sun-card">
+    <div class="mc-name">СОЛНЦЕ СИСТЕМИ ЛЕГЕНДА</div>
+    <div class="mc-info">Центр сектора. Наближатися без теплозахисту заборонено регламентом Рейнджерів.</div>
+  </div>`;
+  for (const p of PLANETS) {
+    const dist = G.loc.planet !== p.id ? distBetween(G.loc.planet, p.id) : 0;
+    const cost = fuelCost(G.loc.planet, p.id);
+    const noFuel = G.ship.fuel < cost;
+    const here = G.loc.planet === p.id;
+    const visited = G.loc.visited.includes(p.id);
+    const dangerDots = '●'.repeat(p.danger) + '○'.repeat(5 - p.danger);
+    cards += `<div class="map-card ${here ? 'here' : ''}">
+      ${here ? '<span class="mc-here-tag">ВИ ТУТ</span>' : ''}
+      <div class="mc-name">${p.name}</div>
+      <div class="mc-faction" style="color:${factionColor(p.faction)}">${p.faction}</div>
+      <div class="mc-info">
+        ${p.station} · небезпека ${dangerDots}<br/>
+        ${visited ? 'відвідано' : 'невідомий сектор'} · ${Math.round(dist)} а.о.<br/>
+        ${esc(p.desc)}
+      </div>
+      ${here
+        ? `<button class="btn mc-travel" disabled>ВИ ПРИСТИКУВАНІ</button>`
+        : noFuel
+          ? `<div class="travel-locked">ПОТРІБНО ПАЛИВА: ${cost} (у баку ${Math.floor(G.ship.fuel)})</div>`
+          : `<button class="btn mc-travel" data-travel="${p.id}">АВТОПІЛОТ · ${cost} ПАЛИВА</button>`}
+    </div>`;
+  }
+  const emergency = G.ship.fuel <= 0
+    ? `<div class="emergency-row"><span>ПАЛИВО ВИЧЕРПАНО. Аварійний стрибок до найближчої станції — 250 монет.</span>
+        <button class="btn" id="emergency-jump" ${G.player.credits < 250 ? 'disabled' : ''}>СТРИБОК · 250</button></div>`
+    : '';
+  return `<div class="map-grid">${cards}</div>${emergency}
+    <div class="section-title">ТУМАННОСТІ СЕКТОРА</div>
+    <div class="map-info-line" style="font-size:12px;color:var(--text-dim);line-height:1.6">
+      ${NEBULA_PALETTES.map(n => n.name).join(' · ')} — дев'ять далеких галактик огортають сектор.
+    </div>`;
+}
+
+function factionColor(f) {
+  const map = {
+    'Терранський Союз': '#7ce0ff', 'Орбітальний Синдикат': '#ffc27c',
+    'Драксійська Імперія': '#ff7869', 'Дослідницький Альянс': '#b8d5ff',
+    'Марсіанські Колоністи': '#ffb37c', 'Пірати Пустоти': '#ff5a4e',
+    'Давній Орден': '#ffcf6e', 'Крижаний Альянс': '#9fdcff', 'Порядок Вимірів': '#b39aff',
+  };
+  return map[f] || 'var(--text-dim)';
+}
+
+// ---------- ТОРГІВЛЯ ----------
+function tplTrade() {
+  const p = planetById(G.loc.planet);
+  if (!p) return '<div class="inv-empty">Спершу пристикуйтесь до планети.</div>';
+  let buy = '', sell = '';
+  for (const id of Object.keys(GOODS)) {
+    const g = GOODS[id];
+    const price = priceBuy(p.id, id);
+    const refPrice = GOODS[id].base;
+    const cls = price > refPrice * 1.1 ? 'price-up' : price < refPrice * 0.9 ? 'price-down' : '';
+    buy += `<div class="trade-row">
+      <div><div class="tr-name">${g.name}</div><div class="tr-sub">${g.desc}</div></div>
+      <div class="tr-price ${cls}">${price}</div>
+      <div class="tr-buy">
+        <button class="qty-btn" data-buy="${id}" data-n="1">+1</button>
+        <button class="qty-btn" data-buy="${id}" data-n="5">+5</button>
+        <button class="qty-btn" data-buy="${id}" data-n="10">+10</button>
+      </div>
+    </div>`;
+    const sPrice = priceSell(p.id, id);
+    const have = invCount(id);
+    sell += `<div class="trade-row">
+      <div><div class="tr-name">${g.name} <span style="color:var(--text-dim)">×${have}</span></div></div>
+      <div class="tr-price">${sPrice}</div>
+      <div class="tr-buy">
+        <button class="qty-btn" data-sell="${id}" data-n="1" ${have < 1 ? 'disabled' : ''}>-1</button>
+        <button class="qty-btn" data-sell="${id}" data-n="5" ${have < 1 ? 'disabled' : ''}>-5</button>
+        <button class="qty-btn" data-sell="${id}" data-n="999" ${have < 1 ? 'disabled' : ''}>ВСЕ</button>
+      </div>
+    </div>`;
+  }
+  return `
+    <div class="trade-head">
+      <div><div class="th-planet">${p.station} · ${p.name}</div>
+      <div style="font-size:11px;color:var(--text-dim);margin-top:3px">${p.faction} · ціни станції (${Math.round(priceSell(p.id, 'crystal') / GOODS.crystal.base * 100)}% від базових при продажі)</div></div>
+      <div class="hud-wallet">
+        <span class="coin-badge"><i class="icon-coin"></i><b>${Math.floor(G.player.credits)}</b></span>
+        <span class="crystal-badge"><i class="icon-crystal"></i><b>${Math.floor(G.player.crystals)}</b></span>
+      </div>
+    </div>
+    <div class="trade-cols">
+      <div><div class="trade-col-title">КУПІВЛЯ (трюм ${cargoUsed()}/${cargoMax()})</div>${buy}</div>
+      <div><div class="trade-col-title">ПРОДАЖ</div>${sell}</div>
+    </div>`;
+}
+
+// ---------- АРСЕНАЛ ----------
+function tplArsenal() {
+  let owned = '';
+  for (const id of G.weapons.owned) {
+    const w = WEAPONS[id];
+    const eq = G.weapons.equipped === id;
+    owned += `<div class="weapon-card ${eq ? 'equipped' : ''}">
+      <div><div class="w-name">${w.name}<span class="w-tier">${w.tier}</span></div>
+        <div class="w-stats">шкода ${w.dmg} · точність ${Math.round(w.acc * 100)}% · магазин ${w.ammoMax} · дистанція ${w.range}</div></div>
+      <div class="w-actions">
+        <span style="font-size:12px;color:var(--text-dim)">заряди: <b id="ammo-${id}">${G.ammo[id] ?? 0}/${w.ammoMax}</b></span>
+        <button class="sbtn" data-equip="${id}" ${eq ? 'disabled' : ''}>${eq ? 'ЕКІПОВАНО' : 'ЕКІПУВАТИ'}</button>
+      </div>
+    </div>`;
+  }
+  let shop = '';
+  for (const id of Object.keys(WEAPONS)) {
+    if (G.weapons.owned.includes(id)) continue;
+    const w = WEAPONS[id];
+    shop += `<div class="weapon-card">
+      <div><div class="w-name">${w.name}<span class="w-tier">${w.tier}</span></div>
+        <div class="w-stats">${w.desc}</div>
+        <div class="w-stats">шкода ${w.dmg} · точність ${Math.round(w.acc * 100)}% · магазин ${w.ammoMax} · дистанція ${w.range}</div></div>
+      <div class="w-actions"><button class="sbtn gold" data-weapon="${id}">КУПИТИ · ${w.price}</button></div>
+    </div>`;
+  }
+  return `
+    <div class="section-title">ЗБРОЯ РЕЙНДЖЕРА</div>${owned || '<div class="inv-empty">Арсенал порожній.</div>'}
+    <div class="ship-actions"><button class="sbtn" data-act="refill">ПЕРЕЗАРЯДИТИ ВСЕ · 1 БАТАРЕЯ (${invCount('battery')})</button></div>
+    <div class="section-title">ТОРГОВЛЯ ЗБРОЄЮ</div>${shop || '<div class="inv-empty">Уся зброя вже ваша.</div>'}`;
+}
+
+// ---------- ІНВЕНТАР ----------
+function tplInv() {
+  let cells = '';
+  for (const id of Object.keys(GOODS)) {
+    const g = GOODS[id];
+    const n = invCount(id);
+    const icon = id === 'crystal' ? 'i-crystal' : id === 'fuel' ? 'i-box' : id === 'battery' ? 'i-box' : id === 'metal' ? 'i-box' : 'i-coin';
+    cells += `<div class="inv-cell">
+      <div class="ic-icon ${icon}"></div>
+      <div class="ic-count">${n}</div>
+      <div class="ic-name">${g.name}</div>
+      ${id === 'medkit' && n > 0 ? `<button class="sbtn" data-act="medkit" style="margin-top:8px">ВИКОРИСТАТИ</button>` : ''}
+    </div>`;
+  }
+  cells += `<div class="inv-cell"><div class="ic-icon i-coin"></div>
+      <div class="ic-count">${Math.floor(G.player.credits)}</div><div class="ic-name">Монети</div></div>
+    <div class="inv-cell"><div class="ic-icon i-crystal"></div>
+      <div class="ic-count">${Math.floor(G.player.crystals)}</div><div class="ic-name">Кристали</div></div>`;
+  const art = G.quests.starKey ? `
+    <div class="artifact-card">
+      <div class="art-name">ЗОРЯНИЙ КЛЮЧ I</div>
+      <div class="art-desc">Легендарний артефакт Давнього Ордена. Відкриває шифри Станції Тіней. Проніс крізь три осколки сигналу — і досі гуде в руках.</div>
+    </div>` : '';
+  return `<div class="trade-head">
+      <div class="th-planet">ТРЮМ ${cargoUsed()}/${cargoMax()}</div>
+      <div class="hud-wallet">
+        <span class="coin-badge"><i class="icon-coin"></i><b>${Math.floor(G.player.credits)}</b></span>
+        <span class="crystal-badge"><i class="icon-crystal"></i><b>${Math.floor(G.player.crystals)}</b></span>
+      </div>
+    </div>
+    <div class="inv-grid">${cells}</div>${art}`;
+}
+
+// ---------- ЗАВДАННЯ ----------
+function tplQuests() {
+  const st = mainStage();
+  let html = `<div class="section-title">ГОЛОВНА ЛІНІЯ</div>
+    <div class="quest-card">
+      <div class="q-name">${esc(st.title)}</div>
+      <div class="q-desc">${esc(st.desc)}</div>
+      ${st.need ? `<div class="q-progress">Осколки: ${fragCount()}/${st.need} · ${['mercury', 'mars', 'neptune'].map(pl => {
+        const done = G.quests.frag[pl]; const nm = planetById(pl).name; return (done ? '✔ ' : '· ') + nm;
+      }).join('  ')}</div>` : ''}
+    </div>`;
+  html += `<div class="section-title">ЗАВДАННЯ СТАНЦІЙ</div>`;
+  let any = false;
+  for (const q of SIDE_QUESTS) {
+    const s = sideState(q.id);
+    if (!s) continue;
+    any = true;
+    const p = planetById(q.planet);
+    const prog = s.state === 'done' ? 'ВИКОНАНО'
+      : q.kind === 'kill' ? `прогрес: ${s.progress}/${q.need}` : `у трюмі: ${invCount(q.item)}/${q.need}`;
+    html += `<div class="quest-card side ${s.state === 'done' ? 'done' : ''}">
+      <div class="q-name">${esc(q.title)} <span style="font-size:10px;color:var(--text-dim)">· ${p.name}</span></div>
+      <div class="q-desc">${esc(q.desc)}</div>
+      <div class="q-progress">${prog} · ${q.giver}</div>
+    </div>`;
+  }
+  if (!any) html += `<div class="inv-empty">Станції ще не давали завдань. Поговоріть із квест-постами на поверхнях планет.</div>`;
+  return html;
+}
+
+// ---------- КОРАБЕЛЬ ----------
+function tplShip() {
+  const fuel = Math.floor(G.ship.fuel), fuelMax = shipFuelMax();
+  const hp = Math.floor(G.ship.hp), hpMax = shipHullMax();
+  let stats = `
+    <div class="ship-stat"><div class="ss-val">${fuel}/${fuelMax}</div><div class="ss-label">ПАЛИВО</div></div>
+    <div class="ship-stat"><div class="ss-val">${hp}/${hpMax}</div><div class="ss-label">КОРПУС</div></div>
+    <div class="ship-stat"><div class="ss-val">${cargoUsed()}/${cargoMax()}</div><div class="ss-label">ТРЮМ</div></div>
+    <div class="ship-stat"><div class="ss-val">LEGEND-01</div><div class="ss-label">КОРАБЕЛЬ</div></div>`;
+  let rows = '';
+  for (const key of Object.keys(UPGRADES)) {
+    const u = UPGRADES[key];
+    const lvl = G.ship[key];
+    const pips = Array.from({ length: 5 }, (_, i) => `<span class="pip ${i < lvl ? 'on' : ''}"></span>`).join('');
+    const next = lvl < 5 ? `<button class="sbtn crystal" data-upg="${key}">АПГРЕЙД · ${u.costs[lvl]} КРИСТ.</button>`
+      : `<span style="font-size:11px;color:var(--cyan-soft);letter-spacing:0.1em">МАКСИМУМ</span>`;
+    rows += `<div class="upg-row">
+      <div><div class="w-name">${u.name}</div><div class="w-stats">${u.desc} · зараз: ${u.effect(lvl)}</div>
+        <div class="upg-pips">${pips}</div></div>
+      <div>${next}</div>
+    </div>`;
+  }
+  return `<div class="ship-status">${stats}</div>
+    <div class="ship-actions">
+      <button class="sbtn gold" data-act="repair">РЕМОНТ КОРПУСУ</button>
+      <button class="sbtn gold" data-act="refuel">ЗАПРАВИТИ З ТРЮМА (${invCount('fuel')} блоків)</button>
+    </div>
+    <div class="section-title">МОДЕРНІЗАЦІЯ LEGEND-01 (кристали)</div>${rows}`;
+}
+
+// ---------- ПРОФІЛЬ ----------
+function tplProfile() {
+  const need = xpNext();
+  const pct = Math.min(100, (G.player.xp / need) * 100);
+  const p = planetById(G.loc.planet);
+  return `<div class="profile-top">
+      <div class="rank-badge">${G.player.level}</div>
+      <div style="flex:1;min-width:220px">
+        <div class="rank-name">${rankFor()}</div>
+        <div style="font-size:12px;color:var(--text-dim);margin-top:4px">Досвід: ${Math.floor(G.player.xp)} / ${need} до ${G.player.level + 1} рівня</div>
+        <div class="xp-bar"><div class="xp-fill" style="width:${pct}%"></div></div>
+      </div>
+    </div>
+    <div class="profile-stats">
+      <div class="ship-stat"><div class="ss-val">${Math.floor(G.player.hp)}/${G.player.hpMax}</div><div class="ss-label">КОСТЮМ</div></div>
+      <div class="ship-stat"><div class="ss-val">${G.stats.jumps}</div><div class="ss-label">СТРибків</div></div>
+      <div class="ship-stat"><div class="ss-val">${G.kills.total}</div><div class="ss-label">ДРОНІВ ЗНИЩЕНО</div></div>
+      <div class="ship-stat"><div class="ss-val">${G.stats.mined}</div><div class="ss-label">КРИСТАЛІВ ВИДОБУТО</div></div>
+      <div class="ship-stat"><div class="ss-val">${G.loc.visited.length}/${PLANETS.length}</div><div class="ss-label">СВІТІВ ВІДВІДАНО</div></div>
+      <div class="ship-stat"><div class="ss-val">${p ? p.faction : '—'}</div><div class="ss-label">СЕКТОР</div></div>
+    </div>
+    ${G.quests.starKey ? `<div class="artifact-card"><div class="art-name">ЗОРЯНИЙ КЛЮЧ I</div>
+      <div class="art-desc">Активний. Шифри Тіней підкоряються його свіченню.</div></div>` : ''}`;
+}
+
+// --- обробники панелей ---
+function bindPanel(body) {
+  body.querySelectorAll('[data-travel]').forEach(b => b.addEventListener('click', () => {
+    closePanel();
+    UI.cb.travel(b.dataset.travel);
+  }));
+  const em = body.querySelector('#emergency-jump');
+  if (em) em.addEventListener('click', () => { closePanel(); UI.cb.emergencyJump(); });
+  body.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
+    tradeBuy(b.dataset.buy, parseInt(b.dataset.n, 10) || 1);
+    renderPanel();
+  }));
+  body.querySelectorAll('[data-sell]').forEach(b => b.addEventListener('click', () => {
+    tradeSell(b.dataset.sell, parseInt(b.dataset.n, 10) || 1);
+    renderPanel();
+  }));
+  body.querySelectorAll('[data-equip]').forEach(b => b.addEventListener('click', () => {
+    equipWeapon(b.dataset.equip); renderPanel();
+  }));
+  body.querySelectorAll('[data-weapon]').forEach(b => b.addEventListener('click', () => {
+    buyWeapon(b.dataset.weapon); renderPanel();
+  }));
+  body.querySelectorAll('[data-upg]').forEach(b => b.addEventListener('click', () => {
+    upgradeShip(b.dataset.upg); renderPanel();
+  }));
+  const rf = body.querySelector('[data-act="refill"]');
+  if (rf) rf.addEventListener('click', () => { refillAmmo(); renderPanel(); });
+  const mk = body.querySelector('[data-act="medkit"]');
+  if (mk) mk.addEventListener('click', () => { useMedkit(); renderPanel(); });
+  const rp = body.querySelector('[data-act="repair"]');
+  if (rp) rp.addEventListener('click', () => { repairShip(); renderPanel(); });
+  const fu = body.querySelector('[data-act="refuel"]');
+  if (fu) fu.addEventListener('click', () => { refuelFromInventory(); renderPanel(); });
+}
+
+// ---------------- ДІАЛОГИ ----------------
+export function showDialog(d) {
+  $('dialog-name').textContent = d.title || '';
+  $('dialog-text').textContent = d.text || '';
+  const box = $('dialog-actions');
+  box.innerHTML = '';
+  for (const a of (d.actions || [{ label: 'Закрити', act: 'close' }])) {
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.textContent = a.label;
+    b.addEventListener('click', () => { closeDialog(); Bus.emit('dialog-action', a); });
+    box.appendChild(b);
+  }
+  $('dialog').classList.remove('hidden');
+}
+export function closeDialog() { $('dialog').classList.add('hidden'); }
+
+// ---------------- Мобільне керування ----------------
+export const TouchState = { move: { x: 0, y: 0 }, thrust: false, boost: false, fire: false, interact: false };
+
+export function setupTouch(onPanel) {
+  document.body.classList.add(IS_TOUCH ? 'is-touch' : 'is-desktop');
+  if (!IS_TOUCH) return;
+  const joy = $('joystick'), knob = $('joy-knob');
+  let joyId = null;
+  const setKnob = (dx, dy) => {
+    const r = 44;
+    const len = Math.hypot(dx, dy);
+    const k = len > r ? r / len : 1;
+    knob.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
+  };
+  const joyMove = (e) => {
+    for (const t of e.touches) {
+      if (t.identifier !== joyId) continue;
+      const rect = joy.getBoundingClientRect();
+      const dx = t.clientX - (rect.left + rect.width / 2);
+      const dy = t.clientY - (rect.top + rect.height / 2);
+      TouchState.move.x = dx / 44; TouchState.move.y = dy / 44;
+      setKnob(dx, dy);
+    }
+  };
+  joy.addEventListener('touchstart', (e) => {
+    joyId = e.changedTouches[0].identifier;
+    joyMove(e);
+    e.preventDefault();
+  }, { passive: false });
+  joy.addEventListener('touchmove', joyMove, { passive: false });
+  const joyEnd = () => { joyId = null; TouchState.move.x = 0; TouchState.move.y = 0; setKnob(0, 0); };
+  joy.addEventListener('touchend', joyEnd);
+  joy.addEventListener('touchcancel', joyEnd);
+
+  document.querySelectorAll('.tbtn[data-act]').forEach(b => {
+    const act = b.dataset.act;
+    const on = (e) => {
+      if (act === 'boost') TouchState.boost = true;
+      if (act === 'thrust') TouchState.thrust = true;
+      if (act === 'fire') TouchState.fire = true;
+      if (act === 'interact') TouchState.interact = true;
+      e.preventDefault();
+    };
+    const off = (e) => {
+      if (act === 'boost') TouchState.boost = false;
+      if (act === 'thrust') TouchState.thrust = false;
+      if (act === 'fire') TouchState.fire = false;
+      if (act === 'interact') TouchState.interact = false;
+    };
+    b.addEventListener('touchstart', on, { passive: false });
+    b.addEventListener('touchend', off);
+    b.addEventListener('touchcancel', off);
+  });
+  document.querySelectorAll('.tbtn-sm[data-panel]').forEach(b => {
+    b.addEventListener('click', () => onPanel(b.dataset.panel));
+  });
+}
+
+export function touchMode(mode) {
+  if (!IS_TOUCH) return;
+  const ui = $('touch-ui');
+  ui.classList.toggle('hidden', mode === 'menu');
+  const fire = document.querySelector('.tbtn-fire');
+  if (fire) fire.classList.toggle('hidden', mode !== 'surface');
+}
+
+// ---------------- Ініціалізація UI ----------------
+export function initUI() {
+  Bus.on('toast', (t) => toast(t.text, 3600, t.cls || ''));
+  Bus.on('state-changed', () => { if (!$('hud').classList.contains('hidden')) hudUpdate(); });
+
+  $('panel-close').addEventListener('click', closePanel);
+  $('modal-close').addEventListener('click', hideModal);
+  document.querySelectorAll('.ptab').forEach(b => b.addEventListener('click', () => {
+    UI.currentTab = b.dataset.tab;
+    openPanel(UI.currentTab);
+  }));
+  $('hud-menu-btn').addEventListener('click', () => Bus.emit('open-menu'));
+
+  const mw = $('music-widget');
+  mw.addEventListener('click', () => {
+    if (!UI.audio) return;
+    const on = UI.audio.toggleMusic();
+    mw.classList.toggle('off', !on);
+    toast(on ? 'АЛЬБОМ ГРАЄ — LAVANDA SPACE MUSIC' : 'АЛЬБОМ ТИХИЙ', 1600);
+  });
+  mw.classList.toggle('off', !UI.audio?.musicOn);
+
+  $('btn-new').addEventListener('click', () => UI.cb.newGame());
+  $('btn-continue').addEventListener('click', () => UI.cb.continueGame());
+  $('btn-resume').addEventListener('click', () => UI.cb.resume());
+  $('btn-settings').addEventListener('click', () => showSettings());
+  $('btn-help').addEventListener('click', () => showHelp());
+
+  setupTouch((tab) => openPanel(tab));
+}
