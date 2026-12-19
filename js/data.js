@@ -9,7 +9,7 @@
 // ============================================================
 
 export const WORLD = {
-  bounds: 16500,         // розширений всесвіт: краса космосу вимагає відстаней
+  bounds: 22500,         // розширений всесвіт v3: краса космосу вимагає відстаней
   dust: 3200,            // частинки космічного пилу біля корабля (рух космосу)
 };
 
@@ -38,7 +38,23 @@ export const SPACE_ZONES = [
     palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
 ];
 
-export const SPAWN = { position: [-423.3, 124.5, -845.4], look_at: [-635.0, -62.2, -1953.4] };
+const SPAWN_RAW = { position: [-423.3, 124.5, -845.4], look_at: [-635.0, -62.2, -1953.4] };
+
+// --------------------------------------------------
+// РОЗШИРЕННЯ ВСЕСВІТУ v3: галактики розсунуто ×1.35,
+// мандри між світами довші — космос великий і порожній,
+// як і має бути для повільних кінематографічних подорожей.
+// (до побудови PLANETS — щоб уся сцена була узгоджена)
+// --------------------------------------------------
+export const WORLD_SCALE = 1.35;
+for (const _z of SPACE_ZONES) {
+  _z.center[0] *= WORLD_SCALE; _z.center[1] *= WORLD_SCALE; _z.center[2] *= WORLD_SCALE;
+  _z.radius *= WORLD_SCALE;
+}
+export const SPAWN = {
+  position: SPAWN_RAW.position.map(c => c * WORLD_SCALE),
+  look_at: SPAWN_RAW.look_at.map(c => c * WORLD_SCALE),
+};
 
 // ------------------------------------------------------------
 // ФРАКЦІЇ (кольори — з галереї «Космічні фракції»)
@@ -473,7 +489,7 @@ export const PLANETS = WORLD_ROWS.map((row, i) => {
 // Прихована Земля — окреме призначення поза дев'ятьма галактиками
 PLANETS.push({
   id: EARTH_ID, name: 'ЗЕМЛЯ', galaxy: null, main: false, hidden: true,
-  type: 'terran', seed: 777, orbit: 0, angle: 0, y: -5600, r: 60,
+  type: 'terran', seed: 777, orbit: 0, angle: 0, y: -5600 * WORLD_SCALE, r: 60,
   rings: false, moons: 1, tex: '2k_earth_daymap.jpg',
   tint: '#cfe8ff', emissive: 0.15,
   biome: TYPE_DEF.terran.biome, set: TYPE_DEF.terran.set, props: TYPE_DEF.terran.props,
@@ -482,7 +498,7 @@ PLANETS.push({
   quest: null, beacon: 'Оригінальне Ядро Нексуса',
   desc: 'Загублена колиска людства. Океани, материки, мертві міста й оригінальне ядро Нексуса.',
   mult: TYPE_DEF.terran.mult,
-  pos: { x: 0, y: -5600, z: 0 },
+  pos: { x: 0, y: -5600 * WORLD_SCALE, z: 0 },
 });
 
 // Позиція з урахуванням живого сцени (мета-сумісність зі старим кодом)
@@ -674,19 +690,59 @@ export const SHIPS = [
   { id: 'zenith',      model: 'Zenith',      name: '«ЗЕНІТ-ПРАЙМ»',        nation: 'Давній Орден', role: 'Дипломатичний',
     price: 8800, hull: 40, fuel: 40, cargo: 25, engine: 3, shield: 25,
     desc: 'Флагман дипломатів Ордену. Золоті гравіювання — це мапа старих Врат.' },
-  { id: 'artemis',     model: 'Bob',         name: 'НАСА «АРТЕМІДА-9»',    nation: 'НАСА', role: 'Місцевий',
+  { id: 'artemis',     model: 'Artemis',     name: 'НАСА «АРТЕМІДА-9»',    nation: 'НАСА', role: 'Місцевий',
     price: 5200, hull: 20, fuel: 35, cargo: 15, engine: 2, shield: 15,
     desc: 'Біла з помаранчевим — кольори старої Землі. Агентство продає тільки своїм.' },
+  // ---- v3: нові корпуси (плавні обводи, процедурний флот) ----
+  { id: 'aurora',      model: 'Aurora',      name: '«АВРОРА-СКУТ»',        nation: 'Терранський Союз', role: 'Розвідник-стелс',
+    price: 3400, hull: 10, fuel: 25, cargo: 8, engine: 3, shield: 8,
+    desc: 'Гладкий, тихий, майже невидимий на радарах. Очі Союзу на кордоні.' },
+  { id: 'trident',     model: 'Trident',     name: '«ТРИЗУБ-М»',           nation: 'Терранський Союз', role: 'Патрульний',
+    price: 5600, hull: 30, fuel: 20, cargo: 12, engine: 2, shield: 14,
+    desc: 'Патрульний корвет прикордонної флотилії. Три двигуни — три честь і подпис.' },
+  { id: 'meridian',    model: 'Meridian',    name: '«МЕРИДІАН»',           nation: 'Орбітальний Синдикат', role: 'Далекий кур\'єр',
+    price: 6100, hull: 18, fuel: 55, cargo: 22, engine: 3, shield: 6,
+    desc: 'Кур\'єр далеких маршрутів: бак довжиною з мандри, салон — як у готелю.' },
+  { id: 'bulwark',     model: 'Bulwark',     name: '«БАСТІОН»',            nation: 'Орбітальний Синдикат', role: 'Броньований барж',
+    price: 7600, hull: 50, fuel: 30, cargo: 55, engine: 1, shield: 12,
+    desc: 'Броньований барж Синдикату. Пірати відступають одне його силуэту.' },
+  { id: 'tyrant',      model: 'Tyrant',      name: '«ТИРАН-ПРАЙМ»',        nation: 'Драксійська Імперія', role: 'Флагман-дредноут',
+    price: 12800, hull: 70, fuel: 25, cargo: 30, engine: 2, shield: 30,
+    desc: 'Флагман імперського флоту. Кажуть, його тінь пугає навіть чорні діри.' },
+  { id: 'ember',       model: 'Ember',       name: '«ЖАР-ПТИЦЯ»',          nation: 'Драксійська Імперія', role: 'Штурмовик',
+    price: 6400, hull: 22, fuel: 18, cargo: 6, engine: 4, shield: 8,
+    desc: 'Штурмовик імперії. Плазмові шлейфи залишають після себе лише попіл.' },
+  { id: 'cutlass',     model: 'Cutlass',     name: '«АБОРДАЖ»',            nation: 'Пірати Пустоти', role: 'Корвет-рейдер',
+    price: 5900, hull: 28, fuel: 28, cargo: 24, engine: 3, shield: 6,
+    desc: 'Корвет рейдових флотилій. У кожному порту за нього дві нагороди.' },
+  { id: 'vulture',     model: 'Vulture',     name: '«СТЕРВ\'ЯТНИК»',       nation: 'Пірати Пустоти', role: 'Мисливець за караванами',
+    price: 4700, hull: 24, fuel: 22, cargo: 18, engine: 2, shield: 4,
+    desc: 'Падає на каравани з темряви. Назву виправдовує повністю.' },
+  { id: 'vector',      model: 'Vector',      name: '«ВЕКТОР-ЛБ»',          nation: 'Дослідницький Альянс', role: 'Геологічна розвідка',
+    price: 6900, hull: 20, fuel: 40, cargo: 28, engine: 2, shield: 12,
+    desc: 'Розвідка родовищ: бортові сенсори чують кристали крізь 200 км порід.' },
+  { id: 'solstice',    model: 'Solstice',    name: '«СОЛСТІС»',            nation: 'Давній Орден', role: 'Паломницький',
+    price: 9900, hull: 34, fuel: 45, cargo: 20, engine: 2, shield: 22,
+    desc: 'Паломницький корабель Ордену. Його кільце-двигун співає на переходах.' },
+  { id: 'herald',      model: 'Herald',      name: '«ГЕРАЛЬД»',            nation: 'Штаб Нексуса', role: 'Ретранслятор',
+    price: 7700, hull: 26, fuel: 38, cargo: 18, engine: 2, shield: 16,
+    desc: 'Живий вузол мережі Нексус: передає голоси галактик крізь тишу.' },
+  { id: 'riftrunner',  model: 'RiftRunner',  name: '«РИФ-БІГУН»',          nation: 'Орден Вимірів', role: 'Розвідник розломів',
+    price: 8400, hull: 22, fuel: 42, cargo: 14, engine: 4, shield: 14,
+    desc: 'Єдиний серійний корабель, що виживає у Фрактурі. Двічі.' },
+  { id: 'orion3',      model: 'Orion3',      name: 'НАСА «ОРІОН-III»',     nation: 'НАСА', role: 'Човник',
+    price: 7400, hull: 24, fuel: 40, cargo: 16, engine: 2, shield: 16,
+    desc: 'Човник старої програми НАСА. Надійний, як легенда про Землю.' },
 ];
 
 // кораблі, які початково є у гравця/у продажу на станціях столиць
 export const CAPITAL_SHIPYARD = {
-  vesper_nova: ['bob', 'spitfire'],
-  solaris_aurelion: ['challenger', 'dispatcher'],
-  inferno_draxus: ['executioner', 'imperial'],
-  cryon_frostheim: ['omen', 'pancake'],
-  obscura_umbra: ['insurgent', 'striker'],
-  celestia_astraeum: ['zenith'],
+  vesper_nova: ['bob', 'spitfire', 'aurora'],
+  solaris_aurelion: ['challenger', 'dispatcher', 'meridian'],
+  inferno_draxus: ['executioner', 'imperial', 'ember'],
+  cryon_frostheim: ['omen', 'pancake', 'vector'],
+  obscura_umbra: ['insurgent', 'striker', 'cutlass'],
+  celestia_astraeum: ['zenith', 'solstice'],
 };
 
 // ============================================================
@@ -694,13 +750,13 @@ export const CAPITAL_SHIPYARD = {
 // ============================================================
 export const BLACK_HOLES = [
   { id: 'bh_vanta', name: 'Чорна Діра Ванти', galaxy: 'obscura',
-    pos: [2820.0, 120.0, -1300.0], r: 95, pull: 950, dmg: 7,
+    pos: [2820.0 * WORLD_SCALE, 120.0 * WORLD_SCALE, -1300.0 * WORLD_SCALE], r: 95, pull: 950 * WORLD_SCALE, dmg: 7,
     desc: 'Гравітаційний колодязь на краю Обскури. Тягне кораблі в тишу, що не має кінця.' },
   { id: 'bh_fractura', name: 'Діра Фрактури', galaxy: 'fractura',
-    pos: [-3880.0, 2490.0, 3140.0], r: 75, pull: 800, dmg: 6,
+    pos: [-3880.0 * WORLD_SCALE, 2490.0 * WORLD_SCALE, 3140.0 * WORLD_SCALE], r: 75, pull: 800 * WORLD_SCALE, dmg: 6,
     desc: 'Розлом усередині розлому. Світло гнеться навколо неї спіраллю.' },
   { id: 'bh_between', name: '«Рот» — Порожнеча Між Галактиками', galaxy: null,
-    pos: [-2500.0, 950.0, 850.0], r: 115, pull: 1150, dmg: 9,
+    pos: [-2500.0 * WORLD_SCALE, 950.0 * WORLD_SCALE, 850.0 * WORLD_SCALE], r: 115, pull: 1150 * WORLD_SCALE, dmg: 9,
     desc: 'Нічиї координати посеред пустоти. Пілоти кажуть: «летиш повз — не дивись у бік».' },
 ];
 
@@ -801,4 +857,22 @@ TIPS.push(
   'Порада: у кожному місті є ШИПЯРД — магазин кораблів різних націй.',
   'Порада: пасажири в містах платять за таксі до інших планет — беріть попутників.',
   'Порада: турелі в містах стріляють у дронів самі — наводьте ворога ближче до них.',
+);
+
+// ПІДКАЗКИ v3 — міста, інституції, погода, флот
+TIPS.push(
+  'Порада: у будинки з підсвіченими дверима МОЖНА ЗАХОДИТИ — таверна, клініка, майстерня, ратуша, музей.',
+  'Порада: таверна — чутки і підробіток; клініка — лікування; майстерня — ремонт корабля за монети.',
+  'Порада: школа навігаторів сканує сектор і підказує курс до найближчого невідвіданого світу.',
+  'Порада: транспортне депо — дошка пасажирів для таксі між планетами.',
+  'Порада: готель — сон до ранку: час доби перескочить, сили відновляться.',
+  'Порада: у містах є час доби і 10 видів погоди: дощ, гроза, сніг, туман, сяйво, зоряні дощі.',
+  'Порада: вночі вмикаються фонарі й вікна — місто виглядає зовсім інакше.',
+  'Порада: ратуша платить за щедрість і веде дошку міських завдань.',
+  'Порада: у шип\'ярдах тепер 26 кораблів дев\'яти націй + НАСА — від скута до дредноута.',
+  'Порада: LEGEND-01 перевірені роками — але нові корпуси значно швидші й міцніші.',
+  'Порада: офіс НАСА є не в кожному місті — шукайте помаранчеву табличку.',
+  'Порада: музей дає досвід за вивчення експозиції — раз на місто.',
+  'Порада: станції обертають кільцями й сонячними батареями — стикуйтесь [E] коло дверей ангара.',
+  'Порада: інтер\'єр має вихід у верхній частині кімнати — натисніть [E] коло дверей.',
 );

@@ -25,7 +25,7 @@ export function distBetween(aId, bId) {
   const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
-export function fuelCost(aId, bId) { return Math.max(8, Math.round(distBetween(aId, bId) / 260)); }
+export function fuelCost(aId, bId) { return Math.max(8, Math.round(distBetween(aId, bId) / 300)); }
 
 // ---------- Стан гри ----------
 function defaultState() {
@@ -42,6 +42,7 @@ function defaultState() {
     weapons: { owned: ['pistol'], equipped: 'pistol' },
     ammo: { pistol: 12 },
     loc: { mode: 'menu', planet: 'vesper_nova', visited: ['vesper_nova'] },
+    flags: {},                // одноразові підказки, скани, музеї, послуги
     quests: {
       main: 0, side: {},
       keys: {},              // k1..k6 -> true

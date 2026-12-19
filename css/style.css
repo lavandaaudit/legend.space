@@ -342,3 +342,25 @@ body.is-touch .hud-speed { display: none; }
 .sc-legacy { color: var(--cyan-soft); font-weight: 700; letter-spacing: 0.14em; font-size: 13px; }
 .sc-body { flex: 1; min-width: 0; }
 .w-actions { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+
+/* ================= v3: атмосфера міста + стрічка підказок ================= */
+.hud-atmos {
+  position: absolute; right: 14px; bottom: 118px;
+  background: rgba(8,18,38,0.72); border: 1px solid rgba(124,224,255,0.25);
+  border-radius: 8px; padding: 7px 14px;
+  font-size: 12px; font-weight: 700; letter-spacing: 0.12em;
+  color: var(--cyan-soft, #7ce0ff); text-align: center;
+  box-shadow: 0 0 18px rgba(63,214,238,0.18);
+}
+.hud-atmos:empty { display: none; }
+.hud-hint {
+  position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%);
+  max-width: 72vw; padding: 6px 16px;
+  background: rgba(6,12,24,0.66); border-radius: 14px;
+  border: 1px solid rgba(124,224,255,0.16);
+  font-size: 11.5px; letter-spacing: 0.06em; color: rgba(214,230,247,0.75);
+  opacity: 0; transition: opacity 1.2s ease; text-align: center; pointer-events: none;
+}
+.hud-hint.show { opacity: 1; }
+body.is-touch .hud-atmos { right: 10px; bottom: 210px; font-size: 10.5px; padding: 5px 10px; }
+body.is-touch .hud-hint { bottom: 148px; max-width: 86vw; font-size: 10.5px; }

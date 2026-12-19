@@ -75,16 +75,27 @@ export class Nebula {
       nebA: z.palette.nebA,
       nebB: z.palette.nebB,
     }));
-    // clusters around every zone — sparse; the drama stays in the folds
+    // clusters around every zone — гущі й величіні; драма лишається у складках
     for (const z of Z) {
-      const n = 10;
+      const n = 16;
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
-        const r = 200 + Math.random() * 800;
+        const r = 260 + Math.random() * 1050;
         instances.push({
-          p: [z.center.x + Math.cos(a) * r, z.center.y + (Math.random() - 0.5) * 460, z.center.z + Math.sin(a) * r],
+          p: [z.center.x + Math.cos(a) * r, z.center.y + (Math.random() - 0.5) * 560, z.center.z + Math.sin(a) * r],
           colorA: z.nebA, colorB: z.nebB,
-          size: 320 + Math.random() * 520,
+          size: 500 + Math.random() * 860,
+          seed: Math.random(),
+        });
+      }
+      // гігантська завіса — «стіна» газу над самою галактикою (v3: нові великі туманності)
+      for (let i = 0; i < 3; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const rr = 300 + Math.random() * 700;
+        instances.push({
+          p: [z.center.x + Math.cos(a) * rr, z.center.y + 620 + Math.random() * 340, z.center.z + Math.sin(a) * rr],
+          colorA: z.nebA, colorB: z.nebB,
+          size: 1500 + Math.random() * 1100,
           seed: Math.random(),
         });
       }
@@ -114,16 +125,36 @@ export class Nebula {
         });
       }
     }
-    // scattered along the journey path — one quiet cloud per waypoint
+    // scattered along the journey path — два тихі хмари на кожен waypoint + величінні рибони між галактиками
     for (let i = 0; i < pathPoints.length; i++) {
       const p = pathPoints[i];
-      instances.push({
-        p: [p[0] + (Math.random() - 0.5) * 1100, p[1] + (Math.random() - 0.5) * 560, p[2] + (Math.random() - 0.5) * 1100],
-        colorA: Z[i % Z.length].nebA,
-        colorB: Z[i % Z.length].nebB,
-        size: 280 + Math.random() * 380,
-        seed: Math.random(),
-      });
+      for (let k = 0; k < 2; k++) {
+        instances.push({
+          p: [p[0] + (Math.random() - 0.5) * 1300, p[1] + (Math.random() - 0.5) * 620, p[2] + (Math.random() - 0.5) * 1300],
+          colorA: Z[i % Z.length].nebA,
+          colorB: Z[i % Z.length].nebB,
+          size: 460 + Math.random() * 640,
+          seed: Math.random(),
+        });
+      }
+    }
+    // v3: нові «міжгалактичні» туманності — величезні стрічки посеред порожнечі
+    for (let i = 0; i < pathPoints.length - 1; i++) {
+      const a = new THREE.Vector3().fromArray(pathPoints[i]);
+      const b = new THREE.Vector3().fromArray(pathPoints[i + 1]);
+      const ribbonN = 7;
+      for (let k = 0; k < ribbonN; k++) {
+        const t = (k + Math.random() * 0.6) / ribbonN;
+        const mid = a.clone().lerp(b, t);
+        const side = new THREE.Vector3((Math.random() - 0.5), (Math.random() - 0.5) * 0.4, (Math.random() - 0.5)).normalize().multiplyScalar(180 + Math.random() * 420);
+        instances.push({
+          p: [mid.x + side.x, mid.y + side.y, mid.z + side.z],
+          colorA: Z[i % Z.length].nebA,
+          colorB: Z[(i + 1) % Z.length].nebB,
+          size: 950 + Math.random() * 950,
+          seed: Math.random(),
+        });
+      }
     }
 
     const geo = new THREE.InstancedBufferGeometry();

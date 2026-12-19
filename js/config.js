@@ -1,7 +1,7 @@
 // IBONARIUM — global configuration
 export const CONFIG = {
-  camera: { fov: 72, near: 0.1, far: 12000 },
-  fog: { density: 0.00105 },
+  camera: { fov: 72, near: 0.1, far: 18500 },
+  fog: { density: 0.00078 },
   flight: {
     accel: 34,              // повільна, плавна тяга — насолода космосом
     damping: 2.55,
@@ -25,7 +25,7 @@ export const CONFIG = {
     minZoomFactor: 0.42,    // closest dolly (fraction of fit distance)
     maxZoomFactor: 1.75,
   },
-  autopilot: { duration: 3.4, speed: 320, minS: 24, maxS: 160 },  // повільний кінематографічний автопілот
+  autopilot: { duration: 3.4, speed: 380, minS: 24, maxS: 200 },  // повільний кінематографічний автопілот на нових відстанях
   sun: {
     distance: 5600,
     radius: 300,

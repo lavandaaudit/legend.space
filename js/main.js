@@ -12,6 +12,7 @@ import { SpaceWorld } from './space.js';
 import { IsoWorld } from './iso.js';
 import { AudioManager } from './audio.js';
 import { MAIN_QUEST } from './data.js';
+import { instAction } from './interiors.js';
 
 // ---------------- WebGL ----------------
 function webglAvailable() {
@@ -34,6 +35,8 @@ UI.audio = audio;
 
 const space = new SpaceWorld();
 const iso = new IsoWorld();
+window.__space = space;          // доступ для тестів/налагодження
+window.__isoWorld = iso;
 
 const $ = (id) => document.getElementById(id);
 
@@ -67,6 +70,8 @@ Bus.on('dialog-action', (a) => {
   if (a.act === 'open-trade') { openPanel('trade'); return; }
   if (a.act === 'open-ships') { openPanel('ships'); return; }
   if (a.act === 'open-arsenal') { openPanel('arsenal'); return; }
+  // ---------- дії інституцій (таверна, клініка, майстерня...) ----------
+  if (a.act.startsWith('inst-')) { instAction(a.act, a.data || {}); return; }
   if (a.act === 'station-refuel') {
     const missing = shipFuelMax() - G.ship.fuel;
     if (missing <= 1) { toast('Бак повний', 2000); return; }

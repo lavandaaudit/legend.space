@@ -771,6 +771,22 @@ export function initUI() {
   Bus.on('toast', (t) => toast(t.text, t.dur || 3600, t.cls || ''));
   Bus.on('state-changed', () => { if (!$('hud').classList.contains('hidden')) hudUpdate(); });
 
+  // ---------- стрічка підказок (v3: більше підказок) ----------
+  const hintEl = $('hud-hint');
+  if (hintEl) {
+    let hintIdx = Math.floor(Math.random() * TIPS.length);
+    const showHint = () => {
+      hintEl.textContent = TIPS[hintIdx % TIPS.length];
+      hintIdx++;
+      hintEl.classList.remove('show');
+      requestAnimationFrame(() => requestAnimationFrame(() => hintEl.classList.add('show')));
+    };
+    showHint();
+    setInterval(() => {
+      if (!$('hud').classList.contains('hidden')) showHint();
+    }, 15000);
+  }
+
   $('panel-close').addEventListener('click', closePanel);
   $('modal-close').addEventListener('click', hideModal);
   document.querySelectorAll('.ptab').forEach(b => b.addEventListener('click', () => {

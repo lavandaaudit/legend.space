@@ -1,9 +1,9 @@
 // ============================================================
 // LEGENDA SPACE — РОЗШИРЕНИЙ КОСМОС (COSMIC LEGEND)
-// Орбітальні станції зі стиковкою, чорні діри, кислотні шторми,
-// трафік цивільних кораблів, піратські рейди й ПЛАВНИЙ бій.
+// Орбітальні станції зі стиковкою (детальні, з процедурними
+// текстурами обшивки), чорні діри, кислотні шторми, трафік
+// цивільних кораблів флоту v3, піратські рейди й ПЛАВНИЙ бій.
 // Космос — це подорож під музику, а не коридор між кнопками.
-// Моделі кораблів: Quaternius Ultimate Spaceships (CC0).
 // Турелі станцій: Quaternius Turret Pack (CC0).
 // ============================================================
 import * as THREE from 'three';
@@ -12,6 +12,7 @@ import { PLANETS, GALAXIES, SPACE_ZONES, BLACK_HOLES, ACID_STORMS,
          NATION_TINT, TURRET_MODELS, FACTIONS } from './data.js';
 import { G, Bus, planetById, planetPos, addXp, addInv, save, questProgress } from './systems.js';
 import { prompt, toast } from './ui.js';
+import { buildFleetShip } from './fleet3d.js';
 
 const V3 = THREE.Vector3;
 
@@ -69,74 +70,23 @@ export function tintObject(root, tintHex, k = 0.5) {
   });
 }
 
-// ---------- процедурні міні-кораблі для трафіку ----------
+// ---------- процедурні міні-кораблі для трафіку (флот v3 — плавні обводи) ----------
+const TRAFFIC_DESIGNS = ['Bob', 'Spitfire', 'Aurora', 'Challenger', 'Meridian', 'Pancake', 'Omen', 'Striker', 'Cutlass', 'Trident', 'Ember', 'Vulture', 'Orion3', 'Herald'];
 export function buildMiniShip(tintHex, kind = 0) {
-  const g = new THREE.Group();
-  const body = new THREE.MeshStandardMaterial({
-    color: '#cfd8e6', roughness: 0.5, metalness: 0.25, emissive: 0x2a3244, emissiveIntensity: 0.5,
-  });
-  const dark = new THREE.MeshStandardMaterial({ color: '#39445c', roughness: 0.55, metalness: 0.4 });
-  if (kind === 0) {
-    // шатл
-    const hull = new THREE.Mesh(new THREE.CapsuleGeometry(0.9, 3.4, 6, 10), body);
-    hull.rotation.x = Math.PI / 2; g.add(hull);
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.9, 1.8, 10), body);
-    nose.rotation.x = -Math.PI / 2; nose.position.z = -3.2; g.add(nose);
-    for (const s of [-1, 1]) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.16, 1.5), body);
-      w.position.set(s * 1.6, -0.1, 1.2); w.rotation.y = s * 0.3; g.add(w);
-      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 1.0, 8), dark);
-      eng.rotation.x = Math.PI / 2; eng.position.set(s * 0.8, -0.1, 2.2); g.add(eng);
-    }
-  } else if (kind === 1) {
-    // вантажівка
-    const hull = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.4, 5.2), body);
-    g.add(hull);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.6), dark);
-    cab.position.z = -3.0; g.add(cab);
-    for (const s of [-1, 1]) {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.1, 2.6), body);
-      box.position.set(s * 1.8, 0, 0.4); g.add(box);
-    }
-  } else {
-    // перехоплювач
-    const hull = new THREE.Mesh(new THREE.ConeGeometry(0.8, 5.4, 8), body);
-    hull.rotation.x = -Math.PI / 2; g.add(hull);
-    for (const s of [-1, 1]) {
-      const w = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.14, 1.2), dark);
-      w.position.set(s * 1.7, 0, 1.4); w.rotation.z = s * -0.16; g.add(w);
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 1.1), dark);
-      fin.position.set(s * 3.0, 0.5, 1.8); g.add(fin);
-    }
-  }
-  tintObject(g, tintHex, 0.42);
-  g.scale.setScalar(1.35);
+  const g = buildFleetShip(TRAFFIC_DESIGNS[kind % TRAFFIC_DESIGNS.length], { tint: tintHex });
+  g.scale.setScalar(g.scale.x * 0.55);
   return g;
 }
 
-// ---------- піратський рейдер (на GLB Insurgent або процедурний) ----------
+// ---------- піратський рейдер (флот v3: хижий Cutlass / Vulture) ----------
 function buildRaider(fallbackGlow) {
-  const g = new THREE.Group();
-  const hullM = new THREE.MeshStandardMaterial({
-    color: '#7e3a34', roughness: 0.45, metalness: 0.4, emissive: 0x35100c, emissiveIntensity: 0.7,
-  });
-  const darkM = new THREE.MeshStandardMaterial({ color: '#2c2026', roughness: 0.5, metalness: 0.5 });
-  const hull = new THREE.Mesh(new THREE.ConeGeometry(1.1, 6.0, 6), hullM);
-  hull.rotation.x = -Math.PI / 2; g.add(hull);
-  for (const s of [-1, 1]) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.2, 1.6), darkM);
-    w.position.set(s * 2.0, 0, 1.6); w.rotation.y = s * 0.42; w.rotation.z = s * -0.14; g.add(w);
-    const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 2.4, 6), darkM);
-    gun.rotation.x = Math.PI / 2; gun.position.set(s * 1.2, -0.3, -2.2); g.add(gun);
-  }
-  const spike = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.6, 6), darkM);
-  spike.rotation.x = Math.PI / 2; spike.position.z = 3.4; g.add(spike);
+  const g = buildFleetShip(Math.random() < 0.5 ? 'Cutlass' : 'Vulture', { tint: '#7e3a34' });
+  g.scale.setScalar(g.scale.x * 2.3);
   const eng = new THREE.Sprite(new THREE.SpriteMaterial({
     map: fallbackGlow, color: '#ff7a5a', transparent: true, opacity: 0.85,
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
-  eng.position.z = 4.2; eng.scale.setScalar(2.6); g.add(eng);
-  g.scale.setScalar(1.5);
+  eng.position.z = 4.4; eng.scale.setScalar(2.6); g.add(eng);
   return g;
 }
 
@@ -169,50 +119,262 @@ export class SpaceExtras {
     this.built = true;
   }
 
-  // ---------------- ОРБІТАЛЬНІ СТАНЦІЇ ----------------
+  // ---------------- ОРБІТАЛЬНІ СТАНЦІЇ (v3: реалістична обшивка) ----------------
+  // процедурні текстури обшивки: панелі, шви, заклепки, бруд, світні вікна
+  stationTexCache = null;
+  stationTextures(accentColor) {
+    if (!this.stationTexCache) {
+      // --- обшивка корпусу ---
+      const c = document.createElement('canvas'); c.width = c.height = 1024;
+      const x = c.getContext('2d');
+      x.fillStyle = '#8e9ab0'; x.fillRect(0, 0, 1024, 1024);
+      // панельна сітка з варіаціями відтінку
+      const rows = 8, cols = 8;
+      for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+        const w = 1024 / cols, h = 1024 / rows;
+        const shade = 0.82 + Math.random() * 0.26;
+        const base = Math.floor(142 * shade);
+        x.fillStyle = `rgb(${base},${base + 8},${base + 22})`;
+        x.fillRect(j * w + 3, i * h + 3, w - 6, h - 6);
+        // внутрішні панелі меншого рівня
+        for (let k = 0; k < 3; k++) {
+          const pw = w * (0.2 + Math.random() * 0.4), ph = h * (0.2 + Math.random() * 0.4);
+          const px = j * w + 8 + Math.random() * (w - pw - 16);
+          const py = i * h + 8 + Math.random() * (h - ph - 16);
+          x.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.07})`;
+          x.fillRect(px, py, pw, ph);
+          x.strokeStyle = 'rgba(30,40,55,0.5)'; x.lineWidth = 1.4;
+          x.strokeRect(px, py, pw, ph);
+          // заклепки по кутах
+          x.fillStyle = 'rgba(40,52,68,0.8)';
+          for (const [rx, ry] of [[px + 5, py + 5], [px + pw - 5, py + 5], [px + 5, py + ph - 5], [px + pw - 5, py + ph - 5]]) {
+            x.beginPath(); x.arc(rx, ry, 2.2, 0, Math.PI * 2); x.fill();
+          }
+        }
+        // шви між панелями
+        x.strokeStyle = 'rgba(25,32,44,0.85)'; x.lineWidth = 3;
+        x.strokeRect(j * w + 3, i * h + 3, w - 6, h - 6);
+      }
+      // потяги бруду та вицвітання
+      for (let k = 0; k < 44; k++) {
+        const gx = Math.random() * 1024, gy = Math.random() * 1024;
+        const gl = 40 + Math.random() * 160;
+        const gg = x.createLinearGradient(gx, gy, gx + gl * 0.3, gy + gl);
+        gg.addColorStop(0, 'rgba(40,46,58,0.28)');
+        gg.addColorStop(1, 'rgba(40,46,58,0)');
+        x.fillStyle = gg;
+        x.save(); x.translate(gx, gy); x.rotate(0.2 + Math.random() * 0.3);
+        x.fillRect(0, 0, 6 + Math.random() * 10, gl); x.restore();
+      }
+      // попереджувальна жовто-чорна смуга
+      for (let k = 0; k < 1024; k += 42) {
+        x.fillStyle = (k / 42) % 2 ? '#d8a028' : '#2a2e38';
+        x.save(); x.translate(k, 508); x.rotate(0.5); x.fillRect(0, -14, 34, 26); x.restore();
+      }
+      const map = new THREE.CanvasTexture(c);
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      // --- карта шорсткості/рельєфу ---
+      const b = document.createElement('canvas'); b.width = b.height = 512;
+      const bx = b.getContext('2d');
+      bx.fillStyle = '#808080'; bx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        const w = 512 / 8, h = 512 / 8;
+        bx.fillStyle = `rgb(${140 + Math.floor(Math.random() * 50)},140,150)`;
+        bx.fillRect(j * w + 2, i * h + 2, w - 4, h - 4);
+        bx.strokeStyle = '#404040'; bx.lineWidth = 2;
+        bx.strokeRect(j * w + 2, i * h + 2, w - 4, h - 4);
+      }
+      const bump = new THREE.CanvasTexture(b);
+      bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+      // --- текстура сонячних панелей ---
+      const s = document.createElement('canvas'); s.width = s.height = 256;
+      const sx = s.getContext('2d');
+      sx.fillStyle = '#0e2a52'; sx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) {
+        sx.fillStyle = `hsl(${210 + Math.random() * 18}, 64%, ${16 + Math.random() * 14}%)`;
+        sx.fillRect(j * 32 + 2, i * 32 + 2, 28, 28);
+        sx.strokeStyle = 'rgba(140,190,255,0.4)'; sx.lineWidth = 1;
+        sx.strokeRect(j * 32 + 2, i * 32 + 2, 28, 28);
+      }
+      const solar = new THREE.CanvasTexture(s);
+      solar.colorSpace = THREE.SRGBColorSpace;
+      solar.wrapS = solar.wrapT = THREE.RepeatWrapping;
+      this.stationTexCache = { map, bump, solar };
+    }
+    // світні вікна — свої для кольору фракції
+    const wkey = 'win:' + accentColor;
+    if (!this.stationTexCache['win_' + accentColor]) {
+      const w = document.createElement('canvas'); w.width = 512; w.height = 128;
+      const wx = w.getContext('2d');
+      wx.fillStyle = '#04070c'; wx.fillRect(0, 0, 512, 128);
+      for (let i = 0; i < 128; i++) {
+        const lit = Math.random() < 0.62;
+        const wx0 = (i % 32) * 16 + 3, wy0 = Math.floor(i / 32) * 32 + 8;
+        wx.fillStyle = lit
+          ? (Math.random() < 0.5 ? accentColor : '#e8f2ff')
+          : 'rgba(60,72,92,0.4)';
+        wx.fillRect(wx0, wy0, 10, 14);
+        if (lit) { wx.fillStyle = 'rgba(255,255,255,0.5)'; wx.fillRect(wx0 + 2, wy0 + 2, 4, 4); }
+      }
+      const tex = new THREE.CanvasTexture(w);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      this.stationTexCache['win_' + accentColor] = tex;
+    }
+    return this.stationTexCache;
+  }
+
   buildStationMesh(faction) {
     const g = new THREE.Group();
-    const metal = new THREE.MeshStandardMaterial({
-      color: '#93a2b8', roughness: 0.42, metalness: 0.55, emissive: 0x1c2636, emissiveIntensity: 0.55,
-    });
-    const dark = new THREE.MeshStandardMaterial({ color: '#3a465e', roughness: 0.5, metalness: 0.6 });
     const accentC = FACTIONS[faction] ? FACTIONS[faction].color : '#7ce0ff';
+    const { map, bump, solar } = this.stationTextures(accentC);
+
+    const hullMat = new THREE.MeshStandardMaterial({
+      map, bumpMap: bump, bumpScale: 0.6,
+      color: '#c9d2e2', roughness: 0.52, metalness: 0.62,
+      emissive: 0x1a2438, emissiveIntensity: 0.85,
+    });
+    const darkMat = new THREE.MeshStandardMaterial({
+      map, color: '#6e788c', roughness: 0.58, metalness: 0.7, bumpMap: bump, bumpScale: 0.5,
+    });
     const accent = new THREE.MeshStandardMaterial({
       color: accentC, emissive: new THREE.Color(accentC), emissiveIntensity: 1.4, roughness: 0.3,
     });
-    // головне кільце
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(58, 6.5, 10, 40), metal);
+    const winMat = new THREE.MeshStandardMaterial({
+      color: '#0a0e16', emissive: 0xffffff, emissiveMap: this.stationTextures(accentC)['win_' + accentC],
+      emissiveIntensity: 1.15, roughness: 0.4, metalness: 0.3,
+    });
+    const solarMat = new THREE.MeshStandardMaterial({
+      map: solar, color: '#aec2e0', roughness: 0.28, metalness: 0.4, side: THREE.DoubleSide,
+      emissive: 0x0a1e3e, emissiveIntensity: 0.5,
+    });
+
+    // ---- головне кільце (гладке, з обшивкою) ----
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(58, 7.2, 26, 96), hullMat);
     ring.rotation.x = Math.PI / 2;
     g.add(ring);
-    // світні вікна по кільцю
-    const winRing = new THREE.Mesh(new THREE.TorusGeometry(58, 2.2, 6, 40), accent);
+    // світна смуга вікон по зовнішньому кільцю
+    const winRing = new THREE.Mesh(new THREE.CylinderGeometry(63.5, 63.5, 5.4, 96, 1, true), winMat);
     winRing.rotation.x = Math.PI / 2;
-    winRing.position.y = 4.4;
     g.add(winRing);
-    // центральний хаб
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(11, 13, 46, 12), metal);
-    g.add(hub);
-    const hubTop = new THREE.Mesh(new THREE.SphereGeometry(9, 12, 10), accent);
-    hubTop.position.y = 24; g.add(hubTop);
-    // спиці
-    for (let i = 0; i < 4; i++) {
-      const spoke = new THREE.Mesh(new THREE.BoxGeometry(52, 2.4, 3.4), dark);
-      spoke.rotation.y = (i / 4) * Math.PI * 2;
-      g.add(spoke);
+    // ---- внутрішнє житлове кільце (обертається) ----
+    const hab = new THREE.Group();
+    const habTorus = new THREE.Mesh(new THREE.TorusGeometry(38, 4.6, 18, 72), hullMat);
+    habTorus.rotation.x = Math.PI / 2;
+    hab.add(habTorus);
+    const habWin = new THREE.Mesh(new THREE.CylinderGeometry(41.5, 41.5, 3.6, 72, 1, true), winMat);
+    habWin.rotation.x = Math.PI / 2;
+    hab.add(habWin);
+    // каюти по кільцю
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const pod = new THREE.Mesh(new THREE.CapsuleGeometry(2.2, 3.2, 6, 14), hullMat);
+      pod.position.set(Math.cos(a) * 38, 4.6, Math.sin(a) * 38);
+      hab.add(pod);
     }
-    // стикувальні бокси (docking bays)
-    for (const s of [-1, 1]) {
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(14, 9, 22), dark);
-      bay.position.set(s * 30, -2, 0);
+    hab.position.y = 10.5;
+    g.add(hab);
+    g.userData.spin = hab;
+
+    // ---- центральний хаб ----
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(11, 13.5, 46, 48), hullMat);
+    g.add(hub);
+    const hubWin = new THREE.Mesh(new THREE.CylinderGeometry(13.7, 13.7, 26, 48, 1, true), winMat);
+    g.add(hubWin);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(9.5, 32, 22), accent);
+    dome.position.y = 23.5; g.add(dome);
+    const hubBottom = new THREE.Mesh(new THREE.ConeGeometry(9, 12, 32), hullMat);
+    hubBottom.rotation.x = Math.PI; hubBottom.position.y = -28; g.add(hubBottom);
+
+    // ---- спиці-ферми (гладкі циліндри з перекладинами) ----
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const spoke = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.5, 48, 14), darkMat);
+      spoke.position.set(Math.cos(a) * 26, 0, Math.sin(a) * 26);
+      spoke.rotation.z = Math.PI / 2 - 0.35;
+      spoke.rotation.y = -a;
+      g.add(spoke);
+      const brace = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 44, 10), darkMat);
+      brace.position.set(Math.cos(a + 0.16) * 24, 2.6, Math.sin(a + 0.16) * 24);
+      brace.rotation.z = Math.PI / 2 - 0.5;
+      brace.rotation.y = -a - 0.16;
+      g.add(brace);
+    }
+
+    // ---- стикувальні рукави з боксами й світними воротами ----
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.4;
+      const dir = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
+      const arm = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.8, 26, 16), darkMat);
+      arm.position.set(dir.x * 71, -2, dir.z * 71);
+      arm.rotation.z = Math.PI / 2; arm.rotation.y = -a;
+      g.add(arm);
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(15, 10, 20), hullMat);
+      bay.position.set(dir.x * 86, -2, dir.z * 86);
+      bay.rotation.y = -a;
       g.add(bay);
+      const door = new THREE.Mesh(new THREE.CircleGeometry(5.4, 24), accent);
+      door.position.set(dir.x * 96.2, -2, dir.z * 96.2);
+      door.rotation.y = -a + Math.PI / 2;
+      g.add(door);
       const bayLight = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.glow, color: accentC, transparent: true, opacity: 0.9,
         blending: THREE.AdditiveBlending, depthWrite: false,
       }));
-      bayLight.position.set(s * 30, -2, -11);
-      bayLight.scale.setScalar(9);
+      bayLight.position.set(dir.x * 99, -2, dir.z * 99);
+      bayLight.scale.setScalar(10);
       g.add(bayLight);
     }
+
+    // ---- радіотелескоп (плавна тарілка) ----
+    const dishPts = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      dishPts.push(new THREE.Vector2(2 + Math.sin(t * Math.PI * 0.5) * 10.5, 4.6 * t * t));
+    }
+    const dish = new THREE.Mesh(new THREE.LatheGeometry(dishPts, 30), hullMat);
+    dish.position.set(-16, 34, 6);
+    dish.rotation.x = -0.9;
+    g.add(dish);
+    const dishMast = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 12, 10), darkMat);
+    dishMast.position.set(-16, 28, 6); g.add(dishMast);
+    g.userData.dish = dish;
+
+    // ---- сонячні батареї ----
+    for (const s of [-1, 1]) {
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(34, 0.7, 15), solarMat);
+      wing.position.set(s * 22, 30, 0);
+      wing.rotation.z = s * 0.12;
+      g.add(wing);
+      const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 10, 10), darkMat);
+      boom.position.set(s * 8, 28.4, 0); boom.rotation.z = Math.PI / 2;
+      g.add(boom);
+    }
+    g.userData.solar = g.children.filter(c => c.material === solarMat);
+
+    // ---- антени-мачти ----
+    for (let i = 0; i < 3; i++) {
+      const a = i * 2.1;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 16 + i * 5, 8), darkMat);
+      mast.position.set(Math.cos(a) * 58, 12 + i * 2, Math.sin(a) * 58);
+      g.add(mast);
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.8, 12, 10), accent);
+      tip.position.set(Math.cos(a) * 58, 20 + i * 2, Math.sin(a) * 58);
+      g.add(tip);
+    }
+
+    // ---- гребінці-грівлі по кільцу (капсули — плавно) ----
+    for (let i = 0; i < 22; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const y = (Math.random() - 0.5) * 8;
+      const r = 58 + (Math.random() < 0.5 ? -7.6 : 7.6);
+      const gr = new THREE.Mesh(new THREE.CapsuleGeometry(1 + Math.random() * 1.4, 3 + Math.random() * 6, 4, 10), darkMat);
+      gr.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      gr.rotation.y = -a;
+      g.add(gr);
+    }
+
     // турелі на станції (Quaternius Turret Pack)
     const tpath = 'assets/models/turrets/';
     for (let i = 0; i < 2; i++) {
@@ -230,8 +392,8 @@ export class SpaceExtras {
       map: this.glow, color: accentC, transparent: true, opacity: 0.8,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    beacon.position.y = 30;
-    beacon.scale.setScalar(16);
+    beacon.position.y = 34;
+    beacon.scale.setScalar(7);
     g.add(beacon);
     this.stationBeacon = beacon;
     // вогні по кільцю — станцію видно здалеку
@@ -247,7 +409,6 @@ export class SpaceExtras {
       g.add(lt);
       g.userData.ringLights.push(lt);
     }
-    g.userData.spin = ring;
     return g;
   }
 
@@ -489,7 +650,11 @@ export class SpaceExtras {
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {
-      if (st.mesh.userData.spin) st.mesh.userData.spin.rotation.z += dt * 0.04;
+      if (st.mesh.userData.spin) st.mesh.userData.spin.rotation.y += dt * 0.05;
+      if (st.mesh.userData.dish) st.mesh.userData.dish.rotation.y += dt * 0.09;
+      if (st.mesh.userData.solar) {
+        for (const p of st.mesh.userData.solar) p.rotation.y = Math.sin(elapsed * 0.045) * 0.35;
+      }
       st.mesh.rotation.y += dt * 0.006;
       const lights = st.mesh.userData.ringLights;
       if (lights) {

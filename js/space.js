@@ -24,6 +24,7 @@ import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, 
 import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui.js';
 import { SpaceExtras } from './space-extras.js';
 import { loadGLTF, tintObject } from './space-extras.js';
+import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS } from './fleet3d.js';
 import { SHIPS, NATION_TINT } from './data.js';
 
 const V3 = THREE.Vector3;
@@ -448,77 +449,11 @@ export class SpaceWorld {
     this.dustBox = 600;
   }
 
-  // ---------------- КОРАБЕЛЬ (маленький, елегантний) ----------------
+  // ---------------- КОРАБЕЛЬ (флот v3 — плавні обводи) ----------------
   buildShip(scene) {
     const ship = new THREE.Group();
-    const white = new THREE.MeshStandardMaterial({ color: '#e9eef6', roughness: 0.42, metalness: 0.22, emissive: 0x2a3350, emissiveIntensity: 0.5 });
-    const red = new THREE.MeshStandardMaterial({ color: '#d8453c', roughness: 0.5, metalness: 0.15, emissive: 0x4a1410, emissiveIntensity: 0.55 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#3a465e', roughness: 0.5, metalness: 0.4, emissive: 0x101a2c, emissiveIntensity: 0.6 });
-    const glass = new THREE.MeshStandardMaterial({
-      color: '#7ce0ff', roughness: 0.1, metalness: 0.2,
-      emissive: 0x2a8ab8, emissiveIntensity: 0.9,
-    });
 
-    // фюзеляж — тонкий і довгий
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.82, 7.6, 14), white);
-    body.rotation.x = Math.PI / 2;
-    ship.add(body);
-    // ніс
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.62, 3.6, 14), white);
-    nose.rotation.x = -Math.PI / 2;
-    nose.position.z = -5.4;
-    ship.add(nose);
-    // червона смуга
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.7, 1.6, 14), red);
-    stripe.rotation.x = Math.PI / 2;
-    stripe.position.z = -3.2;
-    ship.add(stripe);
-    // кабіна — нижча, сплюснена
-    const cabin = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 12), glass);
-    cabin.scale.set(1, 0.6, 1.8);
-    cabin.position.set(0, 0.62, -1.6);
-    ship.add(cabin);
-    // крила — стріловидні, тонкі
-    for (const s of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.12, 1.9), white);
-      wing.position.set(s * 2.7, -0.12, 1.6);
-      wing.rotation.y = s * 0.38;
-      wing.rotation.z = s * -0.14;
-      ship.add(wing);
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 1.9), red);
-      edge.position.set(s * 4.5, -0.12, 2.6);
-      edge.rotation.y = s * 0.38;
-      edge.rotation.z = s * -0.14;
-      ship.add(edge);
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 1.2), dark);
-      fin.position.set(s * 4.4, 0.4, 2.8);
-      fin.rotation.y = s * 0.38;
-      ship.add(fin);
-    }
-    // верхній киль
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.3, 1.7), white);
-    tail.position.set(0, 1.0, 2.7);
-    ship.add(tail);
-    const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.4, 1.7), red);
-    tailTip.position.set(0, 1.7, 2.7);
-    ship.add(tailTip);
-    // двигуни — два компактні
-    for (const s of [-1, 1]) {
-      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.3, 12), dark);
-      eng.rotation.x = Math.PI / 2;
-      eng.position.set(s * 1.0, -0.08, 3.9);
-      ship.add(eng);
-    }
-    const engineGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glow, color: '#5fe6ff', transparent: true, opacity: 0.9,
-      blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    engineGlow.position.set(0, 0, 5.0);
-    engineGlow.scale.setScalar(2.6);
-    ship.add(engineGlow);
-    this.engineGlow = engineGlow;
-
-    // ---- шлейф двигуна ----
+    // шлейф двигуна
     this.trail = [];
     for (let i = 0; i < 26; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -530,37 +465,46 @@ export class SpaceWorld {
       this.trail.push({ s, life: 0 });
     }
 
-    ship.scale.setScalar(0.62);   // маленький корабель у великому космосі
     scene.add(ship);
     this.ship = ship;
-    // якщо у гравця куплений корабель — одразу міняємо модель
-    if (G.ship.model && G.ship.model !== 'legend01') this.applyShipModel(G.ship.model);
+    // візуал: процедурний флот (легкий стартовий або куплений корабель)
+    this.setShipVisual(G.ship.model || 'legend01');
   }
 
-  // заміна 3D-моделі корабля (Quaternius GLB з національним тінтом)
-  applyShipModel(shipId) {
+  // встановити візуал корабля з процедурного флоту (плавні обводи)
+  setShipVisual(shipId) {
+    if (!this.ship) return;
     const meta = SHIPS.find(s => s.id === shipId);
-    if (!meta || !meta.model) return;
+    const designId = SHIP_MODEL_TO_DESIGN[shipId] || shipId;
     const oldGroup = this.shipModelGroup;
-    loadGLTF(`assets/models/ships/${meta.model}.gltf`).then(gltf => {
-      if (!this.ship) return;
-      if (oldGroup) this.ship.remove(oldGroup);
-      const m = gltf.scene.clone(true);
-      // орієнтація Quaternius: ніс по -Z (перевіряємо bbox і повертаємо за потреби)
-      const bb = new THREE.Box3().setFromObject(m);
-      const size = new THREE.Vector3(); bb.getSize(size);
-      if (size.z < size.x) m.rotation.y = Math.PI / 2;   // довга вісь — хай дивиться вперед
-      tintObject(m, NATION_TINT[meta.nation] || '#cfd8e6', 0.55);
-      m.scale.setScalar(0.85);
-      m.position.y = -0.4;
-      this.ship.add(m);
-      this.shipModelGroup = m;
-      // ховаємо процедурний корпус (лишаємо світло двигуна)
-      for (const ch of this.ship.children) {
-        if (ch.isMesh) ch.visible = false;
-      }
-      toast(`КОРАБЕЛЬ: ${meta.name} · ${meta.nation}`, 3200, 'good');
-    }).catch(() => {});
+    if (oldGroup) { this.ship.remove(oldGroup); this.shipModelGroup = null; }
+    const tint = meta ? (NATION_TINT[meta.nation] || null) : null;
+    const model = buildFleetShip(designId, { tint });
+    this.ship.add(model);
+    this.shipModelGroup = model;
+
+    // світло двигуна: колір лівреї + позиція за кормою дизайну
+    const paintKey = FLEET_DESIGNS[designId]?.paint || 'Терранський Союз';
+    const engColor = (FLEET_PAINTS[paintKey] || FLEET_PAINTS['Терранський Союз']).engine;
+    const mul = FLEET_DESIGNS[designId]?.scaleMul || 0.62;
+    const rearZ = ((FLEET_DESIGNS[designId]?.hull.len || 8.6) * 0.5 + 1.1) * mul;
+    if (!this.engineGlow) {
+      this.engineGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glow, transparent: true, opacity: 0.9,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      this.ship.add(this.engineGlow);
+    }
+    this.engineGlow.material.color.set(engColor);
+    this.engineGlow.position.set(0, 0, rearZ);
+    this.engineGlow.scale.setScalar(2.2 * mul * 1.6);
+  }
+
+  // заміна 3D-моделі корабля (сумісність: тепер — процедурний флот)
+  applyShipModel(shipId) {
+    this.setShipVisual(shipId || 'legend01');
+    const meta = SHIPS.find(s => s.id === shipId);
+    if (meta) toast(`КОРАБЕЛЬ: ${meta.name} · ${meta.nation}`, 3200, 'good');
   }
 
   bindInput() {
@@ -623,7 +567,7 @@ export class SpaceWorld {
     const dist = from.distanceTo(to);
     // ПОВІЛЬНИЙ автопілот: сотні одиниць у секунду замість тисяч —
     // щоб встигнути насолодитись музикою й красою пустоти
-    const dur = THREE.MathUtils.clamp(dist / 320, 22, 170);
+    const dur = THREE.MathUtils.clamp(dist / 380, 24, 200);
     // події маршруту: від піратів до астероїдів, дір чорних і кислотних дощів
     const events = [];
     const hasBH = this.extras.blackHoles.some(bh => {
