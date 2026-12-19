@@ -20,11 +20,12 @@ import { CosmicWeb } from './world/CosmicWeb.js';
 import { TimeFlow } from './world/TimeFlow.js';
 import { SkyFX } from './world/SkyFX.js';
 import { WORLD, GALAXIES, PLANETS, ASTEROID_BELTS, SPACE_ZONES, SPAWN, EARTH_ID } from './data.js';
-import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, addXp, addInv, save } from './systems.js';
+import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, shipHullMax, addXp, addInv, save } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui.js';
 import { SpaceExtras } from './space-extras.js';
 import { loadGLTF, tintObject } from './space-extras.js';
 import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS } from './fleet3d.js';
+import { Cockpit } from './cockpit.js';
 import { SHIPS, NATION_TINT } from './data.js';
 
 const V3 = THREE.Vector3;
@@ -98,6 +99,14 @@ export class SpaceWorld {
     this.mouseNdc = { x: 0, y: 0 };
     this.keys = {};
     this.frozen = false;
+    // ----- КАБІНА ВІД ПЕРШОЇ ОСОБИ -----
+    this.cockpitMode = true;      // за замовчуванням летимо з кабіни
+    this.cockpit = new Cockpit();
+    this.roll = 0;                // м'який крен у бік повороту
+    this.smX = 0; this.smY = 0;   // згладжене кермо (без ривків)
+    this.boosting = false;
+    this.nearestTimer = 0;
+    this.nearestName = null;
     this.anim = [];
     this.planetMeshes = new Map();
     this.crystals = [];
@@ -136,6 +145,8 @@ export class SpaceWorld {
     camera.position.fromArray(SPAWN.position);
     camera.lookAt(new THREE.Vector3().fromArray(SPAWN.look_at));
     this.camera = camera;
+    // камера в сцені: на неї кріпиться кабіна (діти камери малюються разом з нею)
+    scene.add(camera);
 
     // ---- групи: недосяжні небеса + світ ----
     const skyGroup = new THREE.Group();   // прикута до камери — сонце не наздоженеш
@@ -220,6 +231,10 @@ export class SpaceWorld {
     // ---- корабель ----
     this.buildShip(worldGroup);
     onProgress(0.95, 'ГОТУЄМО LEGEND-01');
+
+    // ---- кабіна пілота (приборна дошка від першої особи) ----
+    this.cockpit.build(camera);
+    onProgress(0.97, 'КАБІНА ПІЛОТА');
 
     this.bindInput();
 
@@ -508,7 +523,14 @@ export class SpaceWorld {
   }
 
   bindInput() {
-    window.addEventListener('keydown', (e) => { this.keys[e.code] = true; });
+    window.addEventListener('keydown', (e) => {
+      this.keys[e.code] = true;
+      // V — перемикання виду: кабіна (перша особа) / корабель ззаду
+      if (e.code === 'KeyV' && !e.repeat && G.loc.mode === 'space' && !panelOpen() && !dialogOpen()) {
+        this.cockpitMode = !this.cockpitMode;
+        toast(this.cockpitMode ? 'ВИД: КАБІНА ПІЛОТА (перша особа)' : 'ВИД: КОРАБЕЛЬ ЗОВНІ', 2600);
+      }
+    });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
     window.addEventListener('mousemove', (e) => {
       this.mouseNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -528,6 +550,8 @@ export class SpaceWorld {
     const look = new V3(target.x - this.shipPos.x, target.y - this.shipPos.y, target.z - this.shipPos.z).normalize();
     this.yaw = Math.atan2(-look.x, -look.z);
     this.pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(look.y, -1, 1)) * 0.6, -1.2, 1.2);
+    this.roll = 0;
+    this.smX = 0; this.smY = 0;
     if (this.ship) this.ship.position.copy(this.shipPos);
   }
 
@@ -709,10 +733,15 @@ export class SpaceWorld {
       else this.updateFlight(dt);
       // РОЗШИРЕНИЙ КОСМОС: станції/шторми/діри/трафік/бій
       this.extras.update(dt, elapsed);
-      this.updateCamera(dt);
+      // ВИД: кабіна від першої особи (за замовчуванням) або корабель ззаду [V]
+      if (this.cockpitMode) this.updateCockpit(dt);
+      else this.updateCamera(dt);
       this.updatePrompts();
       this.updateDust(dt);
-      this.updateTrail(dt);
+      if (!this.cockpitMode) this.updateTrail(dt);   // шлейф видно лише ззовні
+      // живі дані на приборній дошці + клас тіла для HUD
+      this.updateCockpitData(dt);
+      document.body.classList.toggle('in-cockpit', this.cockpitMode);
       // червона спалах на пошкодження
       this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.4);
       const flashEl = document.getElementById('dmg-flash');
@@ -722,15 +751,74 @@ export class SpaceWorld {
       if (this.ship) this.ship.position.copy(this.shipPos);
     }
 
+    // видимість: у кабіні корпус корабля прихований, у меню — видно корабель
+    const cockpitOn = active && this.cockpitMode;
+    if (this.cockpit) this.cockpit.setVisible(cockpitOn);
     if (this.ship) {
+      this.ship.visible = !cockpitOn;
       this.ship.position.copy(this.shipPos);
-      this.ship.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-      this.engineGlow.material.opacity = active
-        ? (this.thrusting ? 0.95 : 0.45) + Math.sin(elapsed * 22) * 0.06
-        : 0.4;
+      this.ship.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+      if (this.engineGlow) {
+        this.engineGlow.visible = !cockpitOn;
+        this.engineGlow.material.opacity = active
+          ? (this.thrusting ? 0.95 : 0.45) + Math.sin(elapsed * 22) * 0.06
+          : 0.4;
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------------- КАБІНА: камера від першої особи ----------------
+  updateCockpit(dt) {
+    // око пілота: трохи вище й попереду центру корпусу
+    const fwd = new V3(
+      -Math.sin(this.yaw) * Math.cos(this.pitch),
+      Math.sin(this.pitch),
+      -Math.cos(this.yaw) * Math.cos(this.pitch)
+    );
+    const eye = new V3().copy(this.shipPos)
+      .addScaledVector(fwd, 1.1)
+      .add(new V3(0, 1.55, 0));
+    this.camera.position.copy(eye);
+    // обертання м'яке: кабіна слідкує за курсом з мікрозатримкою — без ривків
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
+    this.camera.quaternion.slerp(q, 1 - Math.exp(-dt * 9));
+    // легке розширення кута огляду на форсажі — відчуття прискорення
+    const targetFov = CONFIG.camera.fov + (this.boosting ? 5 : 0);
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-dt * 3));
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  // ---------------- дані на приборну дошку ----------------
+  updateCockpitData(dt) {
+    if (!this.cockpit || !this.cockpit.built) return;
+    this.nearestTimer -= dt;
+    if (this.nearestTimer <= 0 || !this.nearestName) {
+      this.nearestTimer = 0.5;
+      let nd = Infinity, name = '—';
+      for (const p of PLANETS) {
+        const pos = planetPos(p.id);
+        const dd = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
+        if (dd < nd) { nd = dd; name = p.name; }
+      }
+      this.nearestName = name;
+    }
+    this.cockpit.update(dt, {
+      speed: this.shipVel.length(),
+      thrust: this.thrusting,
+      boost: !!this.boosting,
+      fuel: shipFuelMax() > 0 ? G.ship.fuel / shipFuelMax() : 1,
+      hull: shipHullMax() > 0 ? G.ship.hp / shipHullMax() : 1,
+      shield: Math.max(0, Math.min(1, G.player.hp / Math.max(1, G.player.hpMax))),
+      planet: this.jump ? (planetById(this.jump.planetId)?.name || '—') : (this.nearestName || '—'),
+      mode: this.jump ? 'АВТОПІЛОТ' : (this.extras.docked ? 'СТИКОВКА' : (this.extras.enemies.length ? 'БІЙ' : 'РУЧНЕ')),
+      hostiles: this.extras.enemies.length,
+      crystals: G.player.crystals || 0,
+      credits: G.player.credits || 0,
+    });
   }
 
   updateDust(dt) {
@@ -804,14 +892,22 @@ export class SpaceWorld {
     }
     steerX = THREE.MathUtils.clamp(steerX, -1.4, 1.4);
     steerY = THREE.MathUtils.clamp(steerY, -1.2, 1.2);
-    this.yaw -= steerX * dt * 1.15;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + steerY * dt * 0.9, -1.25, 1.25);
+    // ПЛАВНИЙ ПОЛІТ: кермо набирає значення поступово (експоненційне
+    // згладжування) — жодних різких ривків курсу
+    const ks = 1 - Math.exp(-dt * 3.4);
+    this.smX += (steerX - this.smX) * ks;
+    this.smY += (steerY - this.smY) * ks;
+    this.yaw -= this.smX * dt * 1.05;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + this.smY * dt * 0.85, -1.25, 1.25);
+    // м'який крен у бік повороту — кабіна нахиляється природно
+    this.roll += (-this.smX * 0.15 - this.roll) * (1 - Math.exp(-dt * 2.4));
 
     const wantThrust = allowInput && (this.keys['KeyW'] || TouchState.thrust);
     const wantBrake = allowInput && this.keys['KeyS'];
     // форсаж — короткий і різкий: для бою і відходу від чорних дір
     const wantBoost = allowInput && (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || TouchState.boost) && G.ship.fuel > 0;
     this.thrusting = !!wantThrust;
+    this.boosting = !!wantBoost;
     this.touchFire = !!TouchState.fire;
 
     const fwd = new V3(
@@ -911,8 +1007,11 @@ export class SpaceWorld {
     if (d.lengthSq() > 0.0001) {
       const targetYaw = Math.atan2(-d.x, -d.z);
       const targetPitch = Math.asin(THREE.MathUtils.clamp(d.y, -1, 1));
-      this.yaw += (targetYaw - this.yaw) * Math.min(1, dt * 3);
-      this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 3);
+      // М'ЯКИЙ автопілот: повільний доворот курсу + крен у бік повороту
+      this.yaw += (targetYaw - this.yaw) * Math.min(1, dt * 2.4);
+      this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 2.4);
+      const yawErr = targetYaw - this.yaw;
+      this.roll += (THREE.MathUtils.clamp(-yawErr * 0.3, -0.2, 0.2) - this.roll) * (1 - Math.exp(-dt * 2));
     }
     const cruise = 300;
     this.shipVel.copy(d).multiplyScalar(cruise);

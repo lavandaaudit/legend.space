@@ -179,6 +179,7 @@ function enterSpaceMode(fresh) {
 function enterSurface(planetId) {
   G.loc.mode = 'surface';
   G.loc.planet = planetId;
+  document.body.classList.remove('in-cockpit');   // на поверхні кабіни немає
   if (!G.loc.visited.includes(planetId)) G.loc.visited.push(planetId);
   G.stats.landed++;
   onLanded(planetId);   // таксі-пасажири: доставка + visit-квести
