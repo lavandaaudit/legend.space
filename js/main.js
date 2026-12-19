@@ -180,6 +180,7 @@ function enterSurface(planetId) {
   G.loc.mode = 'surface';
   G.loc.planet = planetId;
   document.body.classList.remove('in-cockpit');   // на поверхні кабіни немає
+  if (space.cockpit) space.cockpit.setVisible(false);   // фрейм кабіни не висить над містом
   if (!G.loc.visited.includes(planetId)) G.loc.visited.push(planetId);
   G.stats.landed++;
   onLanded(planetId);   // таксі-пасажири: доставка + visit-квести
@@ -193,6 +194,7 @@ function enterSurface(planetId) {
 }
 
 function enterSurfaceModeFromSave() {
+  if (space.cockpit) space.cockpit.setVisible(false);   // фрейм кабіни не висить над містом
   iso.enter(G.loc.planet);
   document.getElementById('space-canvas').classList.add('hidden');
   document.getElementById('iso-canvas').classList.remove('hidden');

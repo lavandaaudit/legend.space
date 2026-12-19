@@ -68,6 +68,31 @@ export class Cockpit {
     img.alt = '';
     img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:fill;';
 
+    // ---- ЧОРНИЙ ПЕРИМЕТР: суцільна чорнота за фреймом, без просвітів ----
+    // видно тільки скло в центрі. Межі скла виміряні з фрейм-PNG
+    // (1993×1360): x 7.9–92.0%, y 13.0–86.6%. Проріз трохи вужчий —
+    // чорний край завжди заходить ПІД арт рами, тому швів не видно.
+    const WIN = { x0: 8.2, x1: 91.8, y0: 13.2, y1: 86.4 };
+    const blackWrap = document.createElement('div');
+    blackWrap.style.cssText = 'position:absolute;inset:0;';
+    const bar = (css) => {
+      const d = document.createElement('div');
+      d.style.cssText = css + ';position:absolute;background:#000;';
+      blackWrap.appendChild(d);
+    };
+    bar(`left:0;top:0;width:100%;height:${WIN.y0}%;`);
+    bar(`left:0;bottom:0;width:100%;height:${100 - WIN.y1}%;`);
+    bar(`left:0;top:${WIN.y0}%;width:${WIN.x0}%;height:${WIN.y1 - WIN.y0}%;`);
+    bar(`right:0;top:${WIN.y0}%;width:${100 - WIN.x1}%;height:${WIN.y1 - WIN.y0}%;`);
+
+    // затемнені кути скла: погляд тримається екрана
+    const vig = document.createElement('div');
+    vig.style.cssText = 'position:absolute;inset:0;background:radial-gradient(ellipse 40% 38% at 50% 49%, rgba(0,0,0,0) 38%, rgba(0,0,0,0.30) 72%, rgba(0,0,0,0.62) 100%);';
+
+    // легкий блік скла кабіни
+    const sheen = document.createElement('div');
+    sheen.style.cssText = 'position:absolute;inset:0;background:linear-gradient(118deg, rgba(168,216,255,0.05) 0%, rgba(168,216,255,0) 34%), linear-gradient(0deg, rgba(10,16,30,0.16) 0%, rgba(10,16,30,0) 24%);';
+
     // живий стріп приборів — над нижньою панеллю фрейму
     this.scStrip = makeCanvas(1600, 170);
     const strip = this.scStrip;
@@ -78,7 +103,10 @@ export class Cockpit {
     const tag = this.scTag;
     tag.style.cssText = 'position:absolute;left:25%;top:2.2%;width:50%;height:8.2%;';
 
+    wrap.appendChild(blackWrap);
+    wrap.appendChild(vig);
     wrap.appendChild(img);
+    wrap.appendChild(sheen);
     wrap.appendChild(strip);
     wrap.appendChild(tag);
     document.body.appendChild(wrap);
@@ -189,29 +217,29 @@ export class Cockpit {
     const lx = 200;
     x.textAlign = 'left';
     x.fillStyle = RED;
-    x.font = '600 15px "Segoe UI", system-ui, sans-serif';
-    x.fillText('ШВИДКІСТЬ', lx, 30);
+    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ШВИДКІСТЬ', lx, 28);
     x.fillStyle = WHITE;
-    x.font = '800 44px "Segoe UI", system-ui, sans-serif';
+    x.font = '800 36px "Segoe UI", system-ui, sans-serif';
     x.shadowColor = alert ? '#ff3020' : '#ff6a40';
-    x.shadowBlur = 14;
-    x.fillText(String(Math.round(d.speed)).padStart(3, '0'), lx, 74);
+    x.shadowBlur = 12;
+    x.fillText(String(Math.round(d.speed)).padStart(3, '0'), lx, 68);
     x.shadowBlur = 0;
     x.fillStyle = alert ? RED : 'rgba(244,246,255,0.6)';
-    x.font = '500 12px "Segoe UI", system-ui, sans-serif';
-    x.fillText(alert ? 'ТРИВОГА' : d.mode, lx, 92);
+    x.font = '500 11px "Segoe UI", system-ui, sans-serif';
+    x.fillText(alert ? 'ТРИВОГА' : d.mode, lx, 88);
     const bars = [['ПАЛИВО', d.fuel, '#ff7a4e'], ['КОРПУС', d.hull, '#ffb14e'], ['ЩИТ', d.shield, '#ff4a3a']];
-    let by = 112;
+    let by = 106;
     for (const [label, v, col] of bars) {
       x.fillStyle = 'rgba(255,150,120,0.8)';
-      x.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      x.font = '600 10px "Segoe UI", system-ui, sans-serif';
       x.fillText(label, lx, by + 8);
       x.fillStyle = 'rgba(10,14,26,0.75)';
-      x.fillRect(lx + 64, by, 120, 10);
+      x.fillRect(lx + 58, by, 120, 9);
       const low = v < 0.2 && (Math.sin(this.blink * 5) > 0);
       x.fillStyle = low ? WHITE : col;
-      x.fillRect(lx + 64, by, Math.max(3, 120 * Math.min(1, Math.max(0, v))), 10);
-      by += 20;
+      x.fillRect(lx + 58, by, Math.max(3, 120 * Math.min(1, Math.max(0, v))), 9);
+      by += 19;
     }
 
     // ---- радар (між плитами) ----
@@ -259,8 +287,8 @@ export class Cockpit {
     // ---- ТЯГА (праворуч від крила) ----
     const tx = 1030;
     x.fillStyle = RED;
-    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    x.fillText('ТЯГА', tx, 30);
+    x.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ТЯГА', tx, 26);
     const n = 6;
     for (let i = 0; i < n; i++) {
       const bh = d.thrust
@@ -275,26 +303,26 @@ export class Cockpit {
     // ---- права плита: НАВІГАЦІЯ ----
     const rx = 1190;
     x.fillStyle = RED;
-    x.font = '600 15px "Segoe UI", system-ui, sans-serif';
-    x.fillText('НАВІГАЦІЯ', rx, 30);
+    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    x.fillText('НАВІГАЦІЯ', rx, 28);
     let planetTxt = String(d.planet).slice(0, 14).toUpperCase();
-    let pf = 24;
+    let pf = 20;
     x.font = `800 ${pf}px "Segoe UI", system-ui, sans-serif`;
-    while (x.measureText(planetTxt).width > 180 && pf > 14) {
+    while (x.measureText(planetTxt).width > 180 && pf > 13) {
       pf -= 2;
       x.font = `800 ${pf}px "Segoe UI", system-ui, sans-serif`;
     }
     x.fillStyle = WHITE;
     x.shadowColor = alert ? '#ff3020' : '#ff6a40';
-    x.shadowBlur = 12;
-    x.fillText(planetTxt, rx, 62);
+    x.shadowBlur = 10;
+    x.fillText(planetTxt, rx, 58);
     x.shadowBlur = 0;
     x.fillStyle = 'rgba(244,246,255,0.75)';
-    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    x.fillText(`КРИСТАЛИ: ${d.crystals} · МОНЕТИ: ${d.credits}`, rx, 92);
+    x.font = '600 11px "Segoe UI", system-ui, sans-serif';
+    x.fillText(`КРИСТАЛИ: ${d.crystals} · МОНЕТИ: ${d.credits}`, rx, 86);
     x.fillStyle = alert ? RED : 'rgba(244,246,255,0.5)';
-    x.font = '500 11px "Segoe UI", system-ui, sans-serif';
-    x.fillText(alert ? `ПІРАТІВ: ${d.hostiles} · БОЙОВИЙ РЕЖИМ` : 'СИСТЕМИ НОРМА', rx, 114);
+    x.font = '500 10px "Segoe UI", system-ui, sans-serif';
+    x.fillText(alert ? `ПІРАТІВ: ${d.hostiles} · БОЙОВИЙ РЕЖИМ` : 'СИСТЕМИ НОРМА', rx, 110);
     x.textAlign = 'left';
   }
 
@@ -304,14 +332,14 @@ export class Cockpit {
     x.clearRect(0, 0, c.width, c.height);
     x.textAlign = 'center';
     x.fillStyle = '#f4f6ff';
-    x.font = '800 30px "Segoe UI", system-ui, sans-serif';
+    x.font = '800 22px "Segoe UI", system-ui, sans-serif';
     x.shadowColor = '#ff3a28';
-    x.shadowBlur = 16;
-    x.fillText('LEGEND-01', c.width / 2, 58);
+    x.shadowBlur = 10;
+    x.fillText('LEGEND-01', c.width / 2, 44);
     x.shadowBlur = 0;
-    x.fillStyle = 'rgba(255,130,100,0.85)';
-    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
-    x.fillText('ПІЛОТСЬКА КАБІНА · РЕЖИМ ПОЛЬОТУ', c.width / 2, 82);
+    x.fillStyle = 'rgba(255,130,100,0.8)';
+    x.font = '600 10px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ПІЛОТСЬКА КАБІНА · РЕЖИМ ПОЛЬОТУ', c.width / 2, 66);
     x.textAlign = 'left';
   }
 

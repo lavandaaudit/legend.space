@@ -135,6 +135,102 @@ function mulberrySeed(seed) {
   };
 }
 
+/* ---------------- туманна оболонка планети (текстура хмар) ----------------
+   М'які пасма в кольорах світу; блоби малюються з горизонтальним
+   загортанням, щоб на сфері не було шва. */
+function nebulaShellTex(hueA, hueB, rnd) {
+  return canvasTexture(512, 256, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * w, y = rnd() * h;
+      const r = 18 + rnd() * 80;
+      const hue = hueA + (hueB - hueA) * rnd();
+      const a = 0.09 + rnd() * 0.22;
+      const stretch = 0.35 + rnd() * 0.5;
+      for (const ox of [0, -w, w]) {
+        const g = ctx.createRadialGradient(x + ox, y, 0, x + ox, y, r);
+        g.addColorStop(0, `hsla(${hue}, 52%, ${40 + rnd() * 20}%, ${a})`);
+        g.addColorStop(1, 'hsla(0, 0%, 0%, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(x + ox, y, r, r * stretch, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  });
+}
+
+/* ---------------- ОДЯГ ПЛАНЕТИ: атмосфера + туманність ----------------
+   Планети більше не «вибиваються» з космосу:
+   1) м'яке небо по лімбу (BackSide fresnel у кольорі світу);
+   2) газова оболонка з хмар — повільно обертається навколо планети;
+   3) пасма туманності навколо — група спрайтів, повільний оберт.
+   Викликається для КОЖНОГО тіла (головні світи, Земля, 54 світи гри). */
+export function dressPlanet(group, planet, r, hueA, hueB, glow, animList, seed = 1) {
+  const rnd = mulberrySeed(((hueA * 131 + hueB * 17 + seed * 977) >>> 0) || 5);
+  const hueCol = new THREE.Color().setHSL(((hueA + hueB) / 2) / 360, 0.42, 0.55);
+  const seg = r > 80 ? 48 : 36;
+
+  // 1) атмосфера: rim-світіння по краю диска
+  const atmo = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 1.045, seg, seg - 12),
+    new THREE.ShaderMaterial({
+      uniforms: { uColor: { value: hueCol.clone() } },
+      transparent: true, depthWrite: false, side: THREE.BackSide,
+      blending: THREE.AdditiveBlending, fog: false,
+      vertexShader: /* glsl */`
+        varying vec3 vN; varying vec3 vV;
+        void main() {
+          vN = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */`
+        uniform vec3 uColor; varying vec3 vN; varying vec3 vV;
+        void main() {
+          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+          gl_FragColor = vec4(uColor, rim * 0.42);
+        }`,
+    })
+  );
+  atmo.position.copy(planet.position);
+  group.add(atmo);
+
+  // 2) газова оболонка з хмар — «укутування», повільне обертання
+  const shroud = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 1.18, seg, seg - 12),
+    new THREE.MeshBasicMaterial({
+      map: nebulaShellTex(hueA, hueB, rnd),
+      transparent: true, opacity: 0.7, depthWrite: false,
+      side: THREE.DoubleSide, fog: false,
+    })
+  );
+  shroud.position.copy(planet.position);
+  shroud.rotation.set(rnd() * 0.6 - 0.3, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.3);
+  group.add(shroud);
+  animList.push({ obj: shroud, fn: (t, dt) => { shroud.rotation.y += dt * 0.01; } });
+
+  // 3) пасма туманності навколо — повільний оберт групи
+  const wisps = new THREE.Group();
+  wisps.position.copy(planet.position);
+  for (let i = 0; i < 4; i++) {
+    const col = new THREE.Color().setHSL((hueA + (hueB - hueA) * rnd()) / 360, 0.5, 0.5);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glow, color: col, transparent: true,
+      opacity: 0.09 + rnd() * 0.06, blending: THREE.AdditiveBlending,
+      depthWrite: false, fog: false,
+    }));
+    const a = rnd() * Math.PI * 2;
+    const rr = r * (1.5 + rnd() * 0.6);
+    spr.position.set(Math.cos(a) * rr, (rnd() - 0.5) * r * 0.7, Math.sin(a) * rr);
+    spr.scale.set(r * (1.7 + rnd() * 0.8), r * (1.0 + rnd() * 0.4), 1);
+    wisps.add(spr);
+  }
+  group.add(wisps);
+  animList.push({ obj: wisps, fn: (t, dt) => { wisps.rotation.y += dt * 0.018; } });
+}
+
 export class Environment {  constructor(worldGroup, collection) {
     this.group = worldGroup;
     this.anim = [];       // {obj, fn(t, dt)}
@@ -212,7 +308,7 @@ export class Environment {  constructor(worldGroup, collection) {
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
         color: new THREE.Color(s.tint),   // subtle tint toward the world palette
-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3,
+        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
         roughness: 0.82, metalness: 0.02,
       });
       upgradeToRealTexture(mat, s.tex);
@@ -235,11 +331,14 @@ export class Environment {  constructor(worldGroup, collection) {
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.glow,
         color: new THREE.Color().setHSL(s.hueA / 360, 0.5, 0.5),
-        transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       }));
-      halo.scale.setScalar(s.r * 2.9);
+      halo.scale.setScalar(s.r * 2.4);
       halo.position.copy(planet.position);
       this.group.add(halo);
+
+      // атмосфера + туманність-обгортка, що повільно крутиться
+      dressPlanet(this.group, planet, s.r, s.hueA, s.hueB, this.glow, this.anim, s.zone + 3);
 
       // cratered moons on slow, slightly tilted orbits
       const moonCount = MOONS[s.zone] || 0;
@@ -255,7 +354,7 @@ export class Environment {  constructor(worldGroup, collection) {
     const tex = planetTexture(215, 225, false);   // gray-ish fallback
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.42,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2,
       roughness: 0.95, metalness: 0,
     });
     upgradeToRealTexture(mat, '2k_moon.jpg');
@@ -280,7 +379,7 @@ export class Environment {  constructor(worldGroup, collection) {
     const pearl = new THREE.Mesh(
       new THREE.SphereGeometry(116, 64, 48),
       new THREE.MeshStandardMaterial({
-        color: 0xf5f2ea, emissive: 0xcfd8e6, emissiveIntensity: 0.55,
+        color: 0xf5f2ea, emissive: 0xcfd8e6, emissiveIntensity: 0.32,
         roughness: 0.35, metalness: 0.1,
       })
     );
@@ -288,7 +387,7 @@ export class Environment {  constructor(worldGroup, collection) {
     this.group.add(pearl);
     this.planetList.push({ mesh: pearl, zone: 5, r: 116 });
     const pGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glow, transparent: true, opacity: 0.4,
+      map: this.glow, transparent: true, opacity: 0.22,
       blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
     pGlow.scale.setScalar(580);

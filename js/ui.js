@@ -708,20 +708,27 @@ export function setupTouch(onPanel) {
   if (!IS_TOUCH) return;
   const joy = $('joystick'), knob = $('joy-knob');
   let joyId = null;
-  const setKnob = (dx, dy) => {
-    const r = 44;
+  const setKnob = (dx, dy, R) => {
     const len = Math.hypot(dx, dy);
-    const k = len > r ? r / len : 1;
+    const k = len > R ? R / len : 1;
     knob.style.transform = `translate(calc(-50% + ${dx * k}px), calc(-50% + ${dy * k}px))`;
   };
   const joyMove = (e) => {
     for (const t of e.touches) {
       if (t.identifier !== joyId) continue;
       const rect = joy.getBoundingClientRect();
+      const R = rect.width * 0.5 - 8;
       const dx = t.clientX - (rect.left + rect.width / 2);
       const dy = t.clientY - (rect.top + rect.height / 2);
-      TouchState.move.x = dx / 44; TouchState.move.y = dy / 44;
-      setKnob(dx, dy);
+      const len = Math.hypot(dx, dy);
+      setKnob(dx, dy, R);
+      // мертва зона в центрі + плавний набір відхилення (максимум 1) —
+      // джойстик не «смикане» курс при легкому дотику
+      const dead = rect.width * 0.09;
+      const gain = len <= dead ? 0 : Math.min(1, (len - dead) / (R - dead));
+      const ang = len > 0.001 ? Math.atan2(dy, dx) : 0;
+      TouchState.move.x = Math.cos(ang) * gain;
+      TouchState.move.y = Math.sin(ang) * gain;
     }
   };
   joy.addEventListener('touchstart', (e) => {

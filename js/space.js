@@ -14,7 +14,7 @@ import { ColorZones } from './world/ColorZones.js';
 import { Starfield } from './world/Starfield.js';
 import { Nebula } from './world/Nebula.js';
 import { GalaxyFX } from './world/GalaxyFX.js';
-import { Environment, planetTexture } from './world/Environment.js';
+import { Environment, planetTexture, dressPlanet } from './world/Environment.js';
 import { Sun } from './world/Sun.js';
 import { CosmicWeb } from './world/CosmicWeb.js';
 import { TimeFlow } from './world/TimeFlow.js';
@@ -263,7 +263,7 @@ export class SpaceWorld {
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: new THREE.Color(z.palette.light),
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
       roughness: 0.82, metalness: 0.02,
     });
     const planet = new THREE.Mesh(geo, mat);
@@ -280,11 +280,14 @@ export class SpaceWorld {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.environment.glow,
       color: new THREE.Color().setHSL(g.mainHueA / 360, 0.5, 0.5),
-      transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    halo.scale.setScalar(g.mainR * 2.9);
+    halo.scale.setScalar(g.mainR * 2.4);
     halo.position.copy(planet.position);
     this.worldGroup.add(halo);
+
+    // атмосфера + туманність-обгортка, що повільно крутиться
+    dressPlanet(this.worldGroup, planet, g.mainR, g.mainHueA, g.mainHueB, this.environment.glow, this.environment.anim, 91);
 
     this.environment.planetList.push({ mesh: planet, zone: g.zone, r: g.mainR });
   }
@@ -311,7 +314,7 @@ export class SpaceWorld {
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: new THREE.Color('#cfe8ff'),
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
       roughness: 0.82, metalness: 0.02,
     });
     upgradeToRealTexture(mat, '2k_earth_daymap.jpg');
@@ -323,11 +326,13 @@ export class SpaceWorld {
 
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.glow, color: new THREE.Color('#7ce0ff'),
-      transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
     }));
-    halo.scale.setScalar(earth.r * 2.9);
+    halo.scale.setScalar(earth.r * 2.4);
     halo.position.copy(mesh.position);
     parent.add(halo);
+
+    dressPlanet(parent, mesh, earth.r, 190, 210, this.glow, this.anim, 77);
 
     if (earth.moons) this.buildSmallMoon(mesh, earth.r, 0);
   }
@@ -347,7 +352,7 @@ export class SpaceWorld {
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
         color: new THREE.Color(z ? z.palette.light : p.tint),
-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.3,
+        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
         roughness: 0.82, metalness: 0.02,
       });
       upgradeToRealTexture(mat, p.tex);
@@ -360,11 +365,14 @@ export class SpaceWorld {
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({
         map: this.glow,
         color: new THREE.Color().setHSL(nebHue / 360, 0.5, 0.5),
-        transparent: true, opacity: 0.16, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+        transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
       }));
-      halo.scale.setScalar(p.r * 2.9);
+      halo.scale.setScalar(p.r * 2.4);
       halo.position.copy(mesh.position);
       parent.add(halo);
+
+      // атмосфера + туманність-обгортка, що повільно крутиться
+      dressPlanet(parent, mesh, p.r, nebHue - 14, nebHue + 8, this.glow, this.anim, (p.r * 13 + pos.x) | 0);
 
       for (let m = 0; m < p.moons; m++) this.buildSmallMoon(mesh, p.r, m);
     }
@@ -376,7 +384,7 @@ export class SpaceWorld {
     const tex = planetTexture(215, 225, false);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.42,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2,
       roughness: 0.95, metalness: 0,
     });
     upgradeToRealTexture(mat, '2k_moon.jpg');
@@ -781,9 +789,9 @@ export class SpaceWorld {
       .addScaledVector(fwd, 1.1)
       .add(new V3(0, 1.55, 0));
     this.camera.position.copy(eye);
-    // обертання м'яке: кабіна слідкує за курсом з мікрозатримкою — без ривків
+    // обертання м'яке: кабіна слідкує за курсом з відчутною мікрозатримкою — без ривків
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
-    this.camera.quaternion.slerp(q, 1 - Math.exp(-dt * 9));
+    this.camera.quaternion.slerp(q, 1 - Math.exp(-dt * 6.5));
     // легке розширення кута огляду на форсажі — відчуття прискорення
     const targetFov = CONFIG.camera.fov + (this.boosting ? 5 : 0);
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
@@ -880,27 +888,35 @@ export class SpaceWorld {
     let steerX = 0, steerY = 0;
     const allowInput = !this.frozen && !panelOpen() && !dialogOpen();
     if (allowInput) {
-      const dz = (v) => (Math.abs(v) < 0.09 ? 0 : v - Math.sign(v) * 0.09);
-      steerX += dz(this.mouseNdc.x) * 2.2;
-      steerY += dz(this.mouseNdc.y) * 1.8;
-      steerX += TouchState.move.x;
-      steerY += TouchState.move.y;
-      if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerX -= 1;
-      if (this.keys['KeyD'] || this.keys['ArrowRight']) steerX += 1;
-      if (this.keys['ArrowUp']) steerY -= 0.7;
-      if (this.keys['ArrowDown']) steerY += 0.7;
+      // М'ЯКЕ КЕРМО: мертва зона в центрі + округла крива відгуку —
+      // біля центру курс змінюється ніжно, на краях — впевнено
+      const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.6);
+      const dz = (v, d) => {
+        const a = Math.abs(v);
+        return a < d ? 0 : Math.sign(v) * (a - d) / (1 - d);
+      };
+      const mx = THREE.MathUtils.clamp(dz(this.mouseNdc.x, 0.12), -1, 1);
+      const my = THREE.MathUtils.clamp(dz(this.mouseNdc.y, 0.12), -1, 1);
+      steerX += curve(mx) * 1.45;
+      steerY += curve(my) * 1.2;
+      steerX += curve(THREE.MathUtils.clamp(TouchState.move.x, -1, 1)) * 0.9;
+      steerY += curve(THREE.MathUtils.clamp(TouchState.move.y, -1, 1)) * 0.9;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerX -= 0.95;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) steerX += 0.95;
+      if (this.keys['ArrowUp']) steerY -= 0.65;
+      if (this.keys['ArrowDown']) steerY += 0.65;
     }
-    steerX = THREE.MathUtils.clamp(steerX, -1.4, 1.4);
-    steerY = THREE.MathUtils.clamp(steerY, -1.2, 1.2);
-    // ПЛАВНИЙ ПОЛІТ: кермо набирає значення поступово (експоненційне
-    // згладжування) — жодних різких ривків курсу
-    const ks = 1 - Math.exp(-dt * 3.4);
+    steerX = THREE.MathUtils.clamp(steerX, -1.1, 1.1);
+    steerY = THREE.MathUtils.clamp(steerY, -1.0, 1.0);
+    // ПЛАВНИЙ ПОЛІТ: кермо набирає і відпускає значення поступово
+    // (експоненційне згладжування) — жодних ривків, корабель не «кидає»
+    const ks = 1 - Math.exp(-dt * 2.2);
     this.smX += (steerX - this.smX) * ks;
     this.smY += (steerY - this.smY) * ks;
     this.yaw -= this.smX * dt * 1.05;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + this.smY * dt * 0.85, -1.25, 1.25);
+    this.pitch = THREE.MathUtils.clamp(this.pitch + this.smY * dt * 0.72, -1.15, 1.15);
     // м'який крен у бік повороту — кабіна нахиляється природно
-    this.roll += (-this.smX * 0.15 - this.roll) * (1 - Math.exp(-dt * 2.4));
+    this.roll += (-this.smX * 0.13 - this.roll) * (1 - Math.exp(-dt * 2.0));
 
     const wantThrust = allowInput && (this.keys['KeyW'] || TouchState.thrust);
     const wantBrake = allowInput && this.keys['KeyS'];
