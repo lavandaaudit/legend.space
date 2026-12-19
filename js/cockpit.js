@@ -1,26 +1,17 @@
 // ============================================================
-// LEGENDA SPACE — КАБІНА ПІЛОТА v3 (GLB-модель)
-// Основа: справжня 3D-модель кабіни «Spaceship Cockpit + Seat»
-// (SPARSHGUPTA, Sketchfab, CC-BY 4.0 — assets/models/cockpit/).
-// Камера пілота «сидить» у кріслі моделі; широкий консольний
-// екран по центру — ЖИВИЙ: окремий квад з canvas-текстурою
-// (радар, швидкість, бари, навігація) поверх штатного екрана.
-// Лівий/правий екрани й вся фурнітура — рідні запечені.
-// Fallback: якщо GLB недоступний — процедурна консоль v2.
-// Матеріали корпусу fallback — UNLIT (basic).
+// LEGENDA SPACE — КАБІНА ПІЛОТА (вид від першої особи) v3
+// ФРЕЙМ-ОВЕРЛЕЙ (стрімерський арт-набір, EPS → PNG з альфою):
+// темна рама з червоними світними акцентами на ВЕСЬ екран,
+// крізь прозорий центр видно космос. На нижній панелі фрейму —
+// живий стріп приборів (canvas ~10 Гц): ШВИДКІСТЬ+бари |
+// РАДАР | ТЯГА | НАВІГАЦІЯ; на верхній планці — тег LEGEND-01.
+// Запечені написи арт-набору стерті з плит.
+// Якщо PNG фрейму недоступний — автоматично будується 3D
+// процедурна консоль (fallback).
 // ============================================================
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
-const MODEL_URL = 'assets/models/cockpit/spaceship_cockpit__seat.glb';
-// посадка моделі: око пілота → (0,0,0) камери, ніс моделі → -Z камери
-// T = -R_y(π)·EYE = (EYE.x, -EYE.y, EYE.z)
-const EYE = { x: 0.18, y: 1.74, z: -0.18 };
-// ЖИВИЙ ЕКРАН — квад у ЛОКАЛЬНИХ координатах меша CockpitScreens
-// (успадковує нод-трансформ екрана): центр острова (0, 0.0135, 0.0005),
-// нахил -0.367 рад (нормаль (0, 0.359, 0.932) у local меша), розмір
-// трохи більший за острів (0.584×0.234), щоб перекрити запечений екран
-const QUAD = { w: 0.635, h: 0.27, pos: { x: 0, y: -0.0011, z: 0.0145 }, tilt: -0.367 };
+const FRAME_URL = 'assets/ui/cockpit-frame.png';
 
 function makeCanvas(w, h) {
   const c = document.createElement('canvas');
@@ -28,14 +19,14 @@ function makeCanvas(w, h) {
   return c;
 }
 
-// ---- процедурний fallback: профіль консолі (площина z,y) ----
+// ---- профіль консолі (fallback 3D, площина z,y) ----
 function dashGeometry() {
   const s = new THREE.Shape();
   s.moveTo(-1.62, -0.80);
   s.lineTo(-1.15, -1.11);
   s.lineTo(-1.05, -1.16);
-  s.lineTo(-1.12, -1.95);
-  s.lineTo(-2.00, -2.00);
+  s.lineTo(-1.12, -1.35);
+  s.lineTo(-2.00, -1.40);
   s.lineTo(-2.08, -0.68);
   s.closePath();
   const geo = new THREE.ExtrudeGeometry(s, { depth: 6.6, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, steps: 1 });
@@ -46,13 +37,12 @@ function dashGeometry() {
 export class Cockpit {
   constructor() {
     this.built = false;
-    this.modelReady = false;
     this.visible = true;
+    this.frameMode = false;   // фрейм-оверлей активний
     this.t = 0;
     this.sweep = 0;
     this.blink = 0;
     this.accBanner = 0;
-    this.accBank = 0;
     this.data = {
       speed: 0, thrust: false, boost: false,
       fuel: 1, hull: 1, shield: 1,
@@ -62,14 +52,56 @@ export class Cockpit {
   }
 
   build(camera) {
-    // камерне світло для PBR-матеріалів моделі (локальне, м'яке)
-    const camLight = new THREE.PointLight(0xcfe4ff, 2.2, 5, 2);
-    camLight.position.set(0, 0.35, 0.2);
-    camera.add(camLight);
+    this.camera = camera;
+    this.group = null;
+    this.built = true;
+    this.buildOverlay();
+  }
 
-    // ---------- ПРОЦЕДУРНИЙ FALLBACK (видимий, поки модель вантажиться) ----------
-    const fb = new THREE.Group();
-    this.fallback = fb;
+  // ================= ФРЕЙМ-ОВЕРЛЕЙ =================
+  buildOverlay() {
+    const wrap = document.createElement('div');
+    wrap.id = 'cockpit-frame-overlay';
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:20;pointer-events:none;display:none;';
+    const img = document.createElement('img');
+    img.src = FRAME_URL;
+    img.alt = '';
+    img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:fill;';
+
+    // живий стріп приборів — над нижньою панеллю фрейму
+    this.scStrip = makeCanvas(1600, 170);
+    const strip = this.scStrip;
+    strip.style.cssText = 'position:absolute;left:3%;top:85.5%;width:94%;height:14.5%;';
+
+    // тег LEGEND-01 — над верхньою планкою
+    this.scTag = makeCanvas(800, 96);
+    const tag = this.scTag;
+    tag.style.cssText = 'position:absolute;left:25%;top:2.2%;width:50%;height:8.2%;';
+
+    wrap.appendChild(img);
+    wrap.appendChild(strip);
+    wrap.appendChild(tag);
+    document.body.appendChild(wrap);
+    this.overlay = wrap;
+    this.imgFrame = img;
+
+    img.onload = () => {
+      this.frameMode = true;
+      if (this.group) this.group.visible = false;
+      if (this.visible) wrap.style.display = 'block';
+      this.drawTag();
+    };
+    img.onerror = () => {
+      // фрейм недоступний -> 3D процедурна консоль
+      this.frameMode = false;
+      wrap.style.display = 'none';
+      if (!this.group) this.buildConsole3D();
+    };
+  }
+
+  // ================= 3D КОНСОЛЬ (fallback) =================
+  buildConsole3D() {
+    const g = new THREE.Group();
     const bodyMat = new THREE.MeshBasicMaterial({ color: 0x262a31 });
     const darkMat = new THREE.MeshBasicMaterial({ color: 0x0e1116 });
     const trimMat = new THREE.MeshBasicMaterial({ color: 0x454c56 });
@@ -79,25 +111,25 @@ export class Cockpit {
     const N = { y: 0.835, z: 0.551 };
     const sp = (x, z, lift = 0) => new THREE.Vector3(x, slopeY(z) + N.y * lift, -z + N.z * lift);
 
-    fb.add(new THREE.Mesh(dashGeometry(), bodyMat));
+    g.add(new THREE.Mesh(dashGeometry(), bodyMat));
     const trim = new THREE.Mesh(new THREE.BoxGeometry(6.5, 0.03, 0.09), trimMat);
     trim.position.copy(sp(0, 1.618, 0.012));
     trim.rotation.x = -0.988;
-    fb.add(trim);
+    g.add(trim);
     for (const side of [-1, 1]) {
       const strip = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.014, 0.014), glowMat);
       strip.position.copy(sp(side * 1.55, 1.55, 0.012));
       strip.rotation.x = -0.988;
-      fb.add(strip);
+      g.add(strip);
       const strip2 = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.010, 0.010), glowDim);
       strip2.position.copy(sp(side * 1.62, 1.32, 0.010));
       strip2.rotation.x = -0.988;
-      fb.add(strip2);
+      g.add(strip2);
     }
     const bezel = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.42, 0.05), darkMat);
     bezel.position.copy(sp(0, 1.465, -0.03));
     bezel.rotation.x = -0.988;
-    fb.add(bezel);
+    g.add(bezel);
     this.scBanner = makeCanvas(1024, 176);
     this.texBanner = new THREE.CanvasTexture(this.scBanner);
     this.texBanner.colorSpace = THREE.SRGBColorSpace;
@@ -106,87 +138,24 @@ export class Cockpit {
       new THREE.MeshBasicMaterial({ map: this.texBanner, toneMapped: false }));
     banner.position.copy(sp(0, 1.46, 0.02));
     banner.rotation.x = -0.988;
-    fb.add(banner);
-    for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 3.2, 0.35), bodyMat);
-      wall.position.set(side * 2.1, 0.15, -1.5);
-      wall.rotation.y = side * -0.20;
-      fb.add(wall);
-    }
+    g.add(banner);
     const brow = new THREE.Mesh(new THREE.TorusGeometry(4.8, 0.16, 8, 48, 1.5), bodyMat);
     brow.position.set(0, -1.2, -3.35);
     brow.rotation.x = 0.10;
     brow.rotation.z = Math.PI / 2 - 0.75;
-    fb.add(brow);
-    camera.add(fb);
+    g.add(brow);
+    this.camera.add(g);
+    this.group = g;
     this.drawBanner();
-
-    // ---------- ЖИВИЙ ЕКРАН (canvas 1024×436) ----------
-    this.scBank = makeCanvas(1024, 436);
-    this.texBank = new THREE.CanvasTexture(this.scBank);
-    this.texBank.colorSpace = THREE.SRGBColorSpace;
-    this.texBank.anisotropy = 4;
-    this.drawBank();
-
-    // ---------- GLB-МОДЕЛЬ КАБІНИ ----------
-    new GLTFLoader().load(MODEL_URL, (gltf) => {
-      const model = gltf.scene;
-      // УСІ матеріали моделі → unlit (MeshBasic): кабіна стабільно темна
-      // в будь-якій зоні (сонце/туманності не засвічують корпус).
-      // Екрани з emissive-текстурою світяться самі (toneMapped false).
-      model.traverse((o) => {
-        if (!o.isMesh) return;
-        const src = Array.isArray(o.material) ? o.material : [o.material];
-        const out = src.map((m) => {
-          const emis = m.emissiveMap;
-          if (emis) {
-            const nm = new THREE.MeshBasicMaterial({ map: emis, color: 0xffffff, toneMapped: false });
-            nm.transparent = !!m.transparent;
-            nm.opacity = m.opacity ?? 1;
-            nm.side = m.side;
-            return nm;
-          }
-          const nm = new THREE.MeshBasicMaterial({ map: m.map || null, toneMapped: true });
-          nm.color.copy(m.color || new THREE.Color(1, 1, 1)).multiplyScalar(0.55);
-          nm.transparent = !!m.transparent;
-          nm.opacity = m.opacity ?? 1;
-          nm.side = m.side;
-          if (m.alphaMap) nm.alphaMap = m.alphaMap;
-          return nm;
-        });
-        o.material = Array.isArray(o.material) ? out : out[0];
-      });
-      // посадка пілота: аналітична (перевірено рендером)
-      const g = new THREE.Group();
-      g.rotation.y = Math.PI;
-      g.position.set(EYE.x, -EYE.y, EYE.z);
-      g.add(model);
-      camera.add(g);
-      // живий квад — ДИТИНА меша екрана: успадковує нод-трансформ
-      let scr = null;
-      model.traverse((o) => { if (o.isMesh && o.name.indexOf('CockpitScreens') >= 0) scr = o; });
-      const quadHost = scr || model;
-      const quad = new THREE.Mesh(new THREE.PlaneGeometry(QUAD.w, QUAD.h),
-        new THREE.MeshBasicMaterial({ map: this.texBank, toneMapped: false,
-          polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
-      quad.position.set(QUAD.pos.x, QUAD.pos.y, QUAD.pos.z);
-      quad.rotation.set(QUAD.tilt, 0, Math.PI);   // π у площині екрана — інакше канва догори дригом
-      quadHost.add(quad);
-      this.quad = quad;
-      this.modelGroup = g;
-      this.modelReady = true;
-      fb.visible = false;   // fallback більше не потрібен
-    }, undefined, (err) => {
-      console.warn('[cockpit] GLB не завантажився — процедурна консоль:', err);
-    });
-
-    this.built = true;
+    if (this.frameMode) g.visible = false;
   }
 
   setVisible(v) {
-    if (this.fallback) this.fallback.visible = !!v && !this.modelReady;
-    if (this.modelGroup) this.modelGroup.visible = !!v;
     this.visible = !!v;
+    if (this.overlay) {
+      this.overlay.style.display = (this.frameMode && this.visible) ? 'block' : 'none';
+    }
+    if (this.group) this.group.visible = (!this.frameMode) && this.visible;
   }
 
   update(dt, data) {
@@ -195,204 +164,158 @@ export class Cockpit {
     this.sweep += dt * 1.6;
     this.blink += dt;
     if (data) Object.assign(this.data, data);
-    // живий екран ~10 Гц
-    this.accBank += dt;
-    if (this.accBank >= 0.1) {
-      this.accBank = 0;
-      this.drawBank();
-    }
-    // fallback-банер ~10 Гц (поки модель не готова)
-    if (!this.modelReady) {
-      this.accBanner += dt;
-      if (this.accBanner >= 0.1) {
-        this.accBanner = 0;
-        this.drawBanner();
-      }
+    // прибори ~10 Гц
+    this.accBanner += dt;
+    if (this.accBanner >= 0.1) {
+      this.accBanner = 0;
+      if (this.frameMode) this.drawStrip();
+      else if (this.group) this.drawBanner();
     }
   }
 
-  // ================= ЖИВИЙ КОНСОЛЬНИЙ ЕКРАН (1024×620) =================
-  drawBank() {
-    const c = this.scBank, x = c.getContext('2d');
+  // ================= ЖИВИЙ СТРІП (1600×170, ~10 Гц) =================
+  // прозорий фон — малюємо поверх плит фрейму
+  drawStrip() {
+    const c = this.scStrip, x = c.getContext('2d');
     const W = c.width, H = c.height;
     const d = this.data;
+    const alert = d.hostiles > 0;
+    x.clearRect(0, 0, W, H);
+    const RED = alert ? '#ff4a3a' : 'rgba(255,110,80,0.85)';
+    const RED_SOFT = 'rgba(255,120,90,0.5)';
+    const WHITE = '#f4f6ff';
 
-    const bg = x.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#04121f');
-    bg.addColorStop(0.65, '#03101c');
-    bg.addColorStop(1, '#020a12');
-    x.fillStyle = bg;
-    x.fillRect(0, 0, W, H);
-    x.strokeStyle = 'rgba(90,220,255,0.06)';
-    x.lineWidth = 1;
-    for (let gx = 0; gx < W; gx += 52) { x.beginPath(); x.moveTo(gx, 0); x.lineTo(gx, H); x.stroke(); }
-    for (let gy = 0; gy < H; gy += 52) { x.beginPath(); x.moveTo(0, gy); x.lineTo(W, gy); x.stroke(); }
-
-    if (d.hostiles > 0) {
-      const a = 0.3 + 0.3 * Math.sin(this.blink * 6);
-      x.strokeStyle = `rgba(255,80,64,${a.toFixed(2)})`;
-      x.lineWidth = 10;
-      x.strokeRect(6, 6, W - 12, H - 12);
-    }
-
-    // ---------- ЛІВА КОЛОНКА: швидкість + бари ----------
-    const lx = 26;
+    // ---- ліва плита: ШВИДКІСТЬ + бари ----
+    const lx = 200;
     x.textAlign = 'left';
-    x.fillStyle = 'rgba(140,230,255,0.85)';
-    x.font = '600 24px "Segoe UI", system-ui, sans-serif';
-    x.fillText('ШВИДКІСТЬ', lx, 40);
-    x.fillStyle = '#eafcff';
-    x.font = '800 66px "Segoe UI", system-ui, sans-serif';
-    x.shadowColor = '#59e6ff'; x.shadowBlur = 18;
-    x.fillText(String(Math.round(d.speed)).padStart(3, '0'), lx, 112);
+    x.fillStyle = RED;
+    x.font = '600 15px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ШВИДКІСТЬ', lx, 30);
+    x.fillStyle = WHITE;
+    x.font = '800 44px "Segoe UI", system-ui, sans-serif';
+    x.shadowColor = alert ? '#ff3020' : '#ff6a40';
+    x.shadowBlur = 14;
+    x.fillText(String(Math.round(d.speed)).padStart(3, '0'), lx, 74);
     x.shadowBlur = 0;
-    x.fillStyle = 'rgba(140,230,255,0.7)';
-    x.font = '500 20px "Segoe UI", system-ui, sans-serif';
-    x.fillText(d.mode, lx, 146);
-
-    const bars = [
-      ['ПАЛИВО', d.fuel, '#59e6ff'],
-      ['КОРПУС', d.hull, '#7cffb2'],
-      ['ЩИТ', d.shield, '#ffd166'],
-    ];
-    let by = 205;
+    x.fillStyle = alert ? RED : 'rgba(244,246,255,0.6)';
+    x.font = '500 12px "Segoe UI", system-ui, sans-serif';
+    x.fillText(alert ? 'ТРИВОГА' : d.mode, lx, 92);
+    const bars = [['ПАЛИВО', d.fuel, '#ff7a4e'], ['КОРПУС', d.hull, '#ffb14e'], ['ЩИТ', d.shield, '#ff4a3a']];
+    let by = 112;
     for (const [label, v, col] of bars) {
-      x.fillStyle = 'rgba(140,230,255,0.85)';
-      x.font = '600 19px "Segoe UI", system-ui, sans-serif';
-      x.fillText(label, lx, by);
-      x.fillStyle = 'rgba(10,40,60,0.9)';
-      x.fillRect(lx, by + 10, 210, 16);
+      x.fillStyle = 'rgba(255,150,120,0.8)';
+      x.font = '600 11px "Segoe UI", system-ui, sans-serif';
+      x.fillText(label, lx, by + 8);
+      x.fillStyle = 'rgba(10,14,26,0.75)';
+      x.fillRect(lx + 64, by, 120, 10);
       const low = v < 0.2 && (Math.sin(this.blink * 5) > 0);
-      x.fillStyle = low ? '#ff5a4e' : col;
-      x.fillRect(lx, by + 10, Math.max(3, 210 * Math.min(1, Math.max(0, v))), 16);
-      x.fillStyle = 'rgba(234,252,255,0.8)';
-      x.font = '600 16px "Segoe UI", system-ui, sans-serif';
-      x.fillText(`${Math.round(v * 100)}%`, lx + 222, by + 14);
-      by += 56;
+      x.fillStyle = low ? WHITE : col;
+      x.fillRect(lx + 64, by, Math.max(3, 120 * Math.min(1, Math.max(0, v))), 10);
+      by += 20;
     }
-    x.fillStyle = 'rgba(90,200,240,0.55)';
-    x.font = '500 18px "Segoe UI", system-ui, sans-serif';
-    x.fillText('LEGEND-01 · БОРТ:', lx, H - 90);
-    x.fillText('СИСТЕМА ЖИВЛЕННЯ · НОМ', lx, H - 62);
 
-    // ---------- ЦЕНТР: РАДАР ----------
-    const cx = 512, cy = 235, R = 175;
+    // ---- радар (між плитами) ----
+    const cx = 505, cy = 86, R = 64;
     x.save();
     x.beginPath(); x.arc(cx, cy, R, 0, Math.PI * 2); x.clip();
     const sweepAng = this.sweep % (Math.PI * 2);
     const grad = x.createConicGradient(sweepAng, cx, cy);
-    grad.addColorStop(0, 'rgba(90,230,255,0.42)');
-    grad.addColorStop(0.12, 'rgba(90,230,255,0.06)');
-    grad.addColorStop(0.2, 'rgba(90,230,255,0)');
-    grad.addColorStop(1, 'rgba(90,230,255,0)');
+    grad.addColorStop(0, 'rgba(255,90,64,0.45)');
+    grad.addColorStop(0.12, 'rgba(255,90,64,0.06)');
+    grad.addColorStop(0.2, 'rgba(255,90,64,0)');
+    grad.addColorStop(1, 'rgba(255,90,64,0)');
     x.fillStyle = grad;
     x.fillRect(cx - R, cy - R, R * 2, R * 2);
-    // зоряний фон у полі радара
-    for (let i = 0; i < 110; i++) {
-      const sa = Math.sin(i * 37.7) * Math.PI * 2;
-      const sr = R * (0.15 + 0.85 * Math.abs(Math.sin(i * 13.3)));
-      const sx = cx + Math.cos(sa) * sr, sy = cy + Math.sin(sa) * sr;
-      x.fillStyle = `rgba(150,200,255,${0.12 + 0.2 * (i % 3 === 0 ? 1 : 0.3)})`;
-      x.fillRect(sx, sy, 2.4, 2.4);
-    }
     x.restore();
-
-    x.strokeStyle = 'rgba(120,225,255,0.5)';
-    x.lineWidth = 2;
-    for (const r of [R * 0.33, R * 0.66, R]) {
-      x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
-    }
-    x.strokeStyle = 'rgba(120,225,255,0.25)';
+    x.strokeStyle = RED_SOFT;
+    x.lineWidth = 1.3;
+    for (const r of [R * 0.33, R * 0.66, R]) { x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke(); }
+    x.strokeStyle = 'rgba(255,120,90,0.3)';
     x.beginPath(); x.moveTo(cx - R, cy); x.lineTo(cx + R, cy); x.stroke();
     x.beginPath(); x.moveTo(cx, cy - R); x.lineTo(cx, cy + R); x.stroke();
     for (let i = 0; i < 24; i++) {
       const a = (i / 24) * Math.PI * 2;
-      const r1 = R - (i % 2 ? 7 : 15);
+      const r1 = R - (i % 2 ? 3 : 7);
       x.beginPath();
       x.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       x.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R);
       x.stroke();
     }
-    // цілі
     for (let i = 0; i < 6; i++) {
       const seed = Math.sin(i * 37.7 + Math.floor(this.t * 0.9) * 13.1);
       const a = seed * Math.PI * 2;
       const r = R * (0.25 + 0.6 * Math.abs(Math.sin(i * 11.3 + this.t * 0.35)));
-      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r * 0.92;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r * 0.9;
       const pulse = 0.45 + 0.45 * Math.sin(this.t * 3 + i);
-      x.fillStyle = i === 2 && d.hostiles > 0
-        ? `rgba(255,90,70,${pulse.toFixed(2)})`
-        : `rgba(140,240,255,${(pulse * 0.8).toFixed(2)})`;
-      x.beginPath(); x.arc(px, py, i === 2 && d.hostiles > 0 ? 10 : 7, 0, Math.PI * 2); x.fill();
+      x.fillStyle = i === 2 && alert
+        ? `rgba(255,255,255,${pulse.toFixed(2)})`
+        : `rgba(255,150,110,${(pulse * 0.85).toFixed(2)})`;
+      x.beginPath(); x.arc(px, py, i === 2 && alert ? 4 : 2.8, 0, Math.PI * 2); x.fill();
     }
-    // курсова марка
-    x.strokeStyle = '#bfefff';
-    x.lineWidth = 2.5;
-    x.strokeRect(cx - 13, cy - 13, 26, 26);
-    x.beginPath(); x.moveTo(cx - 22, cy); x.lineTo(cx - 13, cy); x.stroke();
-    x.beginPath(); x.moveTo(cx + 13, cy); x.lineTo(cx + 22, cy); x.stroke();
+    x.strokeStyle = WHITE;
+    x.lineWidth = 1.4;
+    x.strokeRect(cx - 6, cy - 6, 12, 12);
 
-    // ---------- ПРАВА КОЛОНКА: навігація + тяга ----------
-    const rx = 716;
-    x.fillStyle = 'rgba(140,230,255,0.85)';
-    x.font = '600 24px "Segoe UI", system-ui, sans-serif';
-    x.fillText('НАВІГАЦІЯ', rx, 40);
+    // ---- ТЯГА (праворуч від крила) ----
+    const tx = 1030;
+    x.fillStyle = RED;
+    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ТЯГА', tx, 30);
+    const n = 6;
+    for (let i = 0; i < n; i++) {
+      const bh = d.thrust
+        ? 18 + 42 * Math.abs(Math.sin(this.t * 6 + i * 0.9)) * (d.boost ? 1.35 : 1)
+        : 8 + 10 * Math.abs(Math.sin(this.t * 1.2 + i));
+      x.fillStyle = d.boost && d.thrust ? WHITE : RED;
+      x.globalAlpha = 0.35 + 0.65 * (i / n < Math.min(1, (d.thrust ? 0.7 : 0.15)) ? 1 : 0.35);
+      x.fillRect(tx + i * 17, 120 - bh, 11, bh);
+      x.globalAlpha = 1;
+    }
+
+    // ---- права плита: НАВІГАЦІЯ ----
+    const rx = 1190;
+    x.fillStyle = RED;
+    x.font = '600 15px "Segoe UI", system-ui, sans-serif';
+    x.fillText('НАВІГАЦІЯ', rx, 30);
     let planetTxt = String(d.planet).slice(0, 14).toUpperCase();
-    let pf = 38;
+    let pf = 24;
     x.font = `800 ${pf}px "Segoe UI", system-ui, sans-serif`;
-    while (x.measureText(planetTxt).width > 280 && pf > 16) {
+    while (x.measureText(planetTxt).width > 180 && pf > 14) {
       pf -= 2;
       x.font = `800 ${pf}px "Segoe UI", system-ui, sans-serif`;
     }
-    x.fillStyle = '#eafcff';
-    x.shadowColor = '#59e6ff'; x.shadowBlur = 12;
-    x.fillText(planetTxt, rx, 92);
+    x.fillStyle = WHITE;
+    x.shadowColor = alert ? '#ff3020' : '#ff6a40';
+    x.shadowBlur = 12;
+    x.fillText(planetTxt, rx, 62);
     x.shadowBlur = 0;
-
-    x.fillStyle = 'rgba(140,230,255,0.7)';
-    x.font = '600 20px "Segoe UI", system-ui, sans-serif';
-    x.fillText('ТЯГА', rx, 152);
-    const n = 7;
-    for (let i = 0; i < n; i++) {
-      const bh = d.thrust
-        ? 30 + 70 * Math.abs(Math.sin(this.t * 6 + i * 0.9)) * (d.boost ? 1.4 : 1)
-        : 14 + 16 * Math.abs(Math.sin(this.t * 1.2 + i));
-      x.fillStyle = d.boost && d.thrust ? '#ffd166' : '#59e6ff';
-      x.globalAlpha = 0.35 + 0.65 * ((i / n) < Math.min(1, d.thrust ? 0.7 : 0.15) ? 1 : 0.35);
-      x.fillRect(rx + 56 + i * 38, 250 - bh, 28, bh);
-      x.globalAlpha = 1;
-    }
-    // статусний рядок
-    x.fillStyle = d.hostiles > 0 ? '#ff8a7a' : 'rgba(140,230,255,0.75)';
-    x.font = '600 20px "Segoe UI", system-ui, sans-serif';
-    x.fillText(
-      d.hostiles > 0 ? `ТРИВОГА · ПІРАТІВ: ${d.hostiles}` : `КРИСТАЛИ: ${d.crystals} · МОНЕТИ: ${d.credits}`,
-      rx, 310
-    );
-    x.fillStyle = 'rgba(140,230,255,0.5)';
-    x.font = '500 18px "Segoe UI", system-ui, sans-serif';
-    x.fillText(`РЕЖИМ: ${d.mode}`, rx, 352);
-
-    // нижній статус-рядок по всій ширині
-    x.textAlign = 'right';
-    x.fillStyle = 'rgba(90,200,240,0.55)';
-    x.font = '500 18px "Segoe UI", system-ui, sans-serif';
-    x.fillText(`ПАЛИВО ${Math.round(d.fuel * 100)}% · КОРПУС ${Math.round(d.hull * 100)}% · ЩИТ ${Math.round(d.shield * 100)}%`, W - 24, H - 24);
+    x.fillStyle = 'rgba(244,246,255,0.75)';
+    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    x.fillText(`КРИСТАЛИ: ${d.crystals} · МОНЕТИ: ${d.credits}`, rx, 92);
+    x.fillStyle = alert ? RED : 'rgba(244,246,255,0.5)';
+    x.font = '500 11px "Segoe UI", system-ui, sans-serif';
+    x.fillText(alert ? `ПІРАТІВ: ${d.hostiles} · БОЙОВИЙ РЕЖИМ` : 'СИСТЕМИ НОРМА', rx, 114);
     x.textAlign = 'left';
-
-    // ковзний скан-рядок
-    const sy = (this.t * 90) % (H + 60) - 30;
-    const sl = x.createLinearGradient(0, sy - 16, 0, sy + 16);
-    sl.addColorStop(0, 'rgba(90,230,255,0)');
-    sl.addColorStop(0.5, 'rgba(90,230,255,0.08)');
-    sl.addColorStop(1, 'rgba(90,230,255,0)');
-    x.fillStyle = sl;
-    x.fillRect(0, sy - 16, W, 32);
-
-    this.texBank.needsUpdate = true;
   }
 
-  // ================= FALLBACK-БАНЕР (1024×176) =================
+  // ================= ТЕГ НА ВЕРХНІЙ ПЛАНЦІ (800×96, статичний) =================
+  drawTag() {
+    const c = this.scTag, x = c.getContext('2d');
+    x.clearRect(0, 0, c.width, c.height);
+    x.textAlign = 'center';
+    x.fillStyle = '#f4f6ff';
+    x.font = '800 30px "Segoe UI", system-ui, sans-serif';
+    x.shadowColor = '#ff3a28';
+    x.shadowBlur = 16;
+    x.fillText('LEGEND-01', c.width / 2, 58);
+    x.shadowBlur = 0;
+    x.fillStyle = 'rgba(255,130,100,0.85)';
+    x.font = '600 13px "Segoe UI", system-ui, sans-serif';
+    x.fillText('ПІЛОТСЬКА КАБІНА · РЕЖИМ ПОЛЬОТУ', c.width / 2, 82);
+    x.textAlign = 'left';
+  }
+
+  // ================= БАНЕР 3D-КОНСОЛІ (fallback 1024×176) =================
   drawBanner() {
     const c = this.scBanner, x = c.getContext('2d');
     const W = c.width, H = c.height;
