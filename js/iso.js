@@ -609,13 +609,50 @@ export class IsoWorld {
         x: cx - 8 - rnd() * 10, y: cy + 4 + rnd() * 12, color: '#9fdcff',
       });
     }
-    // перехожі (натовп) — ще густіше, бо місто живе
+    // ---------- КОЛІЗІЯ: будинки непрохідні (v4.6) ----------
+    // спрайти великі — без цього рейнджер ходив «крізь стіни»
+    const solid = new Uint8Array(MAP * MAP);
+    const markSolid = (x, y, fw, fh) => {
+      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) {
+        const xx = x + ix, yy = y + iy;
+        if (xx >= 0 && yy >= 0 && xx < MAP && yy < MAP) solid[yy * MAP + xx] = 1;
+      }
+    };
+    for (const h of this.houses) markSolid(h.x, h.y, h.fw || 1, h.fh || 1);
+    for (const b of this.buildings) {
+      if (b.kind === 'institution') markSolid(b.x, b.y, 2, 2);
+      else if (b.kind === 'terminal' || b.kind === 'shipyard' || b.kind === 'parts' || b.kind === 'beacon') markSolid(b.x, b.y, 2, 1);
+      // космодром прохідний — стартовий майданчик
+    }
+    this.solid = solid;
+
+    // NPC (перехожі, квестодавці) не лишаються всередині будівель —
+    // виштовхуємо на найближчий вільний тайл
+    for (const n of this.npcs) {
+      const nxi = Math.floor(n.x), nyi = Math.floor(n.y);
+      if (nxi < 0 || nyi < 0 || nxi >= MAP || nyi >= MAP) continue;
+      if (!solid[nyi * MAP + nxi]) continue;
+      let moved = false;
+      for (let rr = 1; rr <= 6 && !moved; rr++) {
+        for (let dx = -rr; dx <= rr && !moved; dx++) for (let dy = -rr; dy <= rr && !moved; dy++) {
+          const xx = nxi + dx, yy = nyi + dy;
+          if (xx < 1 || yy < 1 || xx >= MAP - 1 || yy >= MAP - 1) continue;
+          if (!solid[yy * MAP + xx] && tiles[yy * MAP + xx] !== 1) { n.x = xx + 0.5; n.y = yy + 0.5; moved = true; }
+        }
+      }
+    }
+
+    // перехожі (натовп) — ще густіше, бо місто живе; не всередині будівель
     const nWalkers = 60 + Math.floor(rnd() * 26);
     for (let i = 0; i < nWalkers; i++) {
       const role = CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)];
+      let wx = cx - 30 + rnd() * 60, wy = cy - 30 + rnd() * 60;
+      for (let tr = 0; tr < 10 && solid[Math.floor(wy) * MAP + Math.floor(wx)]; tr++) {
+        wx = cx - 30 + rnd() * 60; wy = cy - 30 + rnd() * 60;
+      }
       this.npcs.push({
         kind: 'walker', name: '', char: charForRoles(role.id),
-        x: cx - 30 + rnd() * 60, y: cy - 30 + rnd() * 60,
+        x: wx, y: wy,
         walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
         tint: p.faction === 'Пірати Пустоти' ? '#e8a8a0' : (rnd() < 0.12 ? NATION_TINT[p.faction] || null : null),
       });
@@ -652,6 +689,7 @@ export class IsoWorld {
       const x = 6 + Math.floor(rnd() * (MAP - 12));
       const y = 6 + Math.floor(rnd() * (MAP - 12));
       if (tiles[y * MAP + x] !== 0 && tiles[y * MAP + x] !== 4) continue;
+      if (solid[y * MAP + x]) continue;                      // не під будинком
       const good = rnd() < 0.6 ? 'crystal' : 'metal';
       this.nodes.push({ x: x + 0.5, y: y + 0.5, good, amount: 3 + Math.floor(rnd() * 4) });
     }
@@ -664,7 +702,7 @@ export class IsoWorld {
         x = 10 + Math.floor(rnd() * (MAP - 20));
         y = 10 + Math.floor(rnd() * (MAP - 20));
         const t = tiles[y * MAP + x];
-        if ((t === 0 || t === 3 || t === 4) && Math.hypot(x - cx, y - cy) > 12) ok = true;
+        if ((t === 0 || t === 3 || t === 4) && !solid[y * MAP + x] && Math.hypot(x - cx, y - cy) > 12) ok = true;
       }
       if (!ok) continue;
       this.enemies.push({
@@ -679,8 +717,20 @@ export class IsoWorld {
       });
     }
 
-    this.player.x = cx + 1.6;
-    this.player.y = cy + 1.8;
+    // спавн рейнджера — тільки на вільному тайлі (не в будівлі)
+    const spawnSpots = [[1.6, 1.8], [-1.6, 1.8], [1.6, -1.8], [-1.6, -1.8], [2.6, 0.6], [-2.6, 0.6], [0.6, 2.6], [0.6, -2.6]];
+    let spawnSet = false;
+    for (const [ox2, oy2] of spawnSpots) {
+      const tx = Math.floor(cx + ox2), ty = Math.floor(cy + oy2);
+      if (tx < 0 || ty < 0 || tx >= MAP || ty >= MAP) continue;
+      if (!solid[ty * MAP + tx] && tiles[ty * MAP + tx] !== 1) {
+        this.player.x = cx + ox2;
+        this.player.y = cy + oy2;
+        spawnSet = true;
+        break;
+      }
+    }
+    if (!spawnSet) { this.player.x = cx + 1.6; this.player.y = cy + 1.8; }
     this.player.hp = Math.min(this.player.hp || G.player.hp, G.player.hp);
     G.player.hpMax = suitMax();
     G.player.hp = Math.min(G.player.hp, G.player.hpMax);
@@ -804,7 +854,12 @@ export class IsoWorld {
     if (x < 0 || y < 0 || x >= MAP || y >= MAP) return 1;
     return this.tiles[Math.floor(y) * MAP + Math.floor(x)];
   }
-  blocked(x, y) { return this.tileAt(x, y) === 1; }
+  blocked(x, y) {
+    // гори + будинки (v4.6: будинки непрохідні)
+    const xx = Math.floor(x), yy = Math.floor(y);
+    if (xx < 0 || yy < 0 || xx >= MAP || yy >= MAP) return true;
+    return this.tileAt(xx, yy) === 1 || !!(this.solid && this.solid[yy * MAP + xx]);
+  }
 
   // ================= ОНОВЛЕННЯ =================
   update(dt) {
@@ -883,7 +938,8 @@ export class IsoWorld {
         const sp = 1.15 * dt;
         const nx = n.x + n.vx * sp, ny = n.y + n.vy * sp;
         const t = this.tileAt(nx, ny);
-        if ((t === 0 || t === 3 || t === 4) && Math.abs(nx - this.cx) < 40 && Math.abs(ny - this.cy) < 40) {
+        const si = Math.floor(ny) * MAP + Math.floor(nx);
+        if ((t === 0 || t === 3 || t === 4) && !(this.solid && this.solid[si]) && Math.abs(nx - this.cx) < 40 && Math.abs(ny - this.cy) < 40) {
           n.x = nx; n.y = ny;
         } else { n.wanderT = 0; }
         const vert = n.vx + n.vy, horiz = n.vx - n.vy;

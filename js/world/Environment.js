@@ -197,38 +197,74 @@ export function dressPlanet(group, planet, r, hueA, hueB, glow, animList, seed =
   atmo.position.copy(planet.position);
   group.add(atmo);
 
-  // 2) газова оболонка з хмар — «укутування», повільне обертання
+  // 2) кінотуманність: ДВА газові шари з проти-обертанням — туман
+  //    «живе», повільно пливе навколо планети у різні боки
   const shroud = new THREE.Mesh(
-    new THREE.SphereGeometry(r * 1.18, seg, seg - 12),
+    new THREE.SphereGeometry(r * 1.16, seg, seg - 12),
     new THREE.MeshBasicMaterial({
       map: nebulaShellTex(hueA, hueB, rnd),
-      transparent: true, opacity: 0.7, depthWrite: false,
+      transparent: true, opacity: 0.72, depthWrite: false,
       side: THREE.DoubleSide, fog: false,
     })
   );
   shroud.position.copy(planet.position);
   shroud.rotation.set(rnd() * 0.6 - 0.3, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.3);
   group.add(shroud);
-  animList.push({ obj: shroud, fn: (t, dt) => { shroud.rotation.y += dt * 0.01; } });
+  animList.push({ obj: shroud, fn: (t, dt) => { shroud.rotation.y += dt * 0.010; } });
+
+  const shroud2 = new THREE.Mesh(
+    new THREE.SphereGeometry(r * 1.34, seg, seg - 12),
+    new THREE.MeshBasicMaterial({
+      map: nebulaShellTex(hueB, hueA, rnd),
+      transparent: true, opacity: 0.45, depthWrite: false,
+      side: THREE.DoubleSide, fog: false,
+    })
+  );
+  shroud2.position.copy(planet.position);
+  shroud2.rotation.set((rnd() - 0.5) * 0.8, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.4);
+  group.add(shroud2);
+  animList.push({ obj: shroud2, fn: (t, dt) => { shroud2.rotation.y -= dt * 0.006; shroud2.rotation.x += dt * 0.0015; } });
 
   // 3) пасма туманності навколо — повільний оберт групи
   const wisps = new THREE.Group();
   wisps.position.copy(planet.position);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const col = new THREE.Color().setHSL((hueA + (hueB - hueA) * rnd()) / 360, 0.5, 0.5);
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({
       map: glow, color: col, transparent: true,
-      opacity: 0.09 + rnd() * 0.06, blending: THREE.AdditiveBlending,
+      opacity: 0.08 + rnd() * 0.06, blending: THREE.AdditiveBlending,
       depthWrite: false, fog: false,
     }));
     const a = rnd() * Math.PI * 2;
-    const rr = r * (1.5 + rnd() * 0.6);
-    spr.position.set(Math.cos(a) * rr, (rnd() - 0.5) * r * 0.7, Math.sin(a) * rr);
-    spr.scale.set(r * (1.7 + rnd() * 0.8), r * (1.0 + rnd() * 0.4), 1);
+    const rr = r * (1.45 + rnd() * 0.7);
+    spr.position.set(Math.cos(a) * rr, (rnd() - 0.5) * r * 0.75, Math.sin(a) * rr);
+    spr.scale.set(r * (1.8 + rnd() * 0.9), r * (1.05 + rnd() * 0.45), 1);
     wisps.add(spr);
   }
   group.add(wisps);
-  animList.push({ obj: wisps, fn: (t, dt) => { wisps.rotation.y += dt * 0.018; } });
+  animList.push({ obj: wisps, fn: (t, dt) => { wisps.rotation.y += dt * 0.016; } });
+
+  // 4) КОСМІЧНИЙ ПИЛ: орбітальні частинки навколо планети —
+  //    повільно кружляють у м'якому світінні світу
+  const n = r > 80 ? 240 : 130;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const a = rnd() * Math.PI * 2;
+    const rr = r * (1.18 + rnd() * 0.62);
+    arr[i * 3] = Math.cos(a) * rr;
+    arr[i * 3 + 1] = (rnd() - 0.5) * r * 0.55;
+    arr[i * 3 + 2] = Math.sin(a) * rr;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+    size: Math.max(1.7, r * 0.02), map: glow, color: hueCol.clone(),
+    transparent: true, opacity: 0.5, depthWrite: false,
+    blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false,
+  }));
+  dust.position.copy(planet.position);
+  group.add(dust);
+  animList.push({ obj: dust, fn: (t, dt) => { dust.rotation.y += dt * 0.013; } });
 }
 
 export class Environment {  constructor(worldGroup, collection) {
@@ -328,16 +364,7 @@ export class Environment {  constructor(worldGroup, collection) {
       this.planetList.push({ mesh: planet, zone: s.zone, r: s.r, tex: s.tex });
       this.anim.push({ obj: planet, fn: (t, dt) => { planet.rotation.y += dt * 0.02; } });
 
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: this.glow,
-        color: new THREE.Color().setHSL(s.hueA / 360, 0.5, 0.5),
-        transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      }));
-      halo.scale.setScalar(s.r * 2.4);
-      halo.position.copy(planet.position);
-      this.group.add(halo);
-
-      // атмосфера + туманність-обгортка, що повільно крутиться
+      // атмосфера + кінотуманність (без ореолу — він «вибиває» планету)
       dressPlanet(this.group, planet, s.r, s.hueA, s.hueB, this.glow, this.anim, s.zone + 3);
 
       // cratered moons on slow, slightly tilted orbits
@@ -386,13 +413,8 @@ export class Environment {  constructor(worldGroup, collection) {
     pearl.position.set(white.center.x - 160, white.center.y + 40, white.center.z - 70);
     this.group.add(pearl);
     this.planetList.push({ mesh: pearl, zone: 5, r: 116 });
-    const pGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glow, transparent: true, opacity: 0.22,
-      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    }));
-    pGlow.scale.setScalar(580);
-    pGlow.position.copy(pearl.position);
-    this.group.add(pGlow);
+    // перлина — без ореолу, тільки м'яка туманна оболонка
+    dressPlanet(this.group, pearl, 116, 205, 225, this.glow, this.anim, 55);
   }
 
   /* ---------------- cosmic dust ---------------- */

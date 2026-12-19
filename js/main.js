@@ -268,6 +268,8 @@ window.addEventListener('keydown', (e) => {
     if (G.loc.mode === 'space') space.handleKeyE();
     else if (G.loc.mode === 'surface') iso.tryInteract();
   }
+  // автопілот: мандруй і насолоджуйся космосом
+  if (code === 'KeyR' && G.loc.mode === 'space') space.toggleAutopilot();
 });
 
 // ---------------- запуск ----------------

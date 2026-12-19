@@ -119,6 +119,11 @@ export class SpaceWorld {
     this.dmgFlash = 0;
     this.touchFire = false;
     this.shipModelGroup = null;
+    // ----- АВТОПІЛОТ (мандруй і насолоджуйся космосом) -----
+    this.autopilot = false;
+    this.apTarget = null;       // планета-ціль {id, name, r, ...}
+    this.apPhase = 'course';    // course → orbit
+    this.apWarnCd = 0;          // cooldown попередження про перешкоду
   }
 
   // ---------------- побудова світу ----------------
@@ -277,16 +282,7 @@ export class SpaceWorld {
     this.worldGroup.add(planet);
     this.environment.anim.push({ obj: planet, fn: (t, dt) => { planet.rotation.y += dt * 0.02; } });
 
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.environment.glow,
-      color: new THREE.Color().setHSL(g.mainHueA / 360, 0.5, 0.5),
-      transparent: true, opacity: 0.09, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    }));
-    halo.scale.setScalar(g.mainR * 2.4);
-    halo.position.copy(planet.position);
-    this.worldGroup.add(halo);
-
-    // атмосфера + туманність-обгортка, що повільно крутиться
+    // атмосфера + кінотуманність без ореолу
     dressPlanet(this.worldGroup, planet, g.mainR, g.mainHueA, g.mainHueB, this.environment.glow, this.environment.anim, 91);
 
     this.environment.planetList.push({ mesh: planet, zone: g.zone, r: g.mainR });
@@ -324,14 +320,6 @@ export class SpaceWorld {
     this.anim.push({ fn: (t, dt) => { mesh.rotation.y += dt * 0.02; } });
     this.planetMeshes.set(earth.id, mesh);
 
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: this.glow, color: new THREE.Color('#7ce0ff'),
-      transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-    }));
-    halo.scale.setScalar(earth.r * 2.4);
-    halo.position.copy(mesh.position);
-    parent.add(halo);
-
     dressPlanet(parent, mesh, earth.r, 190, 210, this.glow, this.anim, 77);
 
     if (earth.moons) this.buildSmallMoon(mesh, earth.r, 0);
@@ -362,16 +350,7 @@ export class SpaceWorld {
       this.planetMeshes.set(p.id, mesh);
       this.anim.push({ fn: (t, dt) => { mesh.rotation.y += dt * 0.02; } });
 
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: this.glow,
-        color: new THREE.Color().setHSL(nebHue / 360, 0.5, 0.5),
-        transparent: true, opacity: 0.08, blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
-      }));
-      halo.scale.setScalar(p.r * 2.4);
-      halo.position.copy(mesh.position);
-      parent.add(halo);
-
-      // атмосфера + туманність-обгортка, що повільно крутиться
+      // атмосфера + кінотуманність без ореолу
       dressPlanet(parent, mesh, p.r, nebHue - 14, nebHue + 8, this.glow, this.anim, (p.r * 13 + pos.x) | 0);
 
       for (let m = 0; m < p.moons; m++) this.buildSmallMoon(mesh, p.r, m);
@@ -560,6 +539,8 @@ export class SpaceWorld {
     this.pitch = THREE.MathUtils.clamp(Math.asin(THREE.MathUtils.clamp(look.y, -1, 1)) * 0.6, -1.2, 1.2);
     this.roll = 0;
     this.smX = 0; this.smY = 0;
+    // прибуття — автопілот завершив маршрут
+    if (this.autopilot) this.toggleAutopilot(false);
     if (this.ship) this.ship.position.copy(this.shipPos);
   }
 
@@ -688,6 +669,7 @@ export class SpaceWorld {
     if (!this.built) return;
     const mode = G.loc.mode;
     const active = mode === 'space';
+    if (active) this.updateApHud();
 
     // ======= КОСМОС SPACE-STUDIES — точний цикл нашого всесвіту =======
     // небеса прикуті до камери: сонце не наздоженеш
@@ -880,48 +862,68 @@ export class SpaceWorld {
 
   updateFlight(dt) {
     const eng = G.ship.engine + shipEngineBonus();
-    // ПОВІЛЬНИЙ, ПЛАВНИЙ ПОЛІТ: крейсерська швидкість нижча, прискорення м'якше.
+    // ПОВІЛЬНИЙ КІНОПОЛІТ v4.6: повороти ніжні, кермо набирає поступово.
     // Космос — не гонка: музика, туманності, далекі світи.
-    const accel = 30 * (1 + eng * 0.16);
-    const maxSpeed = 24 + eng * 7;
+    const accel = 26 * (1 + eng * 0.16);
+    const maxSpeed = 22 + eng * 6;
 
     let steerX = 0, steerY = 0;
     const allowInput = !this.frozen && !panelOpen() && !dialogOpen();
     if (allowInput) {
-      // М'ЯКЕ КЕРМО: мертва зона в центрі + округла крива відгуку —
-      // біля центру курс змінюється ніжно, на краях — впевнено
       const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.6);
       const dz = (v, d) => {
         const a = Math.abs(v);
         return a < d ? 0 : Math.sign(v) * (a - d) / (1 - d);
       };
-      const mx = THREE.MathUtils.clamp(dz(this.mouseNdc.x, 0.12), -1, 1);
-      const my = THREE.MathUtils.clamp(dz(this.mouseNdc.y, 0.12), -1, 1);
-      steerX += curve(mx) * 1.45;
-      steerY += curve(my) * 1.2;
-      steerX += curve(THREE.MathUtils.clamp(TouchState.move.x, -1, 1)) * 0.9;
-      steerY += curve(THREE.MathUtils.clamp(TouchState.move.y, -1, 1)) * 0.9;
-      if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerX -= 0.95;
-      if (this.keys['KeyD'] || this.keys['ArrowRight']) steerX += 0.95;
-      if (this.keys['ArrowUp']) steerY -= 0.65;
-      if (this.keys['ArrowDown']) steerY += 0.65;
+      // МИШИНЕ КЕРМУВАННЯ — ТІЛЬКИ ДЕСКТОП: на телефоні синтетичні
+      // mousemove від дотиків плюс джойстик крутять корабель разом —
+      // саме тому «кидає і крутить». Тепер на тачі кермує ЛИШЕ джойстик.
+      if (!document.body.classList.contains('is-touch')) {
+        const mx = THREE.MathUtils.clamp(dz(this.mouseNdc.x, 0.12), -1, 1);
+        const my = THREE.MathUtils.clamp(dz(this.mouseNdc.y, 0.12), -1, 1);
+        steerX += curve(mx) * 0.8;
+        steerY += curve(my) * 0.66;
+      }
+      // джойстик/стрілки — повільні рухи вліво-вправо, верх-низ
+      steerX += curve(THREE.MathUtils.clamp(TouchState.move.x, -1, 1)) * 0.6;
+      steerY += curve(THREE.MathUtils.clamp(TouchState.move.y, -1, 1)) * 0.6;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerX -= 0.6;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) steerX += 0.6;
+      if (this.keys['ArrowUp']) steerY -= 0.45;
+      if (this.keys['ArrowDown']) steerY += 0.45;
     }
-    steerX = THREE.MathUtils.clamp(steerX, -1.1, 1.1);
-    steerY = THREE.MathUtils.clamp(steerY, -1.0, 1.0);
+    // АВТОПІЛОТ веде корабель сам (працює навіть із відкритою панеллю
+    // карти — курс тримається, поки гравець дивиться на мапу)
+    let apThrust = 0;
+    if (this.autopilot && this.apTarget && !this.frozen) {
+      this.apWarnCd -= dt;
+      if (this.extras.enemies && this.extras.enemies.length > 0 && this.apWarnCd <= 0) {
+        this.apWarnCd = 12;
+        toast('АВТОПІЛОТ: ПЕРЕШКОДА — ВОГОНЬ або вимкніть автопілот', 3600, 'warn');
+      }
+      const ap = this.autopilotSteer();
+      steerX = ap.steerX; steerY = ap.steerY; apThrust = ap.thrust;
+    } else {
+      steerX = THREE.MathUtils.clamp(steerX, -1.05, 1.05);
+      steerY = THREE.MathUtils.clamp(steerY, -0.95, 0.95);
+    }
     // ПЛАВНИЙ ПОЛІТ: кермо набирає і відпускає значення поступово
     // (експоненційне згладжування) — жодних ривків, корабель не «кидає»
-    const ks = 1 - Math.exp(-dt * 2.2);
+    const ks = 1 - Math.exp(-dt * 1.6);
     this.smX += (steerX - this.smX) * ks;
     this.smY += (steerY - this.smY) * ks;
-    this.yaw -= this.smX * dt * 1.05;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + this.smY * dt * 0.72, -1.15, 1.15);
+    this.yaw -= this.smX * dt * 0.62;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + this.smY * dt * 0.5, -1.0, 1.0);
     // м'який крен у бік повороту — кабіна нахиляється природно
-    this.roll += (-this.smX * 0.13 - this.roll) * (1 - Math.exp(-dt * 2.0));
+    this.roll += (-this.smX * 0.11 - this.roll) * (1 - Math.exp(-dt * 1.8));
 
-    const wantThrust = allowInput && (this.keys['KeyW'] || TouchState.thrust);
+    const wantThrust = (!this.frozen && apThrust > 0) ||
+      (allowInput && (this.keys['KeyW'] || TouchState.thrust));
     const wantBrake = allowInput && this.keys['KeyS'];
-    // форсаж — короткий і різкий: для бою і відходу від чорних дір
-    const wantBoost = allowInput && (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || TouchState.boost) && G.ship.fuel > 0;
+    // форсаж лишається тільки на клавіатурі (Shift) — на мобілі його
+    // замінює автопілот
+    const wantBoost = allowInput && !this.autopilot &&
+      (this.keys['ShiftLeft'] || this.keys['ShiftRight']) && G.ship.fuel > 0;
     this.thrusting = !!wantThrust;
     this.boosting = !!wantBoost;
     this.touchFire = !!TouchState.fire;
@@ -937,17 +939,21 @@ export class SpaceWorld {
       this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 3));
     } else if (wantThrust) {
       const k = G.ship.fuel <= 0 ? 0.45 : 1;
-      this.shipVel.addScaledVector(fwd, accel * (wantBoost ? 2.1 : 1) * k * dt);
+      const gain = apThrust > 0 ? apThrust : 1;   // автопілот тягне м'якше
+      this.shipVel.addScaledVector(fwd, accel * gain * k * dt);
       if (wantBoost) G.ship.fuel = Math.max(0, G.ship.fuel - 2.6 * dt);
-      else G.ship.fuel = Math.max(0, G.ship.fuel - 0.28 * dt);
+      else G.ship.fuel = Math.max(0, G.ship.fuel - (0.14 + gain * 0.14) * dt);
     } else if (wantBrake) {
       this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 2.2));
     } else {
       this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 0.32));
     }
 
-    const vmax = maxSpeed * (wantBoost ? 2.5 : 1.55);
+    const vmax = maxSpeed * (wantBoost ? 2.0 : apThrust > 0 ? 0.62 : 1.4);
     if (this.shipVel.length() > vmax) this.shipVel.setLength(vmax);
+
+    // синхронізація автопілота з кнопкою на екрані
+    if (TouchState.ap !== this.autopilot) this.toggleAutopilot(TouchState.ap);
 
     this.shipPos.addScaledVector(this.shipVel, dt);
 
@@ -1010,6 +1016,93 @@ export class SpaceWorld {
     }
 
     hudSpeed(this.shipVel.length());
+  }
+
+  // ================= АВТОПІЛОТ =================
+  // Основна ідея гри — МАНДРУВАТИ І НАСОЛОДЖУВАТИСЬ КОСМОСОМ: натискаєш
+  // АВТОПІЛОТ — корабель сам іде по маршруту (повільно, нікуди не
+  // спішимо), а ти з кабіни дивишся космос. Долетів — повільна орбіта
+  // навколо планети. Перешкода (пірати) — підказка: стріляй або бери
+  // кермо вручну.
+  toggleAutopilot(force) {
+    const want = force !== undefined ? force : !this.autopilot;
+    if (want && (!this.autopilot || !this.apTarget)) {
+      let best = null, bd = Infinity;
+      for (const p of PLANETS) {
+        if (p.hidden) continue;
+        const pos = planetPos(p.id);
+        if (!pos) continue;
+        const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z) - p.r;
+        if (d < bd) { bd = d; best = p; }
+      }
+      if (!best) { toast('АВТОПІЛОТ: у цьому секторі немає цілей', 2600, 'warn'); return; }
+      this.apTarget = best;
+      this.autopilot = true;
+      this.apPhase = 'course';
+      this.apWarnCd = 4;
+      toast(`АВТОПІЛОТ: КУРС НА ${best.name.toUpperCase()} — сидіть рівно, космос попереду`, 4200, 'good');
+    } else if (!want && this.autopilot) {
+      this.autopilot = false;
+      this.apTarget = null;
+      toast('АВТОПІЛОТ ВИМКЕНО — кермо ваше', 2200);
+    }
+    TouchState.ap = this.autopilot;
+    const b = document.querySelector('.tbtn-ap');
+    if (b) b.classList.toggle('on', this.autopilot);
+  }
+
+  // м'яке ведення курсу: пропорційне кермування до бажаного напряму
+  autopilotSteer() {
+    const p = this.apTarget;
+    const pos = planetPos(p.id);
+    if (!pos) { this.toggleAutopilot(false); return { steerX: 0, steerY: 0, thrust: 0 }; }
+    const rel = new V3(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
+    const d = rel.length();
+    const orbitR = p.r * 2.2 + 26;
+    if (this.apPhase !== 'orbit' && d <= orbitR * 1.02) {
+      this.apPhase = 'orbit';
+      toast(`АВТОПІЛОТ: ОРБІТА ${p.name.toUpperCase()} — дивіться у вікно`, 3600, 'good');
+    } else if (this.apPhase === 'orbit' && d > orbitR * 1.35) {
+      this.apPhase = 'course';
+    }
+    let want, thrust;
+    if (this.apPhase === 'orbit') {
+      // повільна орбіта: тангенс + м'яке тримання радіуса й висоти
+      const radial = rel.clone().normalize();
+      const tangent = new V3(-radial.z, 0, radial.x).normalize();
+      want = tangent.clone().addScaledVector(radial, THREE.MathUtils.clamp((d - orbitR) / orbitR, -0.5, 0.5) * 0.9);
+      want.y = THREE.MathUtils.clamp((pos.y + p.r * 0.45 - this.shipPos.y) * 0.01, -0.35, 0.35);
+      want.normalize();
+      thrust = 0.34;
+    } else {
+      want = rel.clone().negate().normalize();
+      thrust = 0.55;
+    }
+    const yawTo = Math.atan2(-want.x, -want.z);
+    let dyaw = yawTo - this.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const pitchTo = Math.asin(THREE.MathUtils.clamp(want.y, -1, 1));
+    const dpitch = THREE.MathUtils.clamp(pitchTo - this.pitch, -1.2, 1.2);
+    const steerX = THREE.MathUtils.clamp(-dyaw * 1.5, -0.55, 0.55);
+    const steerY = THREE.MathUtils.clamp(dpitch * 1.5, -0.5, 0.5);
+    return { steerX, steerY, thrust: Math.abs(dyaw) < 1.3 ? thrust : 0.08 };
+  }
+
+  // маленький чип стану автопілота (вгорі праворуч, не в центрі)
+  updateApHud() {
+    const el = document.getElementById('hud-ap');
+    if (!el) return;
+    if (!this.autopilot || !this.apTarget || G.loc.mode !== 'space') {
+      if (!el.classList.contains('hidden')) el.classList.add('hidden');
+      return;
+    }
+    const txt = this.apPhase === 'orbit'
+      ? `АВТОПІЛОТ · ОРБІТА: ${this.apTarget.name.toUpperCase()}`
+      : `АВТОПІЛОТ · КУРС: ${this.apTarget.name.toUpperCase()}`;
+    if (el.textContent !== txt) el.textContent = txt;
+    el.classList.remove('hidden');
+    el.classList.toggle('warn', !!(this.extras.enemies && this.extras.enemies.length > 0));
   }
 
   updateJump(dt) {

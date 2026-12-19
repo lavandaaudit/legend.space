@@ -128,11 +128,14 @@ export function showHelp() {
 }
 
 // ---------------- Тости ----------------
-export function toast(text, ms = 3200, cls = '') {
+// Максимум 2 одночасно і коротко: екран не «заповнений підказками»
+export function toast(text, ms = 2600, cls = '') {
   const box = document.createElement('div');
   box.className = 'toast ' + cls;
   box.textContent = text;
-  $('toasts').appendChild(box);
+  const host = $('toasts');
+  while (host.children.length >= 2) host.firstChild.remove();
+  host.appendChild(box);
   requestAnimationFrame(() => box.classList.add('show'));
   setTimeout(() => { box.classList.remove('show'); setTimeout(() => box.remove(), 350); }, ms);
 }
@@ -183,6 +186,9 @@ export function prompt(text) {
 // ---------------- Панелі ----------------
 export function openPanel(tab) {
   UI.currentTab = tab || UI.currentTab;
+  // мапа завжди відкривається на ПОТОЧНІЙ галактиці («де я?»)
+  const cur = planetById(G.loc.planet);
+  if (cur && cur.galaxy) UI.mapGalaxy = cur.galaxy;
   $('panel').classList.remove('hidden');
   document.querySelectorAll('.ptab').forEach(b => b.classList.toggle('on', b.dataset.tab === UI.currentTab));
   renderPanel();
@@ -204,6 +210,160 @@ function renderPanel() {
   else if (tab === 'profile') body.innerHTML = tplProfile();
   else if (tab === 'codex') body.innerHTML = tplCodex();
   bindPanel(body);
+  if (tab === 'map' && $('map-chart')) drawMapChart($('map-chart'));
+}
+
+// ---------- ВІЗУАЛЬНА КАРТА: космос або місто ----------
+// Відповідає на питання «ДЕ Я?» — у космосі видно зони й планети поточної
+// галактики з міткою LEGEND-01; на поверхні — план міста з вулицями,
+// будівлями, інституціями і точкою рейнджера.
+function drawMapChart(cv) {
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const iw = window.__isoWorld;
+  if (G.loc.mode === 'surface' && iw && iw.tiles) drawCityChart(ctx, W, H, iw);
+  else drawSpaceChart(ctx, W, H);
+}
+
+function drawSpaceChart(ctx, W, H) {
+  const gal = GALAXIES.find(g => g.id === UI.mapGalaxy) || GALAXIES[0];
+  const pts = PLANETS.filter(p => p.galaxy === gal.id && p.pos && !p.hidden);
+  ctx.fillStyle = 'rgba(4,10,24,0.9)';
+  ctx.fillRect(0, 0, W, H);
+  // далекі зорі
+  ctx.fillStyle = 'rgba(255,255,255,0.25)';
+  for (let i = 0; i < 90; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4);
+  if (!pts.length) {
+    ctx.fillStyle = 'rgba(214,230,247,0.55)';
+    ctx.font = '12px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ЦЯ ГАЛАКТИКА ЩЕ НЕ СКАНОВАНА — ДОЛЕТЬТЕ Й ПОВЕРНІТЬСЯ', W / 2, H / 2);
+    return;
+  }
+  let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+  for (const p of pts) {
+    minx = Math.min(minx, p.pos.x); maxx = Math.max(maxx, p.pos.x);
+    miny = Math.min(miny, p.pos.z); maxy = Math.max(maxy, p.pos.z);
+  }
+  const pad = 52;
+  const sc = Math.min((W - pad * 2) / Math.max(1, maxx - minx), (H - pad * 2) / Math.max(1, maxy - miny));
+  const mx = (x) => W / 2 + (x - (minx + maxx) / 2) * sc;
+  const my = (z) => H / 2 + (z - (miny + maxy) / 2) * sc;
+  // туманна підкладка галактики
+  const g = ctx.createRadialGradient(W / 2, H / 2, 10, W / 2, H / 2, Math.min(W, H) * 0.52);
+  g.addColorStop(0, gal.palette.nebA + '55');
+  g.addColorStop(1, 'rgba(4,10,24,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  // орбітальні кільця
+  ctx.strokeStyle = 'rgba(124,224,255,0.10)';
+  ctx.lineWidth = 1;
+  for (const rr of [0.28, 0.42, 0.5]) {
+    ctx.beginPath();
+    ctx.arc(W / 2, H / 2, Math.min(W, H) * rr, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  const sp = window.LEGENDA && window.LEGENDA.space;
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  // планети
+  for (const p of pts) {
+    const x = mx(p.pos.x), y = my(p.pos.z);
+    const pr = Math.max(3, Math.min(13, (p.r || 20) * 0.16));
+    const vis = G.loc.visited.includes(p.id);
+    const here = G.loc.planet === p.id;
+    const col = here ? '#7ce0ff' : vis ? gal.palette.light : 'rgba(150,170,200,0.75)';
+    ctx.beginPath();
+    ctx.arc(x, y, pr, 0, Math.PI * 2);
+    ctx.fillStyle = col;
+    ctx.fill();
+    if (here) {
+      ctx.strokeStyle = 'rgba(124,224,255,0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(x, y, pr + 5 + Math.sin(performance.now() / 400) * 1.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (p.main || here || vis) {
+      ctx.fillStyle = here ? '#9fe8ff' : 'rgba(214,230,247,0.8)';
+      ctx.font = '10px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.name.toUpperCase(), x, y - pr - 6);
+    }
+  }
+  // корабель LEGEND-01
+  if (sp && sp.shipPos && G.loc.mode === 'space') {
+    const x = clampN(mx(sp.shipPos.x), 14, W - 14);
+    const y = clampN(my(sp.shipPos.z), 14, H - 14);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(-(sp.yaw || 0));
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(5, 7);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-5, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = '10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('LEGEND-01', x, y + 20);
+  }
+  ctx.fillStyle = 'rgba(214,230,247,0.6)';
+  ctx.font = '10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(gal.name.toUpperCase() + ' · ГЛАВА ' + gal.chapter, 14, 20);
+}
+
+function drawCityChart(ctx, W, H, iw) {
+  const tiles = iw.tiles;
+  const M = Math.sqrt(tiles.length);
+  ctx.fillStyle = 'rgba(4,10,24,0.9)';
+  ctx.fillRect(0, 0, W, H);
+  const s = Math.min(W / M, H / M);
+  const ox = (W - M * s) / 2, oy = (H - M * s) / 2;
+  // тайли: вулиці / тротуари / ґрунт / гори
+  for (let y = 0; y < M; y++) for (let x = 0; x < M; x++) {
+    const t = tiles[y * M + x];
+    let c = null;
+    if (t === 1) c = '#0d1526';
+    else if (t === 3) c = '#46566b';
+    else if (t === 4) c = '#2e4058';
+    else if (t === 2) c = '#57233a';
+    else c = (x + y) % 2 ? '#17233c' : '#182540';
+    ctx.fillStyle = c;
+    ctx.fillRect(ox + x * s, oy + y * s, s + 0.4, s + 0.4);
+  }
+  // будівлі кварталів
+  for (const h of iw.houses || []) {
+    ctx.fillStyle = 'rgba(200,216,236,0.82)';
+    ctx.fillRect(ox + h.x * s, oy + h.y * s, (h.fw || 1) * s, (h.fh || 1) * s);
+  }
+  // спецбудівлі й інституції — кольором
+  for (const b of iw.buildings || []) {
+    const fw = b.kind === 'institution' ? 2 : 1;
+    ctx.fillStyle = b.kind === 'pad' ? '#3fd6ee' : b.kind === 'beacon' ? '#ffd76e'
+      : b.kind === 'institution' ? (b.accent || '#c99aff') : '#8ef2a8';
+    ctx.fillRect(ox + b.x * s - 1, oy + b.y * s - 1, fw * s + 2, fw * s + 2);
+  }
+  // рейнджер
+  const px = ox + iw.player.x * s, py = oy + iw.player.y * s;
+  ctx.strokeStyle = 'rgba(124,224,255,0.9)';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(px, py, 5 + Math.sin(performance.now() / 350) * 1.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(214,230,247,0.75)';
+  ctx.font = '10px "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText('ПЛАН МІСТА · ВИ — БІЛИЙ МАРКЕР', 14, 20);
 }
 
 // ---------- МАПА (галактики чіпами) ----------
@@ -272,7 +432,11 @@ function tplMap() {
     ? `<div class="emergency-row"><span>ПАЛИВО ВИЧЕРПАНО. Аварійний стрибок до найближчої станції — 250 монет.</span>
         <button class="btn" id="emergency-jump" ${G.player.credits < 250 ? 'disabled' : ''}>СТРИБОК · 250</button></div>`
     : '';
-  return `<div class="gal-chips">${chips}</div>${cards}${emergency}`;
+  return `<canvas id="map-chart" width="720" height="420"></canvas>
+    <div class="map-hint">${G.loc.mode === 'surface'
+      ? 'ПЛАН МІСТА: сірі смуги — вулиці, світлі квадрати — будинки, кольорові — космодром, інституції, маяк'
+      : 'КАРТА СЕКТОРА: біла стрілка — LEGEND-01, подвійне кільце — ви пристикувані'}</div>
+    <div class="gal-chips">${chips}</div>${cards}${emergency}`;
 }
 
 function factionColor(f) {
@@ -582,6 +746,17 @@ function tplProfile() {
 }
 
 // ---------- КОДЕКС ----------
+// ---------- ЛЕГЕНДИ СЮЖЕТУ: відкриваються з прогресом мандрів ----------
+const LEGENDS = [
+  { need: 0, t: 'I · МОВЧАННЯ ЗЕМЛІ', d: '2479 рік. Земля мовчить уже триста років. Колонії вижили поодинці й виросли у дев\'ять галактик із власними характерами: у когось — торгівля й храми, у когось — піратські причали та смагляні ринки. Ніхто вже не пам\'ятає, де саме кружляє блакитна колиска людства.' },
+  { need: 1, t: 'II · РУЇНИ ХЕРОНА', d: 'У руїнах Херона рейнджер LEGEND-01 уперше почув передачу, що повторювалася тисячу років: «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ\'ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН». Голос був жіночий. І він знав ваше ім\'я.' },
+  { need: 3, t: 'III · СМЕРТЬ НЕКСУСУ', d: 'Мережа Нексус колись з\'єднувала дев\'ять галактик — стрибки тривали годину, ринки жили одним днем. Потім почалася війна за вплив на вузли. Нексус розвалився за один рік. Кожна галактика закрилася у своєму секторі й вигадала собі окрему історію.' },
+  { need: 5, t: 'IV · КОМАНДИР РОУЕН', d: 'Роуен колись вів конвої крізь Нексус до самої Землі. Тепер він сидить у штабі Веспера і чекає, хто першим збере всі Шість. «Корабель ти вже знайшов, рейнджере. Тепер знайди причину».' },
+  { need: 7, t: 'V · ШІСТЬ ЗОРЯНИХ КЛЮЧІВ', d: 'Шість Ключів — це не метал, це коди доступу до ядра Нексусу. Їх розсипалося галактиками після війни: один у музеї, один у піратського барона, один його взагалі вважають легендою. Кожен Ключ відмикає не двері — відмикає правду.' },
+  { need: 10, t: 'VI · ПІРАТИ ПУСТОТИ', d: 'Пірати кажуть, що Земля — це їхня колиска теж. Що вони мають таке ж право на дім, як ті, хто ховається за мапами. У цьому є щось чесне. І саме тому їх важко ненавидіти — і легко боятися.' },
+  { need: 15, t: 'VII · ПОВЕРНЕННЯ ДОДОМУ', d: 'Координати Землі сховані в ядрі Оріджина Прайм. Що буде, коли Нексус запуститься знову — невідомо нікому. Але кожен рейнджер, що збирав Ключі, знав головне: дім варто довгої дороги. LEGEND-01 уже вибрала курс.' },
+];
+
 function tplCodex() {
   let gals = '';
   for (const g of GALAXIES) {
@@ -617,7 +792,17 @@ function tplCodex() {
       <b>${chosen ? '✔ ' : ''}${esc(e.title)}</b><span>${esc(e.desc)}</span>
     </div>`;
   }
+  let legends = '';
+  for (const L of LEGENDS) {
+    const open = G.loc.visited.length >= L.need;
+    legends += `<div class="legend-card ${open ? 'open' : 'locked'}">
+      <b>${esc(L.t)}</b>
+      ${open ? `<p>${esc(L.d)}</p>` : `<p class="legend-locked">Відкриється, коли ви відвідаєте ${L.need} ${L.need === 1 ? 'світ' : L.need < 5 ? 'світи' : 'світів'} (зараз ${G.loc.visited.length}).</p>`}
+    </div>`;
+  }
   return `
+    <div class="section-title">ЛЕГЕНДИ СЮЖЕТУ · ${LEGENDS.filter(l => G.loc.visited.length >= l.need).length}/${LEGENDS.length}</div>
+    <div class="legend-list">${legends}</div>
     <div class="section-title">ДЕВ'ЯТЬ ГАЛАКТИК</div>${gals}
     <div class="section-title">ШІСТЬ ЗОРЯНИХ КЛЮЧІВ · ${keysCount()}/6</div><div class="key-list">${keys}</div>
     <div class="section-title">ФРАКЦІЇ ВСЕСВІТУ</div>${facs}
@@ -701,7 +886,7 @@ export function showDialog(d) {
 export function closeDialog() { $('dialog').classList.add('hidden'); }
 
 // ---------------- Мобільне керування ----------------
-export const TouchState = { move: { x: 0, y: 0 }, thrust: false, boost: false, fire: false, interact: false };
+export const TouchState = { move: { x: 0, y: 0 }, thrust: false, boost: false, fire: false, interact: false, ap: false };
 
 export function setupTouch(onPanel) {
   document.body.classList.add(IS_TOUCH ? 'is-touch' : 'is-desktop');
@@ -732,26 +917,32 @@ export function setupTouch(onPanel) {
     }
   };
   joy.addEventListener('touchstart', (e) => {
+    // перехоплення у будь-який момент: новий палець одразу керує
     joyId = e.changedTouches[0].identifier;
     joyMove(e);
     e.preventDefault();
   }, { passive: false });
   joy.addEventListener('touchmove', joyMove, { passive: false });
-  const joyEnd = () => { joyId = null; TouchState.move.x = 0; TouchState.move.y = 0; setKnob(0, 0); };
+  const joyEnd = (e) => {
+    // гасимо рух ТІЛЬКИ якщо відпустили саме палець джойстика
+    if (e.changedTouches.length && joyId !== null &&
+        ![...e.changedTouches].some(t => t.identifier === joyId)) return;
+    joyId = null; TouchState.move.x = 0; TouchState.move.y = 0; setKnob(0, 0);
+  };
   joy.addEventListener('touchend', joyEnd);
   joy.addEventListener('touchcancel', joyEnd);
 
   document.querySelectorAll('.tbtn[data-act]').forEach(b => {
     const act = b.dataset.act;
     const on = (e) => {
-      if (act === 'boost') TouchState.boost = true;
+      e.preventDefault();
+      e.stopPropagation();
       if (act === 'thrust') TouchState.thrust = true;
       if (act === 'fire') TouchState.fire = true;
       if (act === 'interact') TouchState.interact = true;
-      e.preventDefault();
     };
     const off = (e) => {
-      if (act === 'boost') TouchState.boost = false;
+      if (e.cancelable) e.preventDefault();
       if (act === 'thrust') TouchState.thrust = false;
       if (act === 'fire') TouchState.fire = false;
       if (act === 'interact') TouchState.interact = false;
@@ -759,6 +950,16 @@ export function setupTouch(onPanel) {
     b.addEventListener('touchstart', on, { passive: false });
     b.addEventListener('touchend', off);
     b.addEventListener('touchcancel', off);
+    // АВТОПІЛОТ — перемикач: тільки touchstart (синтетичний click після
+    // дотику інакше перемкнув би двічі)
+    if (act === 'ap') {
+      b.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        TouchState.ap = !TouchState.ap;
+        b.classList.toggle('on', TouchState.ap);
+      }, { passive: false });
+    }
   });
   document.querySelectorAll('.tbtn-sm[data-panel]').forEach(b => {
     b.addEventListener('click', () => onPanel(b.dataset.panel));
@@ -769,8 +970,9 @@ export function touchMode(mode) {
   if (!IS_TOUCH) return;
   const ui = $('touch-ui');
   ui.classList.toggle('hidden', mode === 'menu');
+  // ВОГОНЬ потрібен і в космосі (лазери), і на поверхні (бій)
   const fire = document.querySelector('.tbtn-fire');
-  if (fire) fire.classList.toggle('hidden', mode !== 'surface');
+  if (fire) fire.classList.remove('hidden');
 }
 
 // ---------------- Ініціалізація UI ----------------
@@ -789,9 +991,10 @@ export function initUI() {
       requestAnimationFrame(() => requestAnimationFrame(() => hintEl.classList.add('show')));
     };
     showHint();
+    // рідко і ненав'язливо: гра — про споглядання, не про читання
     setInterval(() => {
       if (!$('hud').classList.contains('hidden')) showHint();
-    }, 15000);
+    }, 45000);
   }
 
   $('panel-close').addEventListener('click', closePanel);
