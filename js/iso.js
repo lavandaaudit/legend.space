@@ -1,24 +1,40 @@
 // ============================================================
-// LEGENDA SPACE — ІЗОМЕТРИЧНІ ЗЕМЛІ (COSMIC LEGEND)
-// Процедурні поселення з реальних спрайтових сетів (Kenney CC0,
-// репозиторій legend): житлові квартали, шахти, храми, станції.
-// Кожна планета тінтує спрайти у свій колір і вибирає сети за
-// типом світу. Каміння — спрайтове (mtn_rock), не полігональне.
+// LEGENDA SPACE — ІЗОМЕТРИЧНІ ЗЕМЛІ v2 (COSMIC LEGEND)
+// Великі міста ×10: дорожня сітка, авто, натовп, райони,
+// шип'ярди й крамниці запчастин, турелі (Quaternius Turret
+// Pack), пасажири-таксі, мініквести, агентка НАСА.
+// Спрайти будівель — Kenney CC0; NPC — Quaternius CC0.
+// Кожне місто своє: 4 архітектури планування + біом планети.
 // ============================================================
-import { PLANETS, GOODS, WEAPONS, SIDE_QUESTS } from './data.js';
+import { PLANETS, GOODS, WEAPONS, SIDE_QUESTS, CITIZEN_NAMES, CITIZEN_ROLES, SMALL_TALK,
+         PASSENGER_WANTS, TURRET_SPRITES, NATION_TINT } from './data.js';
 import { G, Bus, planetById, addInv, addXp, useMedkit, invCount, checkKillQuests,
-         interactMain, chiefDialog, sideDialog, suitMax, save } from './systems.js';
+         interactMain, chiefDialog, sideDialog, suitMax, save,
+         cityQuestsOf, ensureCityQuest, acceptCityQuest, completeCityQuest,
+         acceptPassenger, passengerActive, nasaDialog, questProgress } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel } from './ui.js';
 import { BLD_POOLS, PROPS } from './iso-assets.js';
 import { buildHeroFrames, buildNpcFrames } from './legend-hero.js';
+import { preloadNpcSprites, tintedNpcFrame, Q_CHARS } from './iso-npcs.js';
 
 const TW = 64, TH = 32;
 const SPR = 1.5;               // масштаб спрайтів (тайл 64px, сет Kenney — 32px)
+const MAP = 150;               // МІСТО ×10: 46 → 150 тайлів
 
-// ---------- чоловічок «Легенда з Київа» (кадри малюються один раз) ----------
-let HERO_FR = null, NPC_FR = null;
+// райони міста → категории будівель
+const DISTRICT_POOLS = {
+  residential: ['khrus', 'panel9', 'panel14', 'panel15', 'khrus3', 'left_panel', 'solom_stal', 'dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic'],
+  downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block', 'buscenter'],
+  industrial: ['factory', 'factory2', 'garage', 'warehouse_b', 'ind_hangar', 'hangar', 'depo_m', 'busdepot_b', 'tec_hall'],
+  market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'gum_b'],
+  civic: ['admin3', 'admin4', 'school', 'clinic', 'gym', 'kdg', 'hist4', 'holos_tower'],
+  oldtown: ['hist2', 'hist3', 'hist2b', 'old_manor', 'khres_grand', 'podil_merch', 'pech_villa', 'stalin', 'villa_r'],
+  farm: ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'pech_villa', 'villa_r'],
+};
+const CAR_COLORS = ['#e8e8f0', '#7ce0ff', '#ffc27c', '#d8453c', '#8ef2a8', '#c99aff', '#f2d24e', '#5e88c8'];
+
+let HERO_FR = null;
 function heroFrames() { if (!HERO_FR) HERO_FR = buildHeroFrames(); return HERO_FR; }
-function npcFrames() { if (!NPC_FR) NPC_FR = buildNpcFrames(); return NPC_FR; }
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -44,18 +60,21 @@ function lighten(hex, k = 0.55) {
 
 // ---------- спрайтовий кеш (глобальний між посадками) ----------
 const IMG = {};                 // name -> Image
-const TINTED = {};              // key `${seed}:${name}` -> canvas
-let loadStarted = false;
+const TINTED = {};              // `${seed}:${name}` -> canvas
 
-function loadImage(name) {
-  if (IMG[name] !== undefined) return IMG[name];
+function loadImageIn(name, dir) {
+  const key = dir + ':' + name;
+  if (IMG[key] !== undefined) return IMG[key];
   const im = new Image();
-  IMG[name] = im;
-  im.onload = () => { IMG[name] = im; };
-  im.onerror = () => { IMG[name] = null; };
-  im.src = './assets/iso/' + name + '.png';
+  IMG[key] = im;
+  im.onload = () => { IMG[key] = im; };
+  im.onerror = () => { IMG[key] = null; };
+  im.src = './assets/' + dir + '/' + name + '.png';
   return im;
 }
+function loadImage(name) { return loadImageIn(name, 'iso'); }
+function loadTurretSprite(name) { return loadImageIn('sprite_' + name, 'models/turrets'); }
+
 function ensureAssets(planet) {
   const need = ['mtn_rock', 'mtn_rock2', 'mtn_rock3'];
   for (const cat of planet.set) {
@@ -64,9 +83,10 @@ function ensureAssets(planet) {
   }
   for (const p of planet.props) if (PROPS.includes(p)) need.push(p);
   for (const name of need) loadImage(name);
+  for (const t of TURRET_SPRITES) loadTurretSprite(t);
 }
 function tinted(name, planet) {
-  const im = IMG[name];
+  const im = loadImage(name);
   if (!im || !im.width) return null;
   const key = planet.seed + ':' + name;
   if (TINTED[key] !== undefined) return TINTED[key];
@@ -84,9 +104,25 @@ function tinted(name, planet) {
   TINTED[key] = c;
   return c;
 }
+function turretSprite(name, planet) {
+  const im = loadTurretSprite(name);
+  if (!im || !im.width) return null;
+  const key = 'tw:' + planet.seed + ':' + name;
+  if (TINTED[key] !== undefined) return TINTED[key];
+  const c = document.createElement('canvas');
+  c.width = im.width; c.height = im.height;
+  const x = c.getContext('2d');
+  x.drawImage(im, 0, 0);
+  x.globalCompositeOperation = 'multiply';
+  x.fillStyle = lighten(planet.tint, 0.8);
+  x.fillRect(0, 0, c.width, c.height);
+  x.globalCompositeOperation = 'destination-in';
+  x.drawImage(im, 0, 0);
+  TINTED[key] = c;
+  return c;
+}
 
-const MAP = 46;
-
+// ============================================================
 export class IsoWorld {
   constructor() {
     this.canvas = document.getElementById('iso-canvas');
@@ -96,52 +132,65 @@ export class IsoWorld {
     this.player = { x: 24, y: 25, cd: 0, flash: 0 };
     this.enemies = [];
     this.nodes = [];
-    this.buildings = [];     // спец-об'єкти: pad/terminal/beacon
-    this.houses = [];        // {name,x,y,w,h} спрайтові будівлі
-    this.rocks = [];         // {name,x,y,s}
-    this.decor = [];         // {name,x,y,s}
+    this.buildings = [];
+    this.houses = [];
+    this.rocks = [];
+    this.decor = [];
     this.npcs = [];
+    this.cars = [];
+    this.turrets = [];
+    this.tracers = [];
     this.tiles = null;
+    this.roadDir = null;         // біти напряму дороги для розмітки
     this.shade = null;
     this.t = 0;
     this.keys = {};
     this.fireCd = 0;
     this.hurtCd = 0;
-    this.heroDir = 'F';      // напрямок героя: F/B/R/L (як у legend)
-    this.walkPhase = 0;      // фаза ходьби 0..3
+    this.heroDir = 'F';
+    this.walkPhase = 0;
+    this.archetype = 'grid';
     window.addEventListener('keydown', (e) => { this.keys[e.code] = true; });
     window.addEventListener('keyup', (e) => { this.keys[e.code] = false; });
   }
 
-  // ---------------- генерація поселення ----------------
+  // ================= ГЕНЕРАЦІЯ МІСТА =================
   enter(planetId) {
     const p = planetById(planetId);
     if (!p) return;
     this.planet = p;
     ensureAssets(p);
+    preloadNpcSprites();
     const rnd = mulberry(hashStr(planetId) ^ 0x5bd1e995);
 
-    const tiles = new Uint8Array(MAP * MAP);
+    const tiles = new Uint8Array(MAP * MAP);       // 0 ґрунт, 1 гора, 2 hazard, 3 дорога, 4 тротуар
+    const roadDir = new Uint8Array(MAP * MAP);     // 1 гориз (W-E), 2 верт (N-S), 3 обидва
     const variant = new Uint8Array(MAP * MAP);
     for (let i = 0; i < MAP * MAP; i++) variant[i] = Math.floor(rnd() * 3);
 
-    // базовий рельєф: плями блоків (гори)
-    const blobCount = p.biome.hazard === 'void' ? 16 : 26;
+    // гори — лише по краях великого світу
+    const blobCount = 26;
     for (let b = 0; b < blobCount; b++) {
-      const bx = 3 + Math.floor(rnd() * (MAP - 6));
-      const by = 3 + Math.floor(rnd() * (MAP - 6));
-      const br = 1.6 + rnd() * 3.4;
+      const edge = Math.floor(rnd() * 4);
+      let bx, by;
+      if (edge === 0) { bx = rnd() * MAP; by = rnd() * 14; }
+      else if (edge === 1) { bx = MAP - rnd() * 14; by = rnd() * MAP; }
+      else if (edge === 2) { bx = rnd() * MAP; by = MAP - rnd() * 14; }
+      else { bx = rnd() * 14; by = rnd() * MAP; }
+      const br = 3 + rnd() * 6;
       for (let x = 0; x < MAP; x++) for (let y = 0; y < MAP; y++) {
         if (Math.hypot(x - bx, y - by) < br) tiles[y * MAP + x] = 1;
       }
     }
-    // небезпечні ділянки (лава/вода/крига/спори)
+    // небезпечні ділянки — подалі від центру
     if (p.biome.hazard && p.biome.hazard !== 'void') {
-      const hb = 7 + Math.floor(rnd() * 5);
+      const hb = 8 + Math.floor(rnd() * 5);
       for (let b = 0; b < hb; b++) {
-        const bx = 4 + Math.floor(rnd() * (MAP - 8));
-        const by = 4 + Math.floor(rnd() * (MAP - 8));
-        const br = 2 + rnd() * 3.6;
+        const a = rnd() * Math.PI * 2;
+        const rr = 62 + rnd() * 55;
+        const bx = 75 + Math.cos(a) * rr;
+        const by = 75 + Math.sin(a) * rr;
+        const br = 3 + rnd() * 6;
         for (let x = 0; x < MAP; x++) for (let y = 0; y < MAP; y++) {
           if (Math.hypot(x - bx, y - by) < br && tiles[y * MAP + x] !== 1) tiles[y * MAP + x] = 2;
         }
@@ -156,10 +205,13 @@ export class IsoWorld {
     }
 
     this.tiles = tiles;
+    this.roadDir = roadDir;
     this.shade = new Float32Array(MAP * MAP);
     for (let i = 0; i < MAP * MAP; i++) this.shade[i] = rnd();
 
-    const cx = 23, cy = 23;
+    const cx = 75, cy = 75;
+    this.cx = cx; this.cy = cy;
+
     const clearArea = (x0, y0, r) => {
       for (let x = x0 - r; x <= x0 + r; x++) for (let y = y0 - r; y <= y0 + r; y++) {
         if (x < 1 || y < 1 || x >= MAP - 1 || y >= MAP - 1) continue;
@@ -167,105 +219,295 @@ export class IsoWorld {
       }
     };
 
+    // ---------- АРХІТЕКТУРА ПЛАНУВАННЯ ----------
+    const archs = ['grid', 'radial', 'twin', 'delta'];
+    this.archetype = archs[Math.floor(rnd() * archs.length)];
+    const roadTiles = [];
+    const layRoad = (x, y) => {
+      if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
+      const i = y * MAP + x;
+      if (tiles[i] === 1) tiles[i] = 0;
+      tiles[i] = 3;
+      roadTiles.push({ x, y });
+    };
+    if (this.archetype === 'grid') {
+      for (let g = 8; g <= 142; g += 12) {
+        for (let k = 14; k < 136; k++) { layRoad(g, k); layRoad(k, g); }
+      }
+      for (let k = -2; k <= 2; k++) {   // головні проспекти через центр
+        for (let k2 = 10; k2 < 140; k2++) { layRoad(cx + k, k2); layRoad(k2, cy + k); }
+      }
+    } else if (this.archetype === 'radial') {
+      for (let ring of [16, 34, 52]) {
+        for (let a = 0; a < 360; a += 2.2) {
+          layRoad(Math.round(cx + Math.cos(a * Math.PI / 180) * ring), Math.round(cy + Math.sin(a * Math.PI / 180) * ring));
+        }
+      }
+      for (let b = 0; b < 8; b++) {
+        const a = (b / 8) * Math.PI * 2 + 0.2;
+        for (let r = 6; r < 66; r += 1) {
+          layRoad(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r));
+          layRoad(Math.round(cx + Math.cos(a) * r) + 1, Math.round(cy + Math.sin(a) * r));
+        }
+      }
+    } else if (this.archetype === 'twin') {
+      const centers = [[cx - 26, cy - 20], [cx + 24, cy + 22]];
+      for (const [ox, oy] of centers) {
+        for (let g = -22; g <= 22; g += 10) {
+          for (let k = -24; k <= 24; k++) { layRoad(ox + g, oy + k); layRoad(ox + k, oy + g); }
+        }
+      }
+      for (let k = -40; k <= 40; k++) layRoad(cx + Math.round(k * 0.8), cy + Math.round(k * 0.6)); // магістраль між центрами
+    } else {
+      // delta: діагональний магістральний стовбур + гілки
+      for (let k = -62; k <= 62; k++) {
+        layRoad(cx + k, cy + Math.round(k * 0.36));
+        layRoad(cx + k, cy + Math.round(k * 0.36) + 1);
+      }
+      for (let b = 0; b < 7; b++) {
+        const bx = 16 + Math.floor(rnd() * (MAP - 32));
+        const base = cy + Math.round((bx - cx) * 0.36);
+        for (let r = 0; r < 40 + rnd() * 24; r++) {
+          layRoad(bx, base + Math.round(r * (rnd() < 0.5 ? 1 : 0.8)) * (b % 2 ? 1 : -1));
+          if (rnd() < 0.5) layRoad(bx + 1, base + r * (b % 2 ? 1 : -1));
+        }
+      }
+    }
+    // розмітка доріг
+    const isRoad = (x, y) => x >= 0 && y >= 0 && x < MAP && y < MAP && tiles[y * MAP + x] === 3;
+    for (const rt of roadTiles) {
+      const i = rt.y * MAP + rt.x;
+      const h = isRoad(rt.x - 1, rt.y) || isRoad(rt.x + 1, rt.y);
+      const v = isRoad(rt.x, rt.y - 1) || isRoad(rt.x, rt.y + 1);
+      roadDir[i] = (h ? 1 : 0) | (v ? 2 : 0);
+    }
+    // тротуари навколо доріг
+    for (const rt of roadTiles) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = rt.x + dx, y = rt.y + dy;
+        if (x < 1 || y < 1 || x >= MAP - 1 || y >= MAP - 1) continue;
+        const i = y * MAP + x;
+        if (tiles[i] === 0) tiles[i] = 4;
+      }
+    }
+
     this.buildings = [];
     this.houses = [];
     this.rocks = [];
     this.decor = [];
     this.npcs = [];
+    this.cars = [];
+    this.turrets = [];
     this.nodes = [];
     this.enemies = [];
+    this.tracers = [];
 
-    // космодром (зліт)
-    clearArea(cx, cy, 3);
+    const used = new Set();
+    const tileFree = (x, y) => {
+      const i = y * MAP + x;
+      return tiles[i] !== 1 && tiles[i] !== 3 && tiles[i] !== 2 && !used.has(x + ':' + y);
+    };
+
+    // ---------- СПЕЦБУДІВЛІ (космодром, термінали, ШИП'ЯРД, ЗАПЧАСТИНИ, кафе, маяк) ----------
+    clearArea(cx, cy, 4);
+    used.add(cx + ':' + cy);
     this.buildings.push({ kind: 'pad', x: cx, y: cy, label: 'КОСМОДРОМ' });
 
-    // торговий термінал
-    clearArea(cx + 4, cy - 3, 2);
-    this.buildings.push({ kind: 'terminal', x: cx + 4, y: cy - 3, label: 'ТОРГОВИЙ ТЕРМІНАЛ' });
+    this.buildings.push({ kind: 'terminal', x: cx + 3, y: cy - 3, label: 'ТОРГОВИЙ ТЕРМІНАЛ' });
+    used.add((cx + 3) + ':' + (cy - 3));
+    this.buildings.push({ kind: 'shipyard', x: cx - 4, y: cy - 2, label: "ШИП'ЯРД · КОРАБЛІ" });
+    used.add((cx - 4) + ':' + (cy - 2));
+    this.buildings.push({ kind: 'parts', x: cx + 2, y: cy + 4, label: 'КРАМНИЦЯ ЗАПЧАСТИН' });
+    used.add((cx + 2) + ':' + (cy + 4));
 
-    // начальник станції
-    this.npcs.push({ kind: 'chief', name: p.chief, x: cx - 4, y: cy - 3, color: '#ffcf6e' });
-
-    // квест-пост
-    if (p.quest) {
-      this.npcs.push({ kind: 'quest', name: this.questGiverName(p), x: cx + 2, y: cy + 4, color: '#c99aff' });
-    }
-
-    // маяк / врата / штаб-об'єкт
-    const beaconDist = 8 + Math.floor(rnd() * 5);
+    const beaconDist = 20 + Math.floor(rnd() * 12);
     const ba = rnd() * Math.PI * 2;
     const bx = Math.round(cx + Math.cos(ba) * beaconDist);
     const by = Math.round(cy + Math.sin(ba) * beaconDist);
-    clearArea(bx, by, 2);
+    clearArea(bx, by, 3);
     this.buildings.push({ kind: 'beacon', x: bx, y: by, label: p.beacon || 'ШТАБ-ТЕРМІНАЛ' });
 
-    // ---- СПРАЙТОВІ БУДІВЛІ: сети за типом планети ----
-    const used = new Set();
+    // начальник станції
+    this.npcs.push({ kind: 'chief', name: p.chief, x: cx - 2.5, y: cy + 2.5, color: '#ffcf6e', char: 'Suit_Male', tint: null });
+    // квест-пост
+    if (p.quest) {
+      this.npcs.push({ kind: 'quest', name: this.questGiverName(p), x: cx + 1.5, y: cy - 4.5, color: '#c99aff', char: 'Doctor_Female_Young', tint: null });
+    }
+    // агентка НАСА — не всюди, але на половині планет (плащ у кольорах агентства)
+    if (rnd() < 0.55) {
+      this.npcs.push({
+        kind: 'nasa', name: 'Агентка НАСА «Світло»', x: cx - 5.5, y: cy - 5.5,
+        color: '#fc6d26', char: 'Suit_Female', tint: '#ffb27c',
+      });
+    }
+
+    // ---------- ЖИТЛОВІ/ФУНКЦІОНАЛЬНІ КВАРТАЛИ (250-380 будівель) ----------
+    const districtAt = (x, y) => {
+      const dx = x - cx, dy = y - cy;
+      const r = Math.hypot(dx, dy);
+      if (r < 14) return 'civic';
+      const a = Math.atan2(dy, dx);
+      if (r > 58) return 'farm';
+      if (a >= -Math.PI && a < -Math.PI / 2) return 'residential';   // NW
+      if (a >= -Math.PI / 2 && a < 0) return 'downtown';              // NE
+      if (a >= 0 && a < Math.PI / 2) return 'industrial';             // SW
+      return 'market';                                                // SE
+    };
+    const poolFor = (district) => {
+      let pool = DISTRICT_POOLS[district].filter(c => BLD_POOLS[c]);
+      if (pool.length === 0) pool = p.set.filter(c => BLD_POOLS[c]);
+      // біом планети додає свій акцент
+      if (rnd() < 0.35 && p.set.length) {
+        const own = p.set.filter(c => BLD_POOLS[c]);
+        if (own.length) pool = pool.concat(own);
+      }
+      return pool.length ? pool : ['garage'];
+    };
+    const POOLS = {};
+    for (const d of Object.keys(DISTRICT_POOLS)) POOLS[d] = poolFor(d);
+
     const placeHouse = (cat, x, y) => {
-      const key = x + ':' + y;
-      if (used.has(key)) return false;
-      if (tiles[y * MAP + x] !== 0) return false;
-      if (Math.hypot(x - cx, y - cy) < 4.5) return false;
-      used.add(key);
+      if (!tileFree(x, y)) return false;
+      used.add(x + ':' + y);
       const n = BLD_POOLS[cat] || 1;
       const v = Math.floor(rnd() * n);
       this.houses.push({ name: 'bld_' + cat + '_' + v, x, y });
       return true;
     };
-    const CATS = p.set.filter(c => BLD_POOLS[c]);
-    // кільцеве планування: житлові ближче, індустріал далі
-    const ringR = [4.5, 6, 7.5, 9, 10.5];
-    const perRing = [6, 7, 8, 7, 6];
-    for (let ri = 0; ri < ringR.length; ri++) {
-      const cnt = perRing[ri];
-      const a0 = rnd() * Math.PI * 2;
-      for (let k = 0; k < cnt; k++) {
-        const a = a0 + (k / cnt) * Math.PI * 2 + rnd() * 0.5;
-        const x = Math.round(cx + Math.cos(a) * ringR[ri] * (1 + rnd() * 0.35));
-        const y = Math.round(cy + Math.sin(a) * ringR[ri] * (0.85 + rnd() * 0.3));
-        if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) continue;
-        const cat = CATS[Math.floor(rnd() * CATS.length)] || CATS[0];
-        if (cat) { clearArea(x, y, 1); placeHouse(cat, x, y); }
-      }
+
+    const tryCount = 460 + Math.floor(rnd() * 140);
+    const CITY_R = 66;
+    for (let i = 0; i < tryCount; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = Math.sqrt(rnd()) * CITY_R;
+      const x = Math.round(cx + Math.cos(a) * rr);
+      const y = Math.round(cy + Math.sin(a) * rr);
+      if (x < 3 || y < 3 || x >= MAP - 3 || y >= MAP - 3) continue;
+      const t = tiles[y * MAP + x];
+      if (t !== 0 && t !== 4) continue;                     // не на дорозі/горах/hazard
+      if (Math.hypot(x - bx, y - by) < 4) continue;         // свято навколо маяка
+      const district = districtAt(x, y);
+      const pool = POOLS[district];
+      const cat = pool[Math.floor(rnd() * pool.length)];
+      placeHouse(cat, x, y);
     }
 
-    // ---- ПРОПСИ: каміння на горах, дерева/декор на ґрунті ----
-    for (let x = 2; x < MAP - 2; x++) for (let y = 2; y < MAP - 2; y++) {
+    // ---------- ПРОПСИ: дерева вздовж тротуарів, каміння на горах ----------
+    for (let x = 3; x < MAP - 3; x++) for (let y = 3; y < MAP - 3; y++) {
       const t = tiles[y * MAP + x];
       const sh = this.shade[y * MAP + x];
       if (t === 1 && rnd() < 0.4) {
         const rn = ['mtn_rock', 'mtn_rock2', 'mtn_rock3'][Math.floor(rnd() * 3)];
         this.rocks.push({ name: rn, x: x + 0.5, y: y + 0.5, s: 0.8 + rnd() * 0.7 });
-      } else if (t === 0 && rnd() < 0.085 && sh > 0.3) {
+      } else if ((t === 4 || t === 0) && rnd() < (t === 4 ? 0.10 : 0.05)) {
         const nm = p.props[Math.floor(rnd() * p.props.length)];
         if (nm && PROPS.includes(nm)) this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: 0.8 + rnd() * 0.5 });
       }
     }
-    // ящики біля будівель (індустріальний колорит)
     const crates = ['crate', 'crate2', 'crate3'].filter(c => PROPS.includes(c));
     for (const h of this.houses) {
-      if (crates.length && rnd() < 0.4) {
+      if (crates.length && rnd() < 0.22) {
         this.decor.push({ name: crates[Math.floor(rnd() * crates.length)], x: h.x + 0.9, y: h.y + 0.6, s: 0.7 });
       }
     }
 
+    // ---------- ТУРЕЛІ (Quaternius Turret Pack): охорона космодрому й маяка ----------
+    const turretSpots = [
+      [cx - 4, cy + 4], [cx + 4, cy + 4], [cx - 4, cy - 4], [cx + 5, cy - 5],
+      [bx - 3, by + 2], [bx + 3, by - 2],
+    ];
+    turretSpots.forEach(([tx, ty], idx) => {
+      clearArea(tx, ty, 1);
+      used.add(tx + ':' + ty);
+      const broken = idx >= 4 && rnd() < 0.5;   // біля маяка можуть бути пошкоджені
+      this.turrets.push({
+        x: tx + 0.5, y: ty + 0.5, broken, cd: 0,
+        model: TURRET_SPRITES[idx % TURRET_SPRITES.length],
+      });
+    });
+
+    // ---------- НАТОВП: пасажири, містяни-квестодавці, перехожі ----------
+    const charForRoles = (roleId) => {
+      const role = CITIZEN_ROLES.find(r => r.id === roleId) || CITIZEN_ROLES[3];
+      return role.chars[Math.floor(rnd() * role.chars.length)];
+    };
+    // пасажири-таксі (2-4 на місто)
+    const nPass = 2 + Math.floor(rnd() * 3);
+    for (let i = 0; i < nPass; i++) {
+      const name = CITIZEN_NAMES[Math.floor(rnd() * CITIZEN_NAMES.length)];
+      const targets = PLANETS.filter(pl => !pl.hidden && pl.id !== p.id);
+      const target = targets[Math.floor(rnd() * targets.length)];
+      const dist = Math.hypot(
+        (p.pos?.x ?? 0) - (target.pos?.x ?? 0),
+        (p.pos?.y ?? 0) - (target.pos?.y ?? 0));
+      const reward = 160 + Math.round(dist * 0.6);
+      this.npcs.push({
+        kind: 'passenger', name, char: charForRoles(['casual', 'suit', 'worker'][Math.floor(rnd() * 3)]),
+        x: cx + 5 + rnd() * 8, y: cy - 6 - rnd() * 6,
+        color: '#ffd76e', marker: '!',
+        target: target.id, reward, xp: 40,
+        want: PASSENGER_WANTS[Math.floor(rnd() * PASSENGER_WANTS.length)].replace('{to}', target.name),
+      });
+    }
+    // містяни з мініквестами (3 на місто)
+    for (let i = 0; i < 3; i++) {
+      const name = CITIZEN_NAMES[Math.floor(rnd() * CITIZEN_NAMES.length)];
+      const kind = ['deliver', 'kill', 'visit'][i];
+      const key = 'cq' + i;
+      const def = kind === 'deliver'
+        ? { type: 'deliver', item: ['metal', 'crystal', 'chip'][Math.floor(rnd() * 3)], need: 2 + Math.floor(rnd() * 3), reward: { coins: 260 + Math.floor(rnd() * 180), crystals: 8 + Math.floor(rnd() * 10) }, desc: '' }
+        : kind === 'kill'
+          ? { type: 'kill', need: 3 + Math.floor(rnd() * 3), reward: { coins: 340 + Math.floor(rnd() * 200), crystals: 12 + Math.floor(rnd() * 12) }, desc: '' }
+          : { type: 'visit', need: 1, reward: { coins: 200 + Math.floor(rnd() * 140), crystals: 8 }, desc: '' };
+      ensureCityQuest(p.id, key, def);
+      this.npcs.push({
+        kind: 'citizen', name, cqKey: key,
+        char: charForRoles(CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)].id),
+        x: cx - 8 - rnd() * 10, y: cy + 4 + rnd() * 12, color: '#9fdcff',
+      });
+    }
+    // перехожі (натовп)
+    const nWalkers = 34 + Math.floor(rnd() * 22);
+    for (let i = 0; i < nWalkers; i++) {
+      const role = CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)];
+      this.npcs.push({
+        kind: 'walker', name: '', char: charForRoles(role.id),
+        x: cx - 20 + rnd() * 40, y: cy - 20 + rnd() * 40,
+        walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
+        tint: p.faction === 'Пірати Пустоти' ? '#e8a8a0' : (rnd() < 0.12 ? NATION_TINT[p.faction] || null : null),
+      });
+    }
+
+    // ---------- АВТО ----------
+    const nCars = 18 + Math.floor(rnd() * 12);
+    for (let i = 0; i < nCars; i++) {
+      const rt = roadTiles[Math.floor(rnd() * roadTiles.length)];
+      this.cars.push({
+        x: rt.x + 0.5, y: rt.y + 0.5, dx: 1, dy: 0,
+        speed: 1.6 + rnd() * 1.6,
+        color: CAR_COLORS[Math.floor(rnd() * CAR_COLORS.length)],
+        waitT: 0,
+      });
+    }
+
     // ресурсні вузли
-    for (let n = 0; n < 26; n++) {
-      const x = 2 + Math.floor(rnd() * (MAP - 4));
-      const y = 2 + Math.floor(rnd() * (MAP - 4));
-      if (tiles[y * MAP + x] !== 0) continue;
+    for (let n = 0; n < 40; n++) {
+      const x = 6 + Math.floor(rnd() * (MAP - 12));
+      const y = 6 + Math.floor(rnd() * (MAP - 12));
+      if (tiles[y * MAP + x] !== 0 && tiles[y * MAP + x] !== 4) continue;
       const good = rnd() < 0.6 ? 'crystal' : 'metal';
       this.nodes.push({ x: x + 0.5, y: y + 0.5, good, amount: 3 + Math.floor(rnd() * 4) });
     }
 
-    // вороги (піратські дрони)
-    const eCount = p.danger * 2;
+    // вороги (піратські дрони) — більше на великих вулицях + біля зламаних турелей
+    const eCount = p.danger * 4 + this.turrets.filter(t => t.broken).length * 2;
     for (let e = 0; e < eCount; e++) {
       let x = 0, y = 0, ok = false;
       for (let tr = 0; tr < 40 && !ok; tr++) {
-        x = 3 + Math.floor(rnd() * (MAP - 6));
-        y = 3 + Math.floor(rnd() * (MAP - 6));
-        if (tiles[y * MAP + x] === 0 && Math.hypot(x - cx, y - cy) > 7) ok = true;
+        x = 10 + Math.floor(rnd() * (MAP - 20));
+        y = 10 + Math.floor(rnd() * (MAP - 20));
+        const t = tiles[y * MAP + x];
+        if ((t === 0 || t === 3 || t === 4) && Math.hypot(x - cx, y - cy) > 12) ok = true;
       }
       if (!ok) continue;
       this.enemies.push({
@@ -273,7 +515,7 @@ export class IsoWorld {
         hp: 30 + p.danger * 20, hpMax: 30 + p.danger * 20,
         dmg: 6 + p.danger * 3,
         speed: 1.5 + p.danger * 0.16,
-        aggro: 5.5 + p.danger * 0.4,
+        aggro: 6.5 + p.danger * 0.4,
         atkCd: 0, wanderT: rnd() * 3, dir: { x: 0, y: 0 },
         homeX: x + 0.5, homeY: y + 0.5, bob: rnd() * 6,
         flash: 0, dead: false,
@@ -288,8 +530,12 @@ export class IsoWorld {
     this.active = true;
     this.t = 0;
 
-    toast(`${p.name} · ${p.station} — знайдіть космодром і станцію`, 3600);
+    toast(`${p.name} · ${p.station} — місто ${this.archName()} · шип'ярд і крамниця біля космодрому`, 4200);
     save();
+  }
+
+  archName() {
+    return { grid: 'квадратне', radial: 'променеве', twin: 'подвійне', delta: 'дельта' }[this.archetype] || 'старе';
   }
 
   questGiverName(p) {
@@ -305,7 +551,7 @@ export class IsoWorld {
   }
   blocked(x, y) { return this.tileAt(x, y) === 1; }
 
-  // ---------------- оновлення ----------------
+  // ================= ОНОВЛЕННЯ =================
   update(dt) {
     if (!this.active) return;
     this.t += dt;
@@ -328,12 +574,11 @@ export class IsoWorld {
         const ny = this.player.y + dy * sp;
         if (!this.blocked(nx, this.player.y)) this.player.x = nx;
         if (!this.blocked(this.player.x, ny)) this.player.y = ny;
-        // напрямок і фаза ходьби героя легенди
         this.walkPhase += dt * 9;
         const vert = dx + dy, horiz = dx - dy;
         this.heroDir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
       } else if (this.walkPhase % 1 !== 0) {
-        this.walkPhase = 0;   // стоїть — перша фаза
+        this.walkPhase = 0;
       }
       this.fireCd -= dt;
       if ((this.keys['Space'] || this.keys['KeyF'] || TouchState.fire) && this.fireCd <= 0) this.tryFire();
@@ -349,6 +594,83 @@ export class IsoWorld {
       }
     }
 
+    // ---------- ПЕРЕХОЖІ ----------
+    for (const n of this.npcs) {
+      if (n.kind !== 'walker') continue;
+      n.walkT += dt * (Math.hypot(n.vx, n.vy) > 0.05 ? 4.5 : 1.2);
+      n.wanderT -= dt;
+      if (n.wanderT <= 0) {
+        n.wanderT = 1.6 + Math.random() * 2.8;
+        const a = Math.random() * Math.PI * 2;
+        const go = Math.random() < 0.75;
+        n.vx = go ? Math.cos(a) * 0.55 : 0;
+        n.vy = go ? Math.sin(a) * 0.55 : 0;
+      }
+      if (n.vx || n.vy) {
+        const sp = 1.15 * dt;
+        const nx = n.x + n.vx * sp, ny = n.y + n.vy * sp;
+        const t = this.tileAt(nx, ny);
+        if ((t === 0 || t === 3 || t === 4) && Math.abs(nx - this.cx) < 40 && Math.abs(ny - this.cy) < 40) {
+          n.x = nx; n.y = ny;
+        } else { n.wanderT = 0; }
+        const vert = n.vx + n.vy, horiz = n.vx - n.vy;
+        n.dir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
+      }
+    }
+
+    // ---------- АВТО ----------
+    for (const c of this.cars) {
+      if (c.waitT > 0) { c.waitT -= dt; continue; }
+      const sp = c.speed * dt;
+      const nx = c.x + c.dx * sp, ny = c.y + c.dy * sp;
+      const t = this.tileAt(nx, ny);
+      if (t === 3) { c.x = nx; c.y = ny; }
+      else {
+        // розворот на перехресті: вибираємо напрямок серед дорожніх сусідів
+        const opts = [];
+        for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          if (this.tileAt(Math.floor(c.x) + ox, Math.floor(c.y) + oy) === 3) opts.push([ox, oy]);
+        }
+        if (opts.length) {
+          // перевага прямо
+          const straight = opts.find(([ox, oy]) => ox === c.dx && oy === c.dy);
+          const pick = (straight && Math.random() < 0.7) ? straight : opts[Math.floor(Math.random() * opts.length)];
+          c.dx = pick[0]; c.dy = pick[1];
+          c.x = Math.floor(c.x) + 0.5 + c.dx * 0.1;
+          c.y = Math.floor(c.y) + 0.5 + c.dy * 0.1;
+        } else {
+          c.dx = -c.dx; c.dy = -c.dy;
+          c.waitT = 0.4;
+        }
+      }
+    }
+
+    // ---------- ТУРЕЛІ: оборона міста ----------
+    for (const t of this.turrets) {
+      if (t.broken) continue;
+      t.cd -= dt;
+      if (t.cd <= 0) {
+        let best = null, bd = Infinity;
+        for (const e of this.enemies) {
+          if (e.dead) continue;
+          const d = Math.hypot(e.x - t.x, e.y - t.y);
+          if (d < 7.5 && d < bd) { bd = d; best = e; }
+        }
+        if (best) {
+          t.cd = 1.1;
+          best.hp -= 16;
+          best.flash = 0.2;
+          this.tracers.push({ x1: t.x, y1: t.y, x2: best.x, y2: best.y, t: 0.14 });
+          if (best.hp <= 0) this.killEnemy(best, true);
+        }
+      }
+    }
+    for (let i = this.tracers.length - 1; i >= 0; i--) {
+      this.tracers[i].t -= dt;
+      if (this.tracers[i].t <= 0) this.tracers.splice(i, 1);
+    }
+
+    // ---------- ДРОНИ ----------
     for (const e of this.enemies) {
       if (e.dead) continue;
       e.atkCd -= dt;
@@ -376,8 +698,8 @@ export class IsoWorld {
         }
         const sp = e.speed * 0.5 * dt;
         const nx = e.x + e.dir.x * sp, ny = e.y + e.dir.y * sp;
-        if (!this.blocked(nx, e.y) && Math.hypot(nx - e.homeX, ny - e.homeY) < 6) e.x = nx;
-        if (!this.blocked(e.x, ny) && Math.hypot(e.x - e.homeX, ny - e.homeY) < 6) e.y = ny;
+        if (!this.blocked(nx, e.y) && Math.hypot(nx - e.homeX, ny - e.homeY) < 7) e.x = nx;
+        if (!this.blocked(e.x, ny) && Math.hypot(e.x - e.homeX, ny - e.homeY) < 7) e.y = ny;
       }
     }
 
@@ -423,7 +745,7 @@ export class IsoWorld {
     }
   }
 
-  killEnemy(e) {
+  killEnemy(e, byTurret = false) {
     e.dead = true;
     const p = this.planet;
     const coins = 15 + Math.floor(Math.random() * 25) + p.danger * 8;
@@ -431,16 +753,24 @@ export class IsoWorld {
     G.kills.total++;
     G.kills.byPlanet[p.id] = (G.kills.byPlanet[p.id] || 0) + 1;
     checkKillQuests(p.id);
-    addXp(10 + p.danger * 6);
+    // міські kill-квести
+    const qs = cityQuestsOf(p.id);
+    for (const key of Object.keys(qs)) {
+      const st = qs[key];
+      if (st.type === 'kill' && st.state === 'active' && st.progress < st.need) st.progress++;
+    }
+    questProgress('sq_mord', 1);
+    questProgress('nq3', 1);
+    if (!byTurret) addXp(10 + p.danger * 6);
     const roll = Math.random();
     if (roll < 0.35) addInv('crystal', 1 + Math.floor(Math.random() * 2));
     else if (roll < 0.55) addInv('battery', 1);
     else if (roll < 0.65) addInv('medkit', 1);
-    toast(`ДРОН ЗНИЩЕНО — +${coins} монет`, 2200, 'good');
+    toast(`ДРОН ЗНИЩЕНО${byTurret ? ' ТУРЕЛЛЮ' : ''} — +${coins} монет`, 2200, 'good');
     save();
   }
 
-  // ---------------- взаємодія ----------------
+  // ================= ВЗАЄМОДІЯ =================
   nearestInteract() {
     const px = this.player.x, py = this.player.y;
     const cand = [];
@@ -448,13 +778,17 @@ export class IsoWorld {
       cand.push({ type: 'building', obj: b, d: Math.hypot(px - b.x - 0.5, py - b.y - 0.5) });
     }
     for (const n of this.npcs) {
+      if (n.kind === 'walker') continue;
       cand.push({ type: 'npc', obj: n, d: Math.hypot(px - n.x, py - n.y) });
+    }
+    for (const t of this.turrets) {
+      if (t.broken) cand.push({ type: 'turret', obj: t, d: Math.hypot(px - t.x, py - t.y) });
     }
     for (const nd of this.nodes) {
       if (nd.amount > 0) cand.push({ type: 'node', obj: nd, d: Math.hypot(px - nd.x, py - nd.y) });
     }
     cand.sort((a, b) => a.d - b.d);
-    return cand[0] && cand[0].d < 1.7 ? cand[0] : null;
+    return cand[0] && cand[0].d < 1.9 ? cand[0] : null;
   }
 
   updatePrompt() {
@@ -466,10 +800,18 @@ export class IsoWorld {
       const b = near.obj;
       if (b.kind === 'pad') prompt(`<span class="pk">E</span> ЗЛІТ — ПОВЕРНУТИСЬ У КОСМОС`);
       else if (b.kind === 'terminal') prompt(`<span class="pk">E</span> ТОРГОВИЙ ТЕРМІНАЛ`);
+      else if (b.kind === 'shipyard') prompt(`<span class="pk">E</span> ШИП'ЯРД — КУПИТИ КОРАБЕЛЬ`);
+      else if (b.kind === 'parts') prompt(`<span class="pk">E</span> КРАМНИЦЯ ЗАПЧАСТИН`);
       else if (b.kind === 'beacon') prompt(`<span class="pk">E</span> ${p.beacon || 'ШТАБ-ТЕРМІНАЛ'} · СКАНУВАННЯ`);
     } else if (near.type === 'npc') {
       const n = near.obj;
-      prompt(`<span class="pk">E</span> ${n.kind === 'chief' ? 'Доповісти' : 'Говорити'} · ${n.name}`);
+      if (n.kind === 'chief') prompt(`<span class="pk">E</span> Доповісти · ${n.name}`);
+      else if (n.kind === 'passenger') prompt(`<span class="pk">E</span> Пасажир ${n.name} → ${planetById(n.target)?.name || '???'}`);
+      else if (n.kind === 'nasa') prompt(`<span class="pk">E</span> Агентка НАСА · розмова`);
+      else if (n.kind === 'citizen') prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
+      else prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
+    } else if (near.type === 'turret') {
+      prompt(`<span class="pk">E</span> РЕМОНТ ТУРЕЛІ · 2 метали`);
     } else if (near.type === 'node') {
       const g = GOODS[near.obj.good];
       prompt(`<span class="pk">E</span> ЗІБРАТИ · ${g.name} (${near.obj.amount})`);
@@ -490,7 +832,21 @@ export class IsoWorld {
         });
       } else if (b.kind === 'terminal') {
         openPanel('trade');
+      } else if (b.kind === 'shipyard') {
+        openPanel('ships');
+      } else if (b.kind === 'parts') {
+        openPanel('trade');
       } else if (b.kind === 'beacon') {
+        // visit-квести: сканування маяка
+        const qs = cityQuestsOf(p.id);
+        for (const key of Object.keys(qs)) {
+          const st = qs[key];
+          if (st.type === 'visit' && st.state === 'active' && st.progress < 1) {
+            st.progress = 1;
+            toast('МІСЬКИЙ КВЕСТ: маяк проскановано — поверніться до містянина', 3200, 'good');
+            save();
+          }
+        }
         const res = interactMain(p.id, 'beacon');
         if (res) Bus.emit('dialog', res);
         else {
@@ -509,6 +865,43 @@ export class IsoWorld {
       } else if (n.kind === 'quest') {
         const res = sideDialog(p.id);
         if (res) Bus.emit('dialog', res);
+      } else if (n.kind === 'nasa') {
+        const res = nasaDialog();
+        if (res) Bus.emit('dialog', res);
+      } else if (n.kind === 'passenger') {
+        if (passengerActive()) {
+          Bus.emit('dialog', {
+            title: n.name,
+            text: '«У вас уже хтось їде. Загляньте після доставки.»',
+            actions: [{ label: 'Закрити', act: 'close' }],
+          });
+        } else {
+          Bus.emit('dialog', {
+            title: `${n.name} · пасажир`,
+            text: `${n.want}\n\nОплата: ${n.reward} монет на місці.`,
+            actions: [
+              { label: `Взяти пасажира (+${n.reward})`, act: 'accept-taxi', data: { name: n.name, from: p.id, target: n.target, reward: n.reward, xp: n.xp } },
+              { label: 'Відмовити', act: 'close' },
+            ],
+          });
+        }
+      } else if (n.kind === 'citizen') {
+        this.citizenDialog(p, n);
+      }
+    } else if (near.type === 'turret') {
+      const t = near.obj;
+      if (invCount('metal') >= 2) {
+        t.broken = false;
+        addInv('metal', -2);
+        addXp(30);
+        toast('ТУРЕЛЮ ВІДРЕМОНТОВАНО — тепер вона береже місто', 3600, 'good');
+        save();
+      } else {
+        Bus.emit('dialog', {
+          title: 'Зламана турель',
+          text: 'Оборона міста вибула з ладу. Для ремонту потрібно 2 метали — принесіть і турель знову стрілятиме в дронів.',
+          actions: [{ label: 'Закрити', act: 'close' }],
+        });
       }
     } else if (near.type === 'node') {
       const nd = near.obj;
@@ -520,7 +913,56 @@ export class IsoWorld {
     }
   }
 
-  // ---------------- рендер ----------------
+  citizenDialog(p, n) {
+    const st = cityQuestsOf(p.id)[n.cqKey];
+    if (st && st.state === 'offer') {
+      const desc = st.type === 'deliver'
+        ? `Принесіть ${st.need} × ${GOODS[st.item].name}.`
+        : st.type === 'kill'
+          ? `Усе біду чинять дрони — знищіть ${st.need} штуки в нашому місті.`
+          : `Пройдіть до міського маяка і проскануйте його [E].`;
+      Bus.emit('dialog', {
+        title: `${n.name} · мешканець`,
+        text: `«${desc}»\n\nВинагорода: ${st.reward.coins} монет + ${st.reward.crystals} кристалів.`,
+        actions: [
+          { label: 'Допомогти', act: 'accept-cq', data: { planetId: p.id, key: n.cqKey } },
+          { label: 'Пізніше', act: 'close' },
+        ],
+      });
+      return;
+    }
+    if (st && st.state === 'active') {
+      const prog = st.type === 'deliver'
+        ? `у трюмі: ${invCount(st.item)}/${st.need}`
+        : st.type === 'kill' ? `дронів знищено: ${st.progress}/${st.need}` : 'маяк: чекаємо сканування';
+      Bus.emit('dialog', {
+        title: `${n.name} · мешканець`,
+        text: `«${st.type === 'visit' ? 'Там маяк — він зберігає все.' : 'Чекаю на тебе.'}» (${prog})`,
+        actions: [
+          { label: 'Здати завдання', act: 'complete-cq', data: { planetId: p.id, key: n.cqKey } },
+          { label: 'Закрити', act: 'close' },
+        ],
+      });
+      return;
+    }
+    if (st && st.state === 'done') {
+      Bus.emit('dialog', {
+        title: `${n.name} · мешканець`,
+        text: '«Дякую ще раз. Місто тебе запам’ятало.»',
+        actions: [{ label: 'Закрити', act: 'close' }],
+      });
+      return;
+    }
+    // проста балачка
+    const line = SMALL_TALK[Math.floor(Math.random() * SMALL_TALK.length)];
+    Bus.emit('dialog', {
+      title: `${n.name} · мешканець`,
+      text: `«${line}»`,
+      actions: [{ label: 'Закрити', act: 'close' }],
+    });
+  }
+
+  // ================= РЕНДЕР =================
   resize() {
     const c = this.canvas;
     if (c.width !== window.innerWidth * 2 || c.height !== window.innerHeight * 2) {
@@ -540,14 +982,13 @@ export class IsoWorld {
     const ox = W / 2 - camX;
     const oy = H / 2 - camY - 40 * scale;
 
-    // небо/фон — кольоровий градієнт планети
+    // небо/фон
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, '#04070f');
     sky.addColorStop(0.55, '#060b18');
     sky.addColorStop(1, b.hazard === 'void' ? '#0a1226' : '#0a1220');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, H);
-    // атмосферне сяйво кольору планети
     const glow = ctx.createRadialGradient(W / 2, H * 0.28, 0, W / 2, H * 0.28, W * 0.6);
     glow.addColorStop(0, this.hexA(this.planet.tint, 0.10));
     glow.addColorStop(1, 'rgba(0,0,0,0)');
@@ -555,7 +996,7 @@ export class IsoWorld {
     ctx.fillRect(0, 0, W, H);
 
     const vpX = (this.player.x + this.player.y) / 2;
-    const R = 26;
+    const R = 30;
 
     // земля
     for (let x = 0; x < MAP; x++) {
@@ -566,12 +1007,14 @@ export class IsoWorld {
       }
     }
 
-    // об'єкти — за порядком глибини
+    // об'єкти за глибиною
     const objs = [];
     for (const bd of this.buildings) objs.push({ z: bd.x + bd.y, kind: 'b', o: bd });
     for (const h of this.houses) objs.push({ z: h.x + h.y, kind: 'h', o: h });
     for (const r of this.rocks) objs.push({ z: r.x + r.y, kind: 'r', o: r });
     for (const d of this.decor) objs.push({ z: d.x + d.y, kind: 'd', o: d });
+    for (const t of this.turrets) objs.push({ z: t.x + t.y, kind: 't', o: t });
+    for (const c of this.cars) objs.push({ z: c.x + c.y, kind: 'c', o: c });
     for (const n of this.npcs) objs.push({ z: n.x + n.y, kind: 'n', o: n });
     for (const nd of this.nodes) if (nd.amount > 0) objs.push({ z: nd.x + nd.y, kind: 'nd', o: nd });
     for (const e of this.enemies) if (!e.dead) objs.push({ z: e.x + e.y, kind: 'e', o: e });
@@ -582,10 +1025,24 @@ export class IsoWorld {
       else if (it.kind === 'h') this.drawHouse(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'r') this.drawProp(ctx, it.o, ox, oy, scale, 1.15);
       else if (it.kind === 'd') this.drawProp(ctx, it.o, ox, oy, scale, 1);
+      else if (it.kind === 't') this.drawTurret(ctx, it.o, ox, oy, scale);
+      else if (it.kind === 'c') this.drawCar(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'n') this.drawNpc(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'nd') this.drawNode(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'e') this.drawEnemy(ctx, it.o, ox, oy, scale);
       else this.drawPlayer(ctx, it.o, ox, oy, scale);
+    }
+
+    // трасери турелей
+    for (const tr of this.tracers) {
+      const a = this.tileScreen(tr.x1, tr.y1, ox, oy, scale);
+      const b2 = this.tileScreen(tr.x2, tr.y2, ox, oy, scale);
+      ctx.strokeStyle = `rgba(124,224,255,${Math.max(0, tr.t / 0.14)})`;
+      ctx.lineWidth = 2 * scale;
+      ctx.beginPath();
+      ctx.moveTo(a.sx, a.sy - 12 * scale);
+      ctx.lineTo(b2.sx, b2.sy - 10 * scale);
+      ctx.stroke();
     }
 
     if (this.player.flash > 0) {
@@ -614,10 +1071,8 @@ export class IsoWorld {
     const tw = TW * scale, th = TH * scale;
 
     if (t === 1) {
-      // гора/блок: м'яке плато з градієнтом (без грубих кубів)
       const h = 16 + sh * 14;
       const top = b.rock;
-      // лівий схил
       let g = ctx.createLinearGradient(sx, sy, sx, sy + th / 2 + h);
       g.addColorStop(0, this.hexA(top, 1));
       g.addColorStop(1, this.hexA(top, 0.45));
@@ -629,7 +1084,6 @@ export class IsoWorld {
       ctx.lineTo(sx, sy + th / 2 + th / 2);
       ctx.closePath();
       ctx.fill();
-      // правий схил
       ctx.fillStyle = this.hexA(top, 0.7);
       ctx.beginPath();
       ctx.moveTo(sx, sy + th / 2 - h);
@@ -638,19 +1092,19 @@ export class IsoWorld {
       ctx.lineTo(sx, sy + th / 2 + th / 2);
       ctx.closePath();
       ctx.fill();
-      // верхівка
       ctx.fillStyle = lighten(top, 0.72);
       ctx.beginPath();
-      ctx.moveTo(sx, sy + th / 2 - h - th / 2 + th / 2);
       ctx.ellipse(sx, sy + th / 2 - h, tw / 2, th / 2, 0, 0, Math.PI * 2);
       ctx.fill();
       return;
     }
 
-    // ґрунт / небезпека — 3 відтінки замість шахівниці
     let color;
     if (t === 2) color = b.hazard;
+    else if (t === 3) color = '#2e3644';                  // асфальт
+    else if (t === 4) color = lighten(b.groundA, 0.55);   // тротуар
     else color = sh < 0.4 ? b.groundA : sh < 0.78 ? lighten(b.groundA, 0.82) : b.groundB;
+
     if (t === 2) {
       const pulse = 0.75 + Math.sin(this.t * 2.4 + sh * 7) * 0.25;
       ctx.globalAlpha = pulse;
@@ -664,20 +1118,26 @@ export class IsoWorld {
     ctx.closePath();
     ctx.fill();
     ctx.globalAlpha = 1;
-    if (t !== 2 && sh > 0.9) {
+
+    // розмітка дороги
+    if (t === 3) {
+      const rd = this.roadDir[y * MAP + x];
+      ctx.fillStyle = 'rgba(240,225,140,0.55)';
+      if (rd & 1) ctx.fillRect(sx - 6 * scale, sy + th / 2 - 0.9 * scale, 12 * scale, 1.8 * scale);
+      if (rd & 2) ctx.fillRect(sx - 0.9 * scale, sy + th / 2 - 6 * scale, 1.8 * scale, 12 * scale);
+    }
+    if (t !== 2 && t !== 3 && sh > 0.9) {
       ctx.fillStyle = b.decor;
       ctx.fillRect(sx - 2 * scale, sy + th * 0.42, 4 * scale, 4 * scale);
     }
   }
 
-  // спрайтова будівля (сет legend/Kenney)
   drawHouse(ctx, h, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(h.x, h.y, ox, oy, scale);
     const spr = tinted(h.name, this.planet);
     if (!spr) return;
     const w = spr.width * SPR * scale;
     const hh = spr.height * SPR * scale;
-    // тінь
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.beginPath();
     ctx.ellipse(sx, sy + TH * scale * 0.45, w * 0.36, TH * scale * 0.42, 0, 0, Math.PI * 2);
@@ -695,6 +1155,68 @@ export class IsoWorld {
     ctx.drawImage(spr, sx - w / 2, sy - hh + TH * scale * 0.5, w, hh);
   }
 
+  drawTurret(ctx, t, ox, oy, scale) {
+    const { sx, sy } = this.tileScreen(t.x, t.y, ox, oy, scale);
+    const spr = turretSprite(t.model, this.planet);
+    const S = 52 * scale;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + 3 * scale, S * 0.3, TH * scale * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (!t.broken) {
+      // миготливий маркер активної турелі
+      const pulse = 0.5 + Math.sin(this.t * 3 + t.x) * 0.3;
+      ctx.strokeStyle = `rgba(124,224,255,${pulse * 0.6})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 3 * scale, S * 0.42, TH * scale * 0.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    if (spr) {
+      ctx.drawImage(spr, sx - S / 2, sy - S + 6 * scale, S, S);
+    } else {
+      ctx.fillStyle = t.broken ? '#666' : '#3a465e';
+      ctx.fillRect(sx - 6 * scale, sy - 16 * scale, 12 * scale, 16 * scale);
+    }
+    if (t.broken) {
+      ctx.fillStyle = 'rgba(255,90,78,0.9)';
+      ctx.font = `700 ${11 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('ЗАЛАМОВАНА', sx, sy - S - 4 * scale);
+    }
+  }
+
+  drawCar(ctx, c, ox, oy, scale) {
+    const { sx, sy } = this.tileScreen(c.x, c.y, ox, oy, scale);
+    // напрямок на екрані: ізо-проєкція вектора (dx,dy)
+    const vx = (c.dx - c.dy), vy = (c.dx + c.dy) * 0.5;
+    const ang = Math.atan2(vy, vx);
+    const L = 17 * scale, Wd = 8.5 * scale;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.rotate(ang);
+    // тінь
+    ctx.fillStyle = 'rgba(0,0,0,0.32)';
+    ctx.beginPath();
+    ctx.ellipse(0, 2.5 * scale, L * 0.55, Wd * 0.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // корпус
+    ctx.fillStyle = c.color;
+    ctx.beginPath();
+    ctx.roundRect(-L / 2, -Wd / 2, L, Wd, 2.4 * scale);
+    ctx.fill();
+    // дах/скло
+    ctx.fillStyle = 'rgba(20,30,48,0.85)';
+    ctx.beginPath();
+    ctx.roundRect(-L * 0.16, -Wd / 2 + 1.2 * scale, L * 0.42, Wd - 2.4 * scale, 1.6 * scale);
+    ctx.fill();
+    // фари
+    ctx.fillStyle = '#fff2c0';
+    ctx.fillRect(L / 2 - 1.6 * scale, -Wd / 2 + 1 * scale, 1.6 * scale, 1.6 * scale);
+    ctx.fillRect(L / 2 - 1.6 * scale, Wd / 2 - 2.6 * scale, 1.6 * scale, 1.6 * scale);
+    ctx.restore();
+  }
+
   drawBuilding(ctx, bd, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(bd.x, bd.y, ox, oy, scale);
     const tw = TW * scale, th = TH * scale;
@@ -705,47 +1227,66 @@ export class IsoWorld {
       ctx.translate(sx, sy + th / 2);
       ctx.fillStyle = '#14243e';
       ctx.beginPath();
-      ctx.ellipse(0, 0, tw * 0.8, th * 0.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, tw * 0.9, th * 0.9, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = `rgba(63,214,238,${0.5 + Math.sin(this.t * 2.2) * 0.3})`;
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(0, 0, tw * 0.6, th * 0.6, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, tw * 0.65, th * 0.65, 0, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = 'rgba(124,224,255,0.85)';
-      ctx.font = `700 ${13 * scale}px "Segoe UI", sans-serif`;
+      ctx.font = `700 ${14 * scale}px "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
       ctx.fillText('H', 0, 6 * scale);
       ctx.restore();
+      this.label(ctx, 'КОСМОДРОМ', sx, sy - 26 * scale, scale);
       return;
     }
 
-    if (bd.kind === 'terminal') {
-      // торговий термінал: стела з голографом
+    if (bd.kind === 'terminal' || bd.kind === 'parts') {
       const Hh = 34 * scale;
+      const accent = bd.kind === 'parts' ? '#ffc27c' : '#3fd6ee';
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
       ctx.beginPath();
       ctx.ellipse(sx, sy + th / 2, tw * 0.3, th * 0.3, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#1e4e5e';
+      ctx.fillStyle = bd.kind === 'parts' ? '#5e4a2e' : '#1e4e5e';
       ctx.beginPath();
-      ctx.roundRect(sx - 7 * scale, sy - Hh, 14 * scale, Hh + th * 0.4, 3 * scale);
+      ctx.roundRect(sx - 8 * scale, sy - Hh, 16 * scale, Hh + th * 0.4, 3 * scale);
       ctx.fill();
       const pulse = 0.6 + Math.sin(this.t * 3) * 0.3;
-      ctx.fillStyle = `rgba(63,214,238,${pulse})`;
+      ctx.fillStyle = this.hexA(accent, pulse);
       ctx.beginPath();
-      ctx.roundRect(sx - 4.5 * scale, sy - Hh + 4 * scale, 9 * scale, 12 * scale, 2 * scale);
+      ctx.roundRect(sx - 5 * scale, sy - Hh + 4 * scale, 10 * scale, 12 * scale, 2 * scale);
       ctx.fill();
-      ctx.fillStyle = 'rgba(216,230,247,0.9)';
-      ctx.font = `600 ${10 * scale}px "Segoe UI", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(bd.label, sx, sy - Hh - 10 * scale);
+      this.label(ctx, bd.label, sx, sy - Hh - 10 * scale, scale);
+      return;
+    }
+
+    if (bd.kind === 'shipyard') {
+      // ангар шип'ярда: великий, з голографічним кораблем над дахом
+      const spr = tinted('bld_ind_hangar_0', this.planet) || tinted('bld_hangar_0', this.planet);
+      if (spr) {
+        const w = spr.width * SPR * scale * 1.5;
+        const hh = spr.height * SPR * scale * 1.5;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + TH * scale * 0.5, w * 0.34, TH * scale * 0.5, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.drawImage(spr, sx - w / 2, sy - hh + TH * scale * 0.6, w, hh);
+      }
+      const pulse = 0.5 + Math.sin(this.t * 2.4) * 0.3;
+      ctx.strokeStyle = `rgba(255,215,110,${pulse})`;
+      ctx.lineWidth = 2.4 * scale;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy - 44 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      this.label(ctx, bd.label, sx, sy - 62 * scale, scale);
       return;
     }
 
     // маяк/врата: золоте кільце з променем
     const R = 20 * scale;
-    const gold = this.planet.beacon ? '#ffd76e' : '#ffd76e';
     const pulse = 0.55 + Math.sin(this.t * 2.2) * 0.3;
     ctx.save();
     ctx.translate(sx, sy - 14 * scale);
@@ -759,7 +1300,6 @@ export class IsoWorld {
     ctx.beginPath();
     ctx.ellipse(0, 0, R * 0.62, R * 0.95, 0, 0, Math.PI * 2);
     ctx.stroke();
-    // промінь у небо
     const beam = ctx.createLinearGradient(0, -90 * scale, 0, 0);
     beam.addColorStop(0, 'rgba(255,215,110,0)');
     beam.addColorStop(1, `rgba(255,215,110,${0.35 + pulse * 0.25})`);
@@ -772,43 +1312,85 @@ export class IsoWorld {
     ctx.closePath();
     ctx.fill();
     ctx.restore();
+    this.label(ctx, bd.label, sx, sy - 104 * scale, scale);
+  }
+
+  label(ctx, text, sx, sy, scale) {
     ctx.fillStyle = 'rgba(216,230,247,0.9)';
     ctx.font = `600 ${10 * scale}px "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(bd.label, sx, sy - 104 * scale);
+    ctx.fillText(text, sx, sy);
   }
 
   drawNpc(ctx, n, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(n.x, n.y, ox, oy, scale);
-    const FR = npcFrames();
-    // роль → палітра legend: вартовий (chief), медик (quest), торговка
-    const role = n.kind === 'chief' ? 'guard' : n.kind === 'quest' ? 'medic' : 'trader';
-    const frames = FR[role] || FR.trader;
-    const ph = Math.floor(this.t * 2 + n.x) % 2;
-    this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, n.name, false);
+    if (n.kind === 'walker') {
+      // кадри ходьби Quaternius
+      const ph = Math.floor(n.walkT) % 4;
+      const frame = tintedNpcFrame(n.char, n.dir || 'F', ph, n.tint);
+      if (!frame) return;
+      const D = 34 * scale;
+      ctx.imageSmoothingEnabled = true;
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 2 * scale, 8 * scale, 4 * scale, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.drawImage(frame, sx - D / 2, sy - D + 6 * scale, D, D);
+      return;
+    }
+    // рольові NPC: чоловічок legend (chief/quest) або Quaternius (nasa/passenger)
+    if (n.kind === 'nasa' || n.kind === 'passenger') {
+      const ph = Math.floor(this.t * 1.6 + n.x) % 4;
+      const frame = tintedNpcFrame(n.char || 'Suit_Male', 'F', ph, n.tint || null);
+      if (frame) {
+        const D = 38 * scale;
+        ctx.fillStyle = 'rgba(0,0,0,0.3)';
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 3 * scale, 9 * scale, 4.4 * scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.imageSmoothingEnabled = true;
+        ctx.drawImage(frame, sx - D / 2, sy - D + 7 * scale, D, D);
+      }
+    } else {
+      const FR = npcFrames();
+      const role = n.kind === 'chief' ? 'guard' : n.kind === 'quest' ? 'medic' : 'trader';
+      const frames = FR[role] || FR.trader;
+      const ph = Math.floor(this.t * 2 + n.x) % 2;
+      this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, null, false);
+    }
+    // ім'я/маркер
+    if (n.kind === 'passenger') {
+      ctx.fillStyle = '#ffd76e';
+      ctx.font = `700 ${13 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText('!', sx, sy - 44 * scale);
+    }
+    if (n.kind === 'nasa') {
+      this.label(ctx, 'НАСА', sx, sy - 42 * scale, scale);
+    }
+    if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen')) {
+      this.label(ctx, n.name, sx, sy - 40 * scale, scale);
+    }
   }
 
   drawPlayer(ctx, pl, ox, oy, scale) {
     const { sx, sy } = this.tileScreen(pl.x, pl.y, ox, oy, scale);
     const FR = heroFrames();
-    // під час пострілу — поза з зброєю (як у legend), інакше ходьба/стоп
     const firing = this.fireCd > 0.32;
     const idx = firing ? 5 : (Math.floor(this.walkPhase) % 4);
     this.drawLegendHuman(ctx, sx, sy, FR, this.heroDir, idx, scale, null, true);
   }
 
-  /* Чоловічок «Легенда з Київа»: 16-бітовий герой legend (оливкова куртка,
-     джинси, рюкзак). Спрайт 64x64, тіло ~30px, ноги на y=58. */
+  /* Чоловічок «Легенда з Київа»: 16-бітовий герой legend */
   drawLegendHuman(ctx, sx, sy, frames, dir, ph, scale, name, isPlayer = false) {
     const arr = Array.isArray(frames) ? frames : (frames[dir] || frames.F);
     const c = arr[Math.max(0, Math.min(arr.length - 1, ph))];
-    const D = TW * scale * (64 / 30);   // тіло ≈ ширині тайла, як у legend
-    // тінь під ногами
+    const D = TW * scale * (64 / 30);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(sx, sy + 3 * scale, TW * scale * 0.2, TH * scale * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.imageSmoothingEnabled = false;   // чисті пікселі 16-бітового героя
+    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(c, sx - D / 2, sy - (58 / 64) * D, D, D);
     if (isPlayer) {
       ctx.strokeStyle = 'rgba(63,214,238,0.55)';
@@ -818,10 +1400,7 @@ export class IsoWorld {
       ctx.stroke();
     }
     if (name) {
-      ctx.fillStyle = 'rgba(216,230,247,0.85)';
-      ctx.font = `600 ${10 * scale}px "Segoe UI", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(name, sx, sy - (58 / 64) * D - 8 * scale);
+      this.label(ctx, name, sx, sy - (58 / 64) * D - 8 * scale, scale);
     }
   }
 
@@ -853,7 +1432,6 @@ export class IsoWorld {
     ctx.ellipse(sx, sy + 5 * scale, 8 * scale, 4 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
     const cy = sy - 16 * scale + bob;
-    // корпус дрона
     ctx.fillStyle = e.flash > 0 ? '#ff8a7a' : '#3a2434';
     ctx.beginPath();
     ctx.moveTo(sx, cy - 9 * scale);
@@ -878,3 +1456,7 @@ export class IsoWorld {
     ctx.fillRect(sx - w / 2, cy - 15 * scale, w * (e.hp / e.hpMax), 3 * scale);
   }
 }
+
+// npcFrames (legend-палітри) — лінива ініціалізація
+let NPC_FR = null;
+function npcFrames() { if (!NPC_FR) NPC_FR = buildNpcFrames(); return NPC_FR; }

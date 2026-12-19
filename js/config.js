@@ -3,7 +3,7 @@ export const CONFIG = {
   camera: { fov: 72, near: 0.1, far: 12000 },
   fog: { density: 0.00105 },
   flight: {
-    accel: 78,
+    accel: 34,              // повільна, плавна тяга — насолода космосом
     damping: 2.55,
     baseSpeed: 26,
     speedStep: 1.13,
@@ -25,7 +25,7 @@ export const CONFIG = {
     minZoomFactor: 0.42,    // closest dolly (fraction of fit distance)
     maxZoomFactor: 1.75,
   },
-  autopilot: { duration: 3.4 },
+  autopilot: { duration: 3.4, speed: 320, minS: 24, maxS: 160 },  // повільний кінематографічний автопілот
   sun: {
     distance: 5600,
     radius: 300,

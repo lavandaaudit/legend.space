@@ -2,11 +2,13 @@
 // LEGENDA SPACE — інтерфейс: HUD, панелі, меню, діалоги, тости
 // Мапа дев'яти галактик · Кодекс сюжету · Зоряні Ключі
 // ============================================================
-import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, GALAXIES, KEYS, ENDINGS, FACTIONS, EARTH_ID, TIPS, xpForLevel } from './data.js';
+import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, GALAXIES, KEYS, ENDINGS, FACTIONS, EARTH_ID, TIPS, xpForLevel,
+         SHIPS, NASA_QUESTS } from './data.js';
 import { G, Bus, planetById, distBetween, fuelCost, planetPos, priceBuy, priceSell, tradeBuy, tradeSell,
          buyWeapon, equipWeapon, refillAmmo, useMedkit, upgradeShip, repairShip, refuelFromInventory,
          shipFuelMax, shipHullMax, suitMax, cargoMax, cargoUsed, invCount, rankFor, xpNext,
-         mainStage, keysCount, keysScanCount, sideState, hasSave, wipeSave, newGame, loadGame } from './systems.js';
+         mainStage, keysCount, keysScanCount, sideState, hasSave, wipeSave, newGame, loadGame,
+         buyShip, selectShip, sellShip, shipById, ownedShips, cityQuestsOf, passengerActive } from './systems.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -116,6 +118,10 @@ export function showHelp() {
     <p>Дев'ять галактик, 54 світи, шість Зоряних Ключів і загублена Земля.
        Поселення на планетах — процедурні: теранські квартали, шахти, храми,
        крижані станції, піратські гнізда. Торгуйте, виконуйте завдання, збирайте ключі.</p>
+    <h3>МІСТА</h3>
+    <p>Міста великі й різні: дороги з авто, натовп, шип'ярд (купівля кораблів націй), крамниця запчастин, турелі оборони, пасажири-таксі, агентка НАСА. Говоріть з усима — у кожного своя історія і мініквест.</p>
+    <h3>КОСМОС</h3>
+    <p>Політ повільний і кінематографічний. Автопілот триває довго — вмикайте музику. На маршруті бувають піратські засідки, астероїдні потоки, кислотні шторми і чорні діри. Орбітальні станції: стикування [E] — торгівля, заправка, ремонт, шип'ярд. ПРОБІЛ/F у космосі — вогонь по піратах.</p>
     <h3>МУЗИКА</h3>
     <p>У грі є тільки музика — альбом LAVANDA SPACE MUSIC з YouTube. Кнопка АЛЬБОМ знизу праворуч вмикає/вимикає відтворення. Звукових ефектів у LEGENDA немає.</p>
   `);
@@ -148,7 +154,9 @@ export function hudUpdate() {
   hpFill.classList.toggle('low', G.player.hp < G.player.hpMax * 0.3);
   $('hud-coins').textContent = Math.floor(G.player.credits);
   $('hud-crystals').textContent = Math.floor(G.player.crystals);
-  $('hud-mode').textContent = inSpace ? `МАНДРІВНИК · КОСМОС · КЛЮЧІ ${keysCount()}/6` : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА';
+  const pas = passengerActive();
+  $('hud-mode').textContent = (inSpace ? `МАНДРІВНИК · КОСМОС · КЛЮЧІ ${keysCount()}/6` : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА')
+    + (pas ? ` · ТАКСІ: ${pas.name} → ${planetById(pas.target)?.name ?? '???'}` : '');
   const keysHint = $('hud-keys');
   if (keysHint) keysHint.textContent = inSpace
     ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · K — кодекс · ESC — меню'
@@ -192,6 +200,7 @@ function renderPanel() {
   else if (tab === 'inv') body.innerHTML = tplInv();
   else if (tab === 'quests') body.innerHTML = tplQuests();
   else if (tab === 'ship') body.innerHTML = tplShip();
+  else if (tab === 'ships') body.innerHTML = tplShips();
   else if (tab === 'profile') body.innerHTML = tplProfile();
   else if (tab === 'codex') body.innerHTML = tplCodex();
   bindPanel(body);
@@ -394,6 +403,7 @@ function tplInv() {
 // ---------- ЗАВДАННЯ ----------
 function tplQuests() {
   const st = mainStage();
+  const pas = passengerActive();
   let html = `<div class="section-title">ГОЛОВНА ЛІНІЯ · «ЗАГУБЛЕНА ЗЕМЛЯ»</div>
     <div class="quest-card">
       <div class="q-chapter">${esc(st.chapter)}</div>
@@ -404,6 +414,38 @@ function tplQuests() {
       }).join('  ')}</div>` : ''}
       <div class="q-progress">Зібрано ключів: ${keysCount()}/6</div>
     </div>`;
+  if (pas) {
+    html += `<div class="quest-card side">
+      <div class="q-name">ТАКСІ · ${esc(pas.name)} → ${esc(planetById(pas.target)?.name || '???')}</div>
+      <div class="q-desc">Доставте пасажира на призначену планету: приземліться там. Оплата ${pas.reward} монет.</div>
+    </div>`;
+  }
+  html += `<div class="section-title">ЛІНІЯ НАСА · «ЗА ЗЕМЛЮ — АЛЕ СОБІ НА РУКУ»</div>`;
+  if (G.nasa.done) {
+    html += `<div class="quest-card side done"><div class="q-name">НАСА · лінія завершена</div><div class="q-desc">Агентство у вашому боргу. Координати Землі надійно сховані від Імперії.</div></div>`;
+  } else {
+    const nq = NASA_QUESTS[G.nasa.idx];
+    if (nq) {
+      const prog = nq.kind === 'deliver' ? `у трюмі: ${invCount(nq.item)}/${nq.need}` : `прогрес: ${G.nasa.progress}/${nq.need}`;
+      html += `<div class="quest-card side"><div class="q-name">${esc(nq.title)} · ${nq.kind === 'deliver' ? 'принести' : nq.kind === 'scan' ? 'сканувати Врата' : 'знищити кур\'єрів'}</div>
+        <div class="q-desc">${esc(nq.desc)}</div><div class="q-progress">${prog} · агентка «Світло» (шукайте в містах)</div></div>`;
+    }
+  }
+  // міські мініквести поточного світу
+  const curPlanet = G.loc.planet;
+  const cqs = Object.entries(cityQuestsOf(curPlanet));
+  if (cqs.length) {
+    html += `<div class="section-title">ЗАВДАННЯ МІСТА · ${esc(planetById(curPlanet)?.name || '')}</div>`;
+    for (const [key, stq] of cqs) {
+      const prog = stq.type === 'deliver' ? `у трюмі: ${invCount(stq.item)}/${stq.need}`
+        : stq.type === 'kill' ? `дронів: ${stq.progress}/${stq.need}`
+        : (stq.progress >= 1 ? 'маяк проскановано' : 'знайдіть маяк міста');
+      html += `<div class="quest-card side ${stq.state === 'done' ? 'done' : ''}">
+        <div class="q-name">${stq.type === 'deliver' ? 'Принести ' + GOODS[stq.item]?.name : stq.type === 'kill' ? 'Знищити дронів' : 'Сканувати маяк'} <span style="font-size:10px;color:var(--text-dim)">${stq.state === 'offer' ? '· пропозиція в місті' : stq.state === 'active' ? '· в роботі' : '· виконано'}</span></div>
+        <div class="q-progress">${prog} · нагорода ${stq.reward.coins} монет</div>
+      </div>`;
+    }
+  }
   html += `<div class="section-title">ЗАВДАННЯ СТАНЦІЙ</div>`;
   let any = false;
   for (const q of SIDE_QUESTS) {
@@ -451,6 +493,62 @@ function tplShip() {
       <button class="sbtn gold" data-act="refuel">ЗАПРАВИТИ З ТРЮМА (${invCount('fuel')} блоків)</button>
     </div>
     <div class="section-title">МОДЕРНІЗАЦІЯ LEGEND-01 (кристали)</div>${rows}`;
+}
+
+// ---------- ШИП'ЯРД: флот і каталог кораблів націй ----------
+function tplShips() {
+  const current = shipById(G.ship.model || 'legend01');
+  const fleet = ownedShips();
+  const statLine = (m) => `корпус +${m.hull} · паливо +${m.fuel} · трюм +${m.cargo} · двигун +${m.engine} · щит +${m.shield}`;
+  let mine = '';
+  for (const m of fleet) {
+    const eq = m.id === (G.ship.model || 'legend01');
+    mine += `<div class="ship-card ${eq ? 'equipped' : ''}">
+      <div class="sc-preview">${m.model ? `<img src="assets/models/ships/preview/${m.model}.png" alt="${m.name}"/>` : '<div class="sc-legacy">LEGEND-01</div>'}</div>
+      <div class="sc-body">
+        <div class="w-name">${esc(m.name)}<span class="w-tier" style="color:${FACTIONS[m.nation]?.color || 'var(--text-dim)'}">${esc(m.nation)}</span></div>
+        <div class="w-stats">${esc(m.role)} · ${statLine(m)}</div>
+        <div class="w-stats" style="color:var(--text-dim)">${esc(m.desc)}</div>
+        <div class="w-actions">
+          ${eq ? '<span style="font-size:11px;color:var(--cyan-soft)">ВИ ЛЕТИТЕ НИМ</span>'
+            : `<button class="sbtn" data-selectship="${m.id}">ВИБРАТИ</button>`}
+          ${m.id !== 'legend01' && !eq ? `<button class="sbtn" data-sellship="${m.id}">ПРОДАТИ · ${Math.round(m.price * 0.55)}</button>` : ''}
+        </div>
+      </div>
+    </div>`;
+  }
+  // каталог по націях
+  let catalog = '';
+  const nations = [...new Set(SHIPS.map(s => s.nation))];
+  for (const nat of nations) {
+    const fc = FACTIONS[nat]?.color || 'var(--text-dim)';
+    const list = SHIPS.filter(s => s.nation === nat && !ownedShips().some(o => o.id === s.id));
+    if (!list.length) continue;
+    catalog += `<div class="section-title" style="color:${fc}">${esc(nat.toUpperCase())}</div>`;
+    for (const m of list) {
+      const afford = G.player.credits >= m.price;
+      catalog += `<div class="ship-card">
+        <div class="sc-preview">${m.model ? `<img src="assets/models/ships/preview/${m.model}.png" alt="${m.name}" loading="lazy"/>` : ''}</div>
+        <div class="sc-body">
+          <div class="w-name">${esc(m.name)}<span class="w-tier">${esc(m.role)}</span></div>
+          <div class="w-stats">${statLine(m)}</div>
+          <div class="w-stats" style="color:var(--text-dim)">${esc(m.desc)}</div>
+          <div class="w-actions">
+            <button class="sbtn gold" data-buyship="${m.id}" ${afford ? '' : 'disabled'}>КУПИТИ · ${m.price} МОНЕТ</button>
+          </div>
+        </div>
+      </div>`;
+    }
+  }
+  return `<div class="trade-head">
+      <div><div class="th-planet">ШИП'ЯРД · ${current.name}</div>
+      <div style="font-size:11px;color:var(--text-dim);margin-top:3px">${esc(current.nation)} · кораблі різних націй всесвіту LEGENDA</div></div>
+      <div class="hud-wallet">
+        <span class="coin-badge"><i class="icon-coin"></i><b>${Math.floor(G.player.credits)}</b></span>
+      </div>
+    </div>
+    <div class="section-title">ВАШ АНГАР · ${fleet.length}</div>${mine}
+    <div class="section-title">КАТАЛОГ ФЛОТУ ДЕВ'ЯТИ НАЦІЙ + НАСА</div>${catalog || '<div class="inv-empty">Увесь доступний флот уже у вашому ангарі.</div>'}`;
 }
 
 // ---------- ПРОФІЛЬ ----------
@@ -561,6 +659,19 @@ function bindPanel(body) {
   }));
   body.querySelectorAll('[data-upg]').forEach(b => b.addEventListener('click', () => {
     upgradeShip(b.dataset.upg); renderPanel();
+  }));
+  body.querySelectorAll('[data-buyship]').forEach(b => b.addEventListener('click', () => {
+    const res = buyShip(b.dataset.buyship);
+    if (!res.ok) toast(res.msg, 3000, 'warn');
+    renderPanel();
+  }));
+  body.querySelectorAll('[data-selectship]').forEach(b => b.addEventListener('click', () => {
+    selectShip(b.dataset.selectship); renderPanel();
+  }));
+  body.querySelectorAll('[data-sellship]').forEach(b => b.addEventListener('click', () => {
+    const res = sellShip(b.dataset.sellship);
+    if (!res.ok) toast(res.msg, 3000, 'warn');
+    renderPanel();
   }));
   const rf = body.querySelector('[data-act="refill"]');
   if (rf) rf.addEventListener('click', () => { refillAmmo(); renderPanel(); });

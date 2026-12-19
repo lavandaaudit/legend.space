@@ -1,7 +1,8 @@
 // ============================================================
 // LEGENDA SPACE — COSMIC LEGEND: стан, економіка, сюжет, збереження
 // ============================================================
-import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, KEYS, ENDINGS, EARTH_ID, xpForLevel, RANKS } from './data.js';
+import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, KEYS, ENDINGS, EARTH_ID, xpForLevel, RANKS,
+         SHIPS, NASA_QUESTS } from './data.js';
 
 // ---------- Шина подій ----------
 export const Bus = {
@@ -24,14 +25,19 @@ export function distBetween(aId, bId) {
   const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
-export function fuelCost(aId, bId) { return Math.max(8, Math.round(distBetween(aId, bId) / 110)); }
+export function fuelCost(aId, bId) { return Math.max(8, Math.round(distBetween(aId, bId) / 260)); }
 
 // ---------- Стан гри ----------
 function defaultState() {
   return {
     v: 2, ready: false, started: false,
     player: { credits: 850, crystals: 60, xp: 0, level: 1, hp: 100, hpMax: 100 },
-    ship: { engine: 0, tank: 0, cargo: 0, hull: 0, shield: 0, hp: 100, fuel: 120 },
+    ship: { engine: 0, tank: 0, cargo: 0, hull: 0, shield: 0, hp: 100, fuel: 120, model: 'legend01' },
+    fleet: ['legend01'],        // кораблі у власності
+    cityQuests: {},             // planetId -> { questKey -> {type, item, need, progress, done, reward} }
+    passenger: null,            // активне таксі {name, from, target, reward, xp}
+    taxisDone: 0,
+    nasa: { idx: 0, progress: 0, done: false },
     inv: { crystal: 4, metal: 2, medkit: 2, fuel: 2, chip: 0, battery: 3 },
     weapons: { owned: ['pistol'], equipped: 'pistol' },
     ammo: { pistol: 12 },
@@ -112,7 +118,10 @@ export function addXp(n) {
 }
 
 // ---------- Інвентар / вантаж ----------
-export function cargoMax() { return 50 + G.ship.cargo * 30; }
+export function cargoMax() {
+  const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
+  return 50 + G.ship.cargo * 30 + (meta ? meta.cargo : 0);
+}
 export function cargoUsed() {
   let n = 0;
   for (const id of Object.keys(GOODS)) n += (G.inv[id] || 0);
@@ -224,9 +233,19 @@ export function useMedkit() {
 }
 
 // ---------- Корабель ----------
-export function shipFuelMax() { return 120 + G.ship.tank * 40; }
-export function shipHullMax() { return 100 + G.ship.hull * 40; }
+export function shipFuelMax() {
+  const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
+  return 120 + G.ship.tank * 40 + (meta ? meta.fuel : 0);
+}
+export function shipHullMax() {
+  const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
+  return 100 + G.ship.hull * 40 + (meta ? meta.hull : 0);
+}
 export function suitMax() { return (100 + G.ship.shield * 15); }
+export function shipEngineBonus() {
+  const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
+  return meta ? meta.engine : 0;
+}
 
 export function upgradeShip(key) {
   const u = UPGRADES[key];
@@ -331,6 +350,189 @@ function unlockEarth() {
   G.quests.earthUnlocked = true;
   Bus.emit('toast', { text: 'ВІДКРИТО ПРИХОВАНЕ ПРИЗНАЧЕННЯ: ЗЕМЛЯ — шукайте на мапі нижче Ядра', cls: 'good', dur: 6000 });
   save(); Bus.emit('state-changed');
+}
+
+// ============================================================
+// ФЛОТ: купівля/вибір кораблів у шип'ярдах міст і станцій
+// ============================================================
+export function shipById(id) { return SHIPS.find(s => s.id === id); }
+export function ownedShips() { return (G.fleet || []).map(shipById).filter(Boolean); }
+
+export function buyShip(id) {
+  const meta = shipById(id);
+  if (!meta) return { ok: false, msg: 'Немає такого корабля.' };
+  if ((G.fleet || []).includes(id)) return { ok: false, msg: 'Цей корабель уже у вашому ангарі.' };
+  if (G.player.credits < meta.price) return { ok: false, msg: `Потрібно ${meta.price} монет — у вас ${Math.floor(G.player.credits)}.` };
+  G.player.credits -= meta.price;
+  G.fleet.push(id);
+  Bus.emit('toast', { text: `КУПЛЕНО: ${meta.name} (${meta.nation})`, cls: 'good' });
+  addXp(50);
+  Bus.emit('ship-changed');
+  Bus.emit('state-changed'); save();
+  return { ok: true, msg: `${meta.name} в ангарі. Виберіть його для польоту.` };
+}
+
+export function selectShip(id) {
+  if (!(G.fleet || []).includes(id)) return;
+  G.ship.model = id;
+  G.ship.hp = Math.min(Math.max(G.ship.hp, 40), shipHullMax());
+  G.ship.fuel = Math.min(Math.max(G.ship.fuel, 40), shipFuelMax());
+  Bus.emit('toast', { text: `ОБРАНО: ${shipById(id).name}`, cls: '' });
+  Bus.emit('ship-changed');
+  Bus.emit('state-changed'); save();
+}
+
+export function sellShip(id) {
+  if (id === 'legend01') return { ok: false, msg: 'LEGEND-01 не продається — це частина Легенди.' };
+  if (G.fleet.length <= 1) return { ok: false, msg: 'Це ваш останній корабель.' };
+  if (G.ship.model === id) {
+    return { ok: false, msg: 'Спершу виберіть інший корабель — цим ви летите.' };
+  }
+  const meta = shipById(id);
+  const price = Math.round(meta.price * 0.55);
+  G.fleet = G.fleet.filter(x => x !== id);
+  G.player.credits += price;
+  Bus.emit('toast', { text: `ПРОДАНО: ${meta.name} — +${price} монет`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return { ok: true, msg: `Продано за ${price} монет.` };
+}
+
+// ============================================================
+// МІСЬКІ МІНІКВЕСТИ (від мешканців) — типи: deliver / kill / visit
+// ============================================================
+export function cityQuestsOf(planetId) { return G.cityQuests[planetId] || {}; }
+
+export function ensureCityQuest(planetId, key, def) {
+  if (!G.cityQuests[planetId]) G.cityQuests[planetId] = {};
+  if (!G.cityQuests[planetId][key]) G.cityQuests[planetId][key] = { ...def, progress: 0, state: 'offer' };
+  return G.cityQuests[planetId][key];
+}
+
+export function acceptCityQuest(planetId, key) {
+  const st = (G.cityQuests[planetId] || {})[key];
+  if (!st || st.state === 'active' || st.state === 'done') return false;
+  st.state = 'active';
+  Bus.emit('toast', { text: 'НОВЕ ЗАВДАННЯ ВІД МЕШКАНЦЯ', cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return true;
+}
+
+export function completeCityQuest(planetId, key) {
+  const st = (G.cityQuests[planetId] || {})[key];
+  if (!st || st.state !== 'active') return { ok: false, msg: 'Завдання ще не взяте.' };
+  if (st.type === 'deliver' && invCount(st.item) < st.need) {
+    return { ok: false, msg: `Потрібно ${st.need} × ${GOODS[st.item].name} — у вас ${invCount(st.item)}.` };
+  }
+  if (st.type === 'kill' && st.progress < st.need) {
+    return { ok: false, msg: `Знищено дронів: ${st.progress}/${st.need}.` };
+  }
+  if (st.type === 'visit' && st.progress < 1) {
+    return { ok: false, msg: 'Спершу відвідайте маяк міста.' };
+  }
+  if (st.type === 'deliver') removeInv(st.item, st.need);
+  st.state = 'done';
+  gain(st.reward);
+  addXp(45);
+  Bus.emit('toast', { text: `МІНІКВЕСТ ВИКОНАНО — +${st.reward.coins} монет, +${st.reward.crystals} кристалів`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+  return { ok: true, msg: 'Мешканець вдячний. Місто запам’ятає це.' };
+}
+
+// ============================================================
+// ТАКСИ-ПАСАЖИРИ: людина в місті хоче на іншу планету
+// ============================================================
+export function passengerActive() { return G.passenger || null; }
+
+export function acceptPassenger(p) {
+  if (G.passenger) return { ok: false, msg: 'У вас уже пасажир на борту.' };
+  G.passenger = p;
+  Bus.emit('toast', { text: `ПАСАЖИР НА БОРТУ: ${p.name} → ${planetById(p.target)?.name || '???'}`, cls: 'good', dur: 5000 });
+  Bus.emit('state-changed'); save();
+  return { ok: true, msg: 'Місце в кабіні звільнено для пасажира.' };
+}
+
+// прибуття на планету — перевіряємо пасажира і visit-квести
+export function onLanded(planetId) {
+  if (G.passenger && G.passenger.target === planetId) {
+    const p = G.passenger;
+    G.passenger = null;
+    G.taxisDone = (G.taxisDone || 0) + 1;
+    gain({ coins: p.reward, crystals: 0 });
+    addXp(p.xp);
+    Bus.emit('toast', { text: `ПАСАЖИРА ДОСТАВЛЕНО: ${p.name} — +${p.reward} монет`, cls: 'good', dur: 5200 });
+  }
+  // visit-квести всіх міст: прапорець скану маяка поточного міста
+  const qs = G.cityQuests[planetId];
+  if (qs) {
+    for (const key of Object.keys(qs)) {
+      const st = qs[key];
+      if (st.type === 'visit' && st.state === 'active' && st.progress < 1) {
+        st.progress = 1;
+        Bus.emit('toast', { text: 'МЕШКАНЕЦЬ БУВ ТУТ — поверніться за нагородою', cls: '' });
+      }
+    }
+  }
+  Bus.emit('state-changed'); save();
+}
+
+// ============================================================
+// ЛІНІЯ НАСА — «за Землю, але зі своєю грою»
+// ============================================================
+export function nasaQuest() { return NASA_QUESTS[G.nasa.idx] || null; }
+
+export function nasaDialog() {
+  const q = nasaQuest();
+  if (!q) return null;
+  if (G.nasa.done) {
+    return { title: 'Агентка НАСА · Вероніка «Світло»', text: 'Канал витоку закрито, координати під нашим захистом. Якщо знайдеш ще фрагменти мапи Землі — ми платимо краще за всіх.', actions: [{ label: 'Закрити', act: 'close' }] };
+  }
+  const st = G.nasa;
+  const ready = q.kind === 'deliver' ? invCount(q.item) >= q.need : st.progress >= q.need;
+  if (ready) {
+    return {
+      title: `Агентка НАСА · здати «${q.title}»`,
+      text: q.outro,
+      actions: [{ label: 'Здати звіт', act: 'nasa-complete' }, { label: 'Пізніше', act: 'close' }],
+    };
+  }
+  if (st.progress > 0 || (q.kind === 'deliver' && invCount(q.item) > 0)) {
+    const prog = q.kind === 'deliver' ? `у трюмі: ${invCount(q.item)}/${q.need}` : `прогрес: ${st.progress}/${q.need}`;
+    return { title: 'Агентка НАСА', text: `«${q.title}» у роботі. ${prog}`, actions: [{ label: 'Закрити', act: 'close' }] };
+  }
+  return {
+    title: 'Агентка НАСА · Вероніка «Світло»',
+    text: q.intro + '\n\n' + q.desc,
+    actions: [{ label: 'Співпрацювати з НАСА', act: 'nasa-accept' }, { label: 'Пізніше', act: 'close' }],
+  };
+}
+
+export function nasaAccept() {
+  const q = nasaQuest();
+  if (!q || G.nasa.done) return;
+  G.nasa.progress = 0;
+  Bus.emit('toast', { text: `НОВА ЛІНІЯ: НАСА · «${q.title}»`, cls: 'good' });
+  Bus.emit('state-changed'); save();
+}
+
+export function nasaComplete() {
+  const q = nasaQuest();
+  if (!q || G.nasa.done) return null;
+  if (q.kind === 'deliver') {
+    if (invCount(q.item) < q.need) return null;
+    removeInv(q.item, q.need);
+  } else if (G.nasa.progress < q.need) return null;
+  gain(q.reward);
+  addXp(120);
+  G.nasa.idx++;
+  G.nasa.progress = 0;
+  if (G.nasa.idx >= NASA_QUESTS.length) G.nasa.done = true;
+  Bus.emit('toast', { text: `НАСА: «${q.title}» — +${q.reward.coins} монет`, cls: 'good', dur: 5000 });
+  Bus.emit('state-changed'); save();
+  return {
+    title: 'НАСА · звіт прийнято',
+    text: q.outro,
+    actions: [{ label: 'Закрити', act: 'close' }],
+  };
 }
 
 // Фінальний вибір на Ядрі Нексуса

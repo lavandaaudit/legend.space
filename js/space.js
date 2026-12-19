@@ -20,8 +20,11 @@ import { CosmicWeb } from './world/CosmicWeb.js';
 import { TimeFlow } from './world/TimeFlow.js';
 import { SkyFX } from './world/SkyFX.js';
 import { WORLD, GALAXIES, PLANETS, ASTEROID_BELTS, SPACE_ZONES, SPAWN, EARTH_ID } from './data.js';
-import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, addXp, addInv, save } from './systems.js';
+import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, addXp, addInv, save } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui.js';
+import { SpaceExtras } from './space-extras.js';
+import { loadGLTF, tintObject } from './space-extras.js';
+import { SHIPS, NATION_TINT } from './data.js';
 
 const V3 = THREE.Vector3;
 
@@ -102,6 +105,10 @@ export class SpaceWorld {
     this.thrusting = false;
     this.built = false;
     this.activityTimer = 0;
+    this.extras = new SpaceExtras(this);
+    this.dmgFlash = 0;
+    this.touchFire = false;
+    this.shipModelGroup = null;
   }
 
   // ---------------- побудова світу ----------------
@@ -205,6 +212,9 @@ export class SpaceWorld {
 
     // ---- пил біля корабля (відчуття швидкості) ----
     this.buildDust(worldGroup);
+
+    // ---- РОЗШИРЕНИЙ КОСМОС: станції, чорні діри, шторми, трафік ----
+    this.extras.build(worldGroup);
 
     // ---- корабель ----
     this.buildShip(worldGroup);
@@ -438,73 +448,73 @@ export class SpaceWorld {
     this.dustBox = 600;
   }
 
-  // ---------------- КОРАБЕЛЬ LEGEND-01 ----------------
+  // ---------------- КОРАБЕЛЬ (маленький, елегантний) ----------------
   buildShip(scene) {
     const ship = new THREE.Group();
-    const white = new THREE.MeshStandardMaterial({ color: '#e9eef6', roughness: 0.5, metalness: 0.18, emissive: 0x36405e, emissiveIntensity: 0.5 });
+    const white = new THREE.MeshStandardMaterial({ color: '#e9eef6', roughness: 0.42, metalness: 0.22, emissive: 0x2a3350, emissiveIntensity: 0.5 });
     const red = new THREE.MeshStandardMaterial({ color: '#d8453c', roughness: 0.5, metalness: 0.15, emissive: 0x4a1410, emissiveIntensity: 0.55 });
-    const dark = new THREE.MeshStandardMaterial({ color: '#3a465e', roughness: 0.55, metalness: 0.35, emissive: 0x101a2c, emissiveIntensity: 0.6 });
+    const dark = new THREE.MeshStandardMaterial({ color: '#3a465e', roughness: 0.5, metalness: 0.4, emissive: 0x101a2c, emissiveIntensity: 0.6 });
     const glass = new THREE.MeshStandardMaterial({
-      color: '#7ce0ff', roughness: 0.12, metalness: 0.2,
+      color: '#7ce0ff', roughness: 0.1, metalness: 0.2,
       emissive: 0x2a8ab8, emissiveIntensity: 0.9,
     });
 
-    // фюзеляж — обтічний
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.15, 8.4, 14), white);
+    // фюзеляж — тонкий і довгий
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.82, 7.6, 14), white);
     body.rotation.x = Math.PI / 2;
     ship.add(body);
     // ніс
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.85, 4.2, 14), white);
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.62, 3.6, 14), white);
     nose.rotation.x = -Math.PI / 2;
-    nose.position.z = -6.3;
+    nose.position.z = -5.4;
     ship.add(nose);
-    // червона смуга по носу
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.87, 0.98, 2.2, 14), red);
+    // червона смуга
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.7, 1.6, 14), red);
     stripe.rotation.x = Math.PI / 2;
-    stripe.position.z = -3.9;
+    stripe.position.z = -3.2;
     ship.add(stripe);
-    // кабіна
-    const cabin = new THREE.Mesh(new THREE.SphereGeometry(0.95, 14, 12), glass);
-    cabin.scale.set(1, 0.72, 1.7);
-    cabin.position.set(0, 0.85, -1.7);
+    // кабіна — нижча, сплюснена
+    const cabin = new THREE.Mesh(new THREE.SphereGeometry(0.72, 14, 12), glass);
+    cabin.scale.set(1, 0.6, 1.8);
+    cabin.position.set(0, 0.62, -1.6);
     ship.add(cabin);
-    // крила — стріловидні
+    // крила — стріловидні, тонкі
     for (const s of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.2, 2.5), white);
-      wing.position.set(s * 3.2, -0.15, 1.9);
-      wing.rotation.y = s * 0.34;
-      wing.rotation.z = s * -0.12;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.12, 1.9), white);
+      wing.position.set(s * 2.7, -0.12, 1.6);
+      wing.rotation.y = s * 0.38;
+      wing.rotation.z = s * -0.14;
       ship.add(wing);
-      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.22, 2.5), red);
-      edge.position.set(s * 5.15, -0.15, 3.1);
-      edge.rotation.y = s * 0.34;
-      edge.rotation.z = s * -0.12;
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 1.9), red);
+      edge.position.set(s * 4.5, -0.12, 2.6);
+      edge.rotation.y = s * 0.38;
+      edge.rotation.z = s * -0.14;
       ship.add(edge);
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.3, 1.6), dark);
-      fin.position.set(s * 5.0, 0.5, 3.3);
-      fin.rotation.y = s * 0.34;
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.0, 1.2), dark);
+      fin.position.set(s * 4.4, 0.4, 2.8);
+      fin.rotation.y = s * 0.38;
       ship.add(fin);
     }
     // верхній киль
-    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1.7, 2.2), white);
-    tail.position.set(0, 1.35, 3.4);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.3, 1.7), white);
+    tail.position.set(0, 1.0, 2.7);
     ship.add(tail);
-    const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.5, 2.2), red);
-    tailTip.position.set(0, 2.2, 3.4);
+    const tailTip = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.4, 1.7), red);
+    tailTip.position.set(0, 1.7, 2.7);
     ship.add(tailTip);
-    // двигуни — два
+    // двигуни — два компактні
     for (const s of [-1, 1]) {
-      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 1.7, 12), dark);
+      const eng = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.52, 1.3, 12), dark);
       eng.rotation.x = Math.PI / 2;
-      eng.position.set(s * 1.35, -0.1, 4.7);
+      eng.position.set(s * 1.0, -0.08, 3.9);
       ship.add(eng);
     }
     const engineGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.glow, color: '#5fe6ff', transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    engineGlow.position.set(0, 0, 6.1);
-    engineGlow.scale.setScalar(3.6);
+    engineGlow.position.set(0, 0, 5.0);
+    engineGlow.scale.setScalar(2.6);
     ship.add(engineGlow);
     this.engineGlow = engineGlow;
 
@@ -520,9 +530,37 @@ export class SpaceWorld {
       this.trail.push({ s, life: 0 });
     }
 
-    ship.scale.setScalar(1.3);
+    ship.scale.setScalar(0.62);   // маленький корабель у великому космосі
     scene.add(ship);
     this.ship = ship;
+    // якщо у гравця куплений корабель — одразу міняємо модель
+    if (G.ship.model && G.ship.model !== 'legend01') this.applyShipModel(G.ship.model);
+  }
+
+  // заміна 3D-моделі корабля (Quaternius GLB з національним тінтом)
+  applyShipModel(shipId) {
+    const meta = SHIPS.find(s => s.id === shipId);
+    if (!meta || !meta.model) return;
+    const oldGroup = this.shipModelGroup;
+    loadGLTF(`assets/models/ships/${meta.model}.gltf`).then(gltf => {
+      if (!this.ship) return;
+      if (oldGroup) this.ship.remove(oldGroup);
+      const m = gltf.scene.clone(true);
+      // орієнтація Quaternius: ніс по -Z (перевіряємо bbox і повертаємо за потреби)
+      const bb = new THREE.Box3().setFromObject(m);
+      const size = new THREE.Vector3(); bb.getSize(size);
+      if (size.z < size.x) m.rotation.y = Math.PI / 2;   // довга вісь — хай дивиться вперед
+      tintObject(m, NATION_TINT[meta.nation] || '#cfd8e6', 0.55);
+      m.scale.setScalar(0.85);
+      m.position.y = -0.4;
+      this.ship.add(m);
+      this.shipModelGroup = m;
+      // ховаємо процедурний корпус (лишаємо світло двигуна)
+      for (const ch of this.ship.children) {
+        if (ch.isMesh) ch.visible = false;
+      }
+      toast(`КОРАБЕЛЬ: ${meta.name} · ${meta.nation}`, 3200, 'good');
+    }).catch(() => {});
   }
 
   bindInput() {
@@ -556,10 +594,15 @@ export class SpaceWorld {
     this.pitch = 0.05;
   }
 
-  // ---------------- автопілот ----------------
+  // ---------------- автопілот — ПОВІЛЬНИЙ, КІНЕМАТОГРАФІЧНИЙ ----------------
   startJump(planetId) {
     const p = planetById(planetId);
     if (!p || this.jump) return false;
+    if (G.loc.mode !== 'space') {
+      toast('СПЕРШУ ЗЛЕТІТЬ З ПОВЕРХНІ — автопілот працює тільки в космосі', 3600, 'warn');
+      return false;
+    }
+    if (this.extras.docked) this.extras.undock();
     if (p.hidden && !G.quests.earthUnlocked) {
       toast('КООРДИНАТИ ЗЕМЛІ ПРИХОВАНІ — завершіть шлях Зоряних Ключів', 3600, 'warn');
       return false;
@@ -578,13 +621,26 @@ export class SpaceWorld {
     side.normalize();
     const to = target.clone().addScaledVector(side, p.r * 2.6);
     const dist = from.distanceTo(to);
-    const dur = THREE.MathUtils.clamp(dist / 900, 4, 14);
-    this.jump = { from, to, t: 0, dur, planetId, target };
+    // ПОВІЛЬНИЙ автопілот: сотні одиниць у секунду замість тисяч —
+    // щоб встигнути насолодитись музикою й красою пустоти
+    const dur = THREE.MathUtils.clamp(dist / 320, 22, 170);
+    // події маршруту: від піратів до астероїдів, дір чорних і кислотних дощів
+    const events = [];
+    const hasBH = this.extras.blackHoles.some(bh => {
+      const mid = new V3().lerpVectors(from, to, 0.5);
+      return mid.distanceTo(bh.pos) < bh.pull * 1.6;
+    });
+    const pool = hasBH ? ['gravity', 'pirates', 'quiet', 'asteroids'] : ['pirates', 'asteroids', 'storm', 'hail', 'quiet'];
+    const pick = () => pool[Math.floor(Math.random() * pool.length)];
+    events.push({ at: 0.32, type: pick(), done: false });
+    if (dur > 50) events.push({ at: 0.64, type: pick(), done: false });
+    if (dur > 100) events.push({ at: 0.86, type: 'quiet', done: false });
+    this.jump = { from, to, t: 0, dur, planetId, target, events, scenic: 0 };
     G.stats.jumps++;
     const warp = document.getElementById('warp');
     warp.classList.add('show');
     setTimeout(() => warp.classList.remove('show'), 900);
-    toast(`АВТОПІЛОТ: КУРС НА ${p.name} — ГРАЙТЕ МУЗИКУ І ВІДПОЧИВАЙТЕ`, 4200);
+    toast(`АВТОПІЛОТ: КУРС НА ${p.name} · ${Math.round(dur)} С — УВІМКНІТЬ МУЗИКУ І ВІДПОЧИВАЙТЕ`, 5200);
     save();
     return true;
   }
@@ -612,7 +668,11 @@ export class SpaceWorld {
 
   // ---------------- взаємодія ----------------
   tryInteract() {
-    if (this.jump || G.loc.mode !== 'space') return;
+    if (G.loc.mode !== 'space') return;
+    // станції: стикування / відстикування — перший приоритет
+    const ex = this.extras.interactE();
+    if (ex) return;
+    if (this.jump) return;
     let nearP = null, nd = Infinity;
     for (const p of PLANETS) {
       const pos = planetPos(p.id);
@@ -703,10 +763,16 @@ export class SpaceWorld {
     if (active) {
       if (this.jump) this.updateJump(dt);
       else this.updateFlight(dt);
+      // РОЗШИРЕНИЙ КОСМОС: станції/шторми/діри/трафік/бій
+      this.extras.update(dt, elapsed);
       this.updateCamera(dt);
       this.updatePrompts();
       this.updateDust(dt);
       this.updateTrail(dt);
+      // червона спалах на пошкодження
+      this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.4);
+      const flashEl = document.getElementById('dmg-flash');
+      if (flashEl) flashEl.style.opacity = this.dmgFlash > 0.02 ? Math.min(0.55, this.dmgFlash) : 0;
     } else {
       // фон меню: корабель м'яко висить біля точки старту
       if (this.ship) this.ship.position.copy(this.shipPos);
@@ -773,16 +839,18 @@ export class SpaceWorld {
   }
 
   updateFlight(dt) {
-    const eng = G.ship.engine;
-    const accel = 66 * (1 + eng * 0.2);
-    const maxSpeed = 40 + eng * 10;
+    const eng = G.ship.engine + shipEngineBonus();
+    // ПОВІЛЬНИЙ, ПЛАВНИЙ ПОЛІТ: крейсерська швидкість нижча, прискорення м'якше.
+    // Космос — не гонка: музика, туманності, далекі світи.
+    const accel = 30 * (1 + eng * 0.16);
+    const maxSpeed = 24 + eng * 7;
 
     let steerX = 0, steerY = 0;
     const allowInput = !this.frozen && !panelOpen() && !dialogOpen();
     if (allowInput) {
       const dz = (v) => (Math.abs(v) < 0.09 ? 0 : v - Math.sign(v) * 0.09);
-      steerX += dz(this.mouseNdc.x) * 2.6;
-      steerY += dz(this.mouseNdc.y) * 2.2;
+      steerX += dz(this.mouseNdc.x) * 2.2;
+      steerY += dz(this.mouseNdc.y) * 1.8;
       steerX += TouchState.move.x;
       steerY += TouchState.move.y;
       if (this.keys['KeyA'] || this.keys['ArrowLeft']) steerX -= 1;
@@ -792,13 +860,15 @@ export class SpaceWorld {
     }
     steerX = THREE.MathUtils.clamp(steerX, -1.4, 1.4);
     steerY = THREE.MathUtils.clamp(steerY, -1.2, 1.2);
-    this.yaw -= steerX * dt * 1.5;
-    this.pitch = THREE.MathUtils.clamp(this.pitch + steerY * dt * 1.05, -1.25, 1.25);
+    this.yaw -= steerX * dt * 1.15;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + steerY * dt * 0.9, -1.25, 1.25);
 
     const wantThrust = allowInput && (this.keys['KeyW'] || TouchState.thrust);
     const wantBrake = allowInput && this.keys['KeyS'];
+    // форсаж — короткий і різкий: для бою і відходу від чорних дір
     const wantBoost = allowInput && (this.keys['ShiftLeft'] || this.keys['ShiftRight'] || TouchState.boost) && G.ship.fuel > 0;
     this.thrusting = !!wantThrust;
+    this.touchFire = !!TouchState.fire;
 
     const fwd = new V3(
       -Math.sin(this.yaw) * Math.cos(this.pitch),
@@ -806,18 +876,21 @@ export class SpaceWorld {
       -Math.cos(this.yaw) * Math.cos(this.pitch)
     );
 
-    if (wantThrust) {
+    if (this.extras.docked) {
+      // пришвартований — лише невеликий дрейф
+      this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 3));
+    } else if (wantThrust) {
       const k = G.ship.fuel <= 0 ? 0.45 : 1;
-      this.shipVel.addScaledVector(fwd, accel * (wantBoost ? 2.4 : 1) * k * dt);
-      if (wantBoost) G.ship.fuel = Math.max(0, G.ship.fuel - 3.4 * dt);
-      else G.ship.fuel = Math.max(0, G.ship.fuel - 0.5 * dt);
+      this.shipVel.addScaledVector(fwd, accel * (wantBoost ? 2.1 : 1) * k * dt);
+      if (wantBoost) G.ship.fuel = Math.max(0, G.ship.fuel - 2.6 * dt);
+      else G.ship.fuel = Math.max(0, G.ship.fuel - 0.28 * dt);
     } else if (wantBrake) {
       this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 2.2));
     } else {
-      this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 0.35));
+      this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 0.32));
     }
 
-    const vmax = maxSpeed * (wantBoost ? 3.2 : 1.7);
+    const vmax = maxSpeed * (wantBoost ? 2.5 : 1.55);
     if (this.shipVel.length() > vmax) this.shipVel.setLength(vmax);
 
     this.shipPos.addScaledVector(this.shipVel, dt);
@@ -842,6 +915,23 @@ export class SpaceWorld {
           this.collisionCd = 2;
           G.ship.hp = Math.max(1, G.ship.hp - 4);
           toast('СТОКНЕННЯ З ПОВЕРХНЕЮ — корпус пошкоджено', 2600, 'bad');
+        }
+      }
+    }
+
+    // колізії з кристалічними полями (астероїдні затори)
+    for (const c of this.crystals) {
+      if (!c.alive) continue;
+      const d = this.shipPos.distanceTo(c.mesh.position);
+      if (d < 14) {
+        const n = new V3().subVectors(this.shipPos, c.mesh.position).normalize();
+        this.shipPos.addScaledVector(n, 14 - d);
+        this.shipVel.reflect(n).multiplyScalar(0.45);
+        if (this.collisionCd <= 0) {
+          this.collisionCd = 2;
+          G.ship.hp = Math.max(1, G.ship.hp - 6);
+          this.dmgFlash = Math.min(0.5, this.dmgFlash + 0.25);
+          toast('ЗІТКНЕННЯ З КРИСТАЛОМ — корпус пошкоджено', 2400, 'bad');
         }
       }
     }
@@ -880,9 +970,53 @@ export class SpaceWorld {
       this.yaw += (targetYaw - this.yaw) * Math.min(1, dt * 3);
       this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 3);
     }
-    this.shipVel.copy(d).multiplyScalar(260);
-    hudSpeed(260 + Math.sin(j.t * 9) * 60);
-    prompt(`<span class="pk">АВТОПІЛОТ</span> ${planetById(j.planetId).name} · ${Math.max(0, Math.ceil(j.dur - j.t))} с · КЕРУВАННЯ ВИМКНЕНО`);
+    const cruise = 300;
+    this.shipVel.copy(d).multiplyScalar(cruise);
+    hudSpeed(cruise + Math.sin(j.t * 9) * 24);
+
+    // ---- події маршруту: щоб політ був пригодою, а не телепортом ----
+    for (const ev of (j.events || [])) {
+      if (!ev.done && k >= ev.at) {
+        ev.done = true;
+        if (ev.type === 'pirates') {
+          toast('ПІРАТСЬКА ЗАСІДКА НА МАРШРУТІ — АВТОПІЛОТ ВІДКЛЮЧЕНО', 4200, 'bad');
+          this.jump = null;
+          prompt(null);
+          this.extras.spawnPirates(2 + Math.floor(Math.random() * 2), this.shipPos);
+          return;
+        }
+        if (ev.type === 'asteroids') {
+          toast('АСТЕРОЇДНИЙ ПОТІК ПЕРЕХРЕЩУЄ КУРС — автообліт виконано', 3600, 'warn');
+          G.ship.hp = Math.max(6, G.ship.hp - 8);
+          this.dmgFlash = Math.min(0.5, this.dmgFlash + 0.2);
+          Bus.emit('state-changed');
+        }
+        if (ev.type === 'storm') {
+          toast('КИСЛОТНА ХМАРА НА МАРШРУТІ — корпус шипить', 3600, 'warn');
+          G.ship.hp = Math.max(6, G.ship.hp - 10);
+          this.dmgFlash = Math.min(0.5, this.dmgFlash + 0.25);
+          Bus.emit('state-changed');
+        }
+        if (ev.type === 'gravity') {
+          toast('ГРАВІТАЦІЙНИЙ КОЛОДЯЗЬ ПОБЛИЗУ — автопілот тримає оберт', 3600, 'warn');
+          const bh = this.extras.blackHoles[0];
+          if (bh) {
+            const dir = new V3().subVectors(bh.pos, this.shipPos).normalize();
+            this.shipVel.addScaledVector(dir, 60);
+          }
+        }
+        if (ev.type === 'hail') {
+          const names = ['«КОБРА-7»', '«СИРЕНА»', '«ЖУРАВЛИНКА»', '«ПОЛУНИЦЯ»', '«СТРИЖІВКА»'];
+          const nm = names[Math.floor(Math.random() * names.length)];
+          toast(`ТРАФІК: пілот ${nm} у вікні зв’язку: «Чистих доріг, ${'рейнджере'}»`, 3800);
+        }
+        if (ev.type === 'quiet') {
+          toast('ТИША. ЛИШЕ МУЗИКА І ЗОРІ. САМЕ ЗА РАДИ ЦЬОГО МИ ЛЕТАЄМО', 4600, 'good');
+        }
+      }
+    }
+
+    prompt(`<span class="pk">АВТОПІЛОТ</span> ${planetById(j.planetId).name} · ${Math.max(0, Math.ceil(j.dur - j.t))} С · КЕРУВАННЯ ВИМКНЕНО`);
     if (k >= 1) {
       const id = j.planetId;
       this.jump = null;
@@ -903,13 +1037,14 @@ export class SpaceWorld {
       Math.sin(this.pitch),
       -Math.cos(this.yaw) * Math.cos(this.pitch)
     );
-    const back = this.jump ? 30 : 26;
+    const back = this.jump ? 30 : 17;   // корабель менший — камера ближча
+    const up = this.jump ? 9 : 5.4;
     const desired = new V3().copy(this.shipPos)
       .addScaledVector(fwd, -back)
-      .add(new V3(0, 7.5, 0));
+      .add(new V3(0, up, 0));
     const k = 1 - Math.exp(-dt * 4.2);
     this.camera.position.lerp(desired, k);
-    const lookAt = new V3().copy(this.shipPos).addScaledVector(fwd, 26);
+    const lookAt = new V3().copy(this.shipPos).addScaledVector(fwd, 22);
     const cur = this.camera.position;
     const m = new THREE.Matrix4().lookAt(cur, lookAt, new V3(0, 1, 0));
     const q = new THREE.Quaternion().setFromRotationMatrix(m);
@@ -917,7 +1052,14 @@ export class SpaceWorld {
   }
 
   updatePrompts() {
+    // РОЗШИРЕННИЙ КОСМОС має свої підказки: станції, діри, шторми, бій
+    const exPrompt = this.extras.promptFor();
+    if (exPrompt) { prompt(exPrompt); return; }
     if (this.jump) return;
+    if (this.extras.enemies.length > 0) {
+      prompt(`<span class="pk">ПРОБІЛ / F</span> ВОГОНЬ · ПІРАТІВ ЛИШИЛОСЬ: ${this.extras.enemies.length}`);
+      return;
+    }
     let nearP = null, nd = Infinity;
     for (const p of PLANETS) {
       const pos = planetPos(p.id);
@@ -943,5 +1085,16 @@ export class SpaceWorld {
 
   handleKeyE() {
     if (G.loc.mode === 'space') this.tryInteract();
+  }
+
+  // небезпека сектора — для складності піратів
+  nearPlanetDanger() {
+    let nd = Infinity, danger = 2;
+    for (const p of PLANETS) {
+      const pos = planetPos(p.id);
+      const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
+      if (d < nd) { nd = d; danger = p.danger || 2; }
+    }
+    return danger;
   }
 }

@@ -9,8 +9,8 @@
 // ============================================================
 
 export const WORLD = {
-  bounds: 4200,          // м'яка межа всесвіту (як у SPACE-STUDIES boundsLimit 3400 + Земля внизу)
-  dust: 2600,            // частинки космічного пилу біля корабля (рух космосу)
+  bounds: 16500,         // розширений всесвіт: краса космосу вимагає відстаней
+  dust: 3200,            // частинки космічного пилу біля корабля (рух космосу)
 };
 
 // ------------------------------------------------------------
@@ -18,27 +18,27 @@ export const WORLD = {
 // центри, радіуси й палітри нашого всесвіту. НІЧОГО НЕ ЗМІНЕНО.
 // ------------------------------------------------------------
 export const SPACE_ZONES = [
-  { index: 0, id: 'amber',   name: 'AMBER UNIVERSE',  sub: 'Перший світ',        center: [-153.0, -15.0, -470.7],  radius: 340,
+  { index: 0, id: 'amber',   name: 'AMBER UNIVERSE',  sub: 'Перший світ',        center: [-635.0, -62.2, -1953.4],  radius: 1200,
     palette: { fog: '#1a0e05', nebA: '#ff8b03', nebB: '#9b3200', star: '#ffe3b0', light: '#ffc27c', accent: '#ffb159', ambient: '#622704' } },
-  { index: 1, id: 'magenta', name: 'MAGENTA VOID',    sub: 'Фіолетова порожнеча', center: [453.3, 81.0, -469.3],   radius: 340,
+  { index: 1, id: 'magenta', name: 'MAGENTA VOID',    sub: 'Фіолетова порожнеча', center: [1881.2, 336.2, -1947.6],   radius: 1200,
     palette: { fog: '#160517', nebA: '#d027e5', nebB: '#6e03bd', star: '#ffd9f2', light: '#ee9aff', accent: '#e17eff', ambient: '#3b074b' } },
-  { index: 2, id: 'emerald', name: 'EMERALD SPACE',   sub: 'Смарагдовий простір', center: [778.7, 177.0, 223.2],   radius: 340,
+  { index: 2, id: 'emerald', name: 'EMERALD SPACE',   sub: 'Смарагдовий простір', center: [3231.6, 734.6, 926.3],   radius: 1200,
     palette: { fog: '#04140e', nebA: '#00e793', nebB: '#007c6d', star: '#d2ffe8', light: '#64ffc1', accent: '#36ffb9', ambient: '#064530' } },
-  { index: 3, id: 'ice',     name: 'ICE GALAXY',      sub: 'Крижаний архів',      center: [201.1, 273.0, 946.3],   radius: 340,
+  { index: 3, id: 'ice',     name: 'ICE GALAXY',      sub: 'Крижаний архів',      center: [834.6, 1133.0, 3927.1],   radius: 1200,
     palette: { fog: '#0a1220', nebA: '#88c2ff', nebB: '#235bcb', star: '#eaf4ff', light: '#b8d5ff', accent: '#b8d5ff', ambient: '#0d2a54' } },
-  { index: 4, id: 'crimson', name: 'CRIMSON WORLD',   sub: 'Багровий світ',       center: [-861.8, 369.0, 723.2],  radius: 340,
+  { index: 4, id: 'crimson', name: 'CRIMSON WORLD',   sub: 'Багровий світ',       center: [-3576.5, 1531.4, 3001.3],  radius: 1200,
     palette: { fog: '#160404', nebA: '#ef0000', nebB: '#7c000f', star: '#ffc9b8', light: '#ff7869', accent: '#ff4034', ambient: '#540703' } },
-  { index: 5, id: 'white',   name: 'WHITE DIMENSION', sub: 'Вимір Білого',        center: [-1189.1, 465.0, -480.5], radius: 340,
+  { index: 5, id: 'white',   name: 'WHITE DIMENSION', sub: 'Вимір Білого',        center: [-4934.8, 1930.0, -1994.1], radius: 1200,
     palette: { fog: '#101318', nebA: '#c9d7ee', nebB: '#96b2db', star: '#ffffff', light: '#b8cbff', accent: '#c3d7f3', ambient: '#2a3754' } },
-  { index: 6, id: 'gold',    name: 'SOLAR GOLD',      sub: 'Сонячне золото',      center: [-320.0, 470.0, -780.0], radius: 340,
+  { index: 6, id: 'gold',    name: 'SOLAR GOLD',      sub: 'Сонячне золото',      center: [-1328.0, 1950.5, -3237.0], radius: 1200,
     palette: { fog: '#1c1203', nebA: '#ffc84d', nebB: '#b5641a', star: '#fff3c4', light: '#ffd98c', accent: '#ffbe3d', ambient: '#3c2a08' } },
-  { index: 7, id: 'aqua',    name: 'AQUA DEEP',       sub: 'Аква-глибина',        center: [920.0, 420.0, 640.0],   radius: 340,
+  { index: 7, id: 'aqua',    name: 'AQUA DEEP',       sub: 'Аква-глибина',        center: [3818.0, 1743.0, 2656.0],   radius: 1200,
     palette: { fog: '#03151c', nebA: '#1cd0e0', nebB: '#0a6c86', star: '#ccf6ff', light: '#7ce0ff', accent: '#3fd6ee', ambient: '#06333e' } },
-  { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-1120.0, 560.0, 880.0], radius: 340,
+  { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-4648.0, 2324.0, 3652.0], radius: 1200,
     palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
 ];
 
-export const SPAWN = { position: [-102.0, 30.0, -203.7], look_at: [-153.0, -15.0, -470.7] };
+export const SPAWN = { position: [-423.3, 124.5, -845.4], look_at: [-635.0, -62.2, -1953.4] };
 
 // ------------------------------------------------------------
 // ФРАКЦІЇ (кольори — з галереї «Космічні фракції»)
@@ -53,6 +53,7 @@ export const FACTIONS = {
   'Давній Орден':        { color: '#ffdf8e', desc: 'Спадкоємці Старійшин. Храми, архіви, дипломатія.' },
   'Орден Вимірів':       { color: '#c99aff', desc: 'Хранителі зламаних просторів. Досліджують Фрактуру.' },
   'Штаб Нексуса':        { color: '#ffd76e', desc: 'Останні сили мережі Нексус біля Ядра.' },
+  'НАСА':                { color: '#fc6d26', desc: 'Агентство старої Землі. Офіційно — за повернення додому. Неофіційно — перехоплює дані Нексуса, вербує пілотів і ховає свої бази по всьому всесвіту.' },
 };
 
 // ------------------------------------------------------------
@@ -427,12 +428,12 @@ export const EARTH_ID = 'earth_hidden';
 // ------------------------------------------------------------
 function planetPosStatic(p) {
   const g = GALAXIES.find(x => x.id === p.g);
-  if (!g) return { x: 0, y: p.y, z: 0 };
+  if (!g) return { x: 0, y: p.y * 4, z: 0 };
   const z = SPACE_ZONES[g.zone];
   // головні світи позиціонує Environment (космос SPACE-STUDIES) — тут приблизно,
   // точні координати проставляються у space.init() зі збудованих тіл
-  const orbit = p.main ? 300 : (150 + Math.min(150, (p.orbit - 900) * 0.15));
-  return { x: z.center[0] + Math.cos(p.angle) * orbit, y: p.y + z.center[1], z: z.center[2] + Math.sin(p.angle) * orbit };
+  const orbit = p.main ? 1150 : (520 + Math.min(760, (p.orbit - 900) * 0.62));
+  return { x: z.center[0] + Math.cos(p.angle) * orbit, y: p.y * 4 + z.center[1], z: z.center[2] + Math.sin(p.angle) * orbit };
 }
 
 export const PLANETS = WORLD_ROWS.map((row, i) => {
@@ -472,7 +473,7 @@ export const PLANETS = WORLD_ROWS.map((row, i) => {
 // Прихована Земля — окреме призначення поза дев'ятьма галактиками
 PLANETS.push({
   id: EARTH_ID, name: 'ЗЕМЛЯ', galaxy: null, main: false, hidden: true,
-  type: 'terran', seed: 777, orbit: 0, angle: 0, y: -2800, r: 44,
+  type: 'terran', seed: 777, orbit: 0, angle: 0, y: -5600, r: 60,
   rings: false, moons: 1, tex: '2k_earth_daymap.jpg',
   tint: '#cfe8ff', emissive: 0.15,
   biome: TYPE_DEF.terran.biome, set: TYPE_DEF.terran.set, props: TYPE_DEF.terran.props,
@@ -481,7 +482,7 @@ PLANETS.push({
   quest: null, beacon: 'Оригінальне Ядро Нексуса',
   desc: 'Загублена колиска людства. Океани, материки, мертві міста й оригінальне ядро Нексуса.',
   mult: TYPE_DEF.terran.mult,
-  pos: { x: 0, y: -2800, z: 0 },
+  pos: { x: 0, y: -5600, z: 0 },
 });
 
 // Позиція з урахуванням живого сцени (мета-сумісність зі старим кодом)
@@ -494,11 +495,11 @@ export function galaxyCenter(gid) {
 
 export const ASTEROID_BELTS = [
   // кристалічні поля (замість полігонального каміння): світні скупчення кристалів
-  { galaxy: 'vesper', orbit: 430, angleA: 2.2, angleB: 4.0, count: 22, ySpread: 120, label: 'Кристали Веспера' },
-  { galaxy: 'solaris', orbit: 470, angleA: 0.4, angleB: 2.0, count: 20, ySpread: 110, label: 'Золоті Кристали' },
-  { galaxy: 'inferno', orbit: 450, angleA: 3.4, angleB: 5.2, count: 20, ySpread: 130, label: 'Багрові Осколки' },
-  { galaxy: 'cryon', orbit: 470, angleA: 4.6, angleB: 6.0, count: 19, ySpread: 100, label: 'Льодяні Призми' },
-  { galaxy: 'obscura', orbit: 420, angleA: 0.2, angleB: 2.4, count: 18, ySpread: 140, label: 'Фіолетові Голки' },
+  { galaxy: 'vesper', orbit: 1780, angleA: 2.2, angleB: 4.0, count: 42, ySpread: 260, label: 'Кристали Веспера' },
+  { galaxy: 'solaris', orbit: 1950, angleA: 0.4, angleB: 2.0, count: 40, ySpread: 240, label: 'Золоті Кристали' },
+  { galaxy: 'inferno', orbit: 1870, angleA: 3.4, angleB: 5.2, count: 40, ySpread: 280, label: 'Багрові Осколки' },
+  { galaxy: 'cryon', orbit: 1950, angleA: 4.6, angleB: 6.0, count: 38, ySpread: 220, label: 'Льодяні Призми' },
+  { galaxy: 'obscura', orbit: 1740, angleA: 0.2, angleB: 2.4, count: 36, ySpread: 300, label: 'Фіолетові Голки' },
 ];
 
 // ------------------------------------------------------------
@@ -616,3 +617,188 @@ export const TIPS = [
   'Порада: поселення на планетах різні — теранські квартали, шахти, храми, крижані станції.',
   'Порада: після фіналу на Оріджині Прайм відкриється Земля.',
 ];
+
+// ============================================================
+// ФЛОТ ЛЕГЕНДИ — кораблі дев'яти націй + НАСА.
+// Моделі: Quaternius «Ultimate Spaceships» (CC0).
+// stats — бонуси поверх апгрейдів: hull/fuel/cargo/engine/shield.
+// nation — хто будує; tint — колір нації для фарби корпусу.
+// ============================================================
+export const NATION_TINT = {
+  'Терранський Союз': '#bfe4f5',
+  'Орбітальний Синдикат': '#ffcf8e',
+  'Старійшини': '#a8f2c0',
+  'Драксійська Імперія': '#ff9a8c',
+  'Дослідницький Альянс': '#cfe8ff',
+  'Пірати Пустоти': '#e88a80',
+  'Давній Орден': '#ffe9ae',
+  'Орден Вимірів': '#d8baff',
+  'Штаб Нексуса': '#ffe38e',
+  'НАСА': '#f2f4f8',
+};
+
+export const SHIPS = [
+  { id: 'legend01',    model: null,          name: 'LEGEND-01',            nation: 'Терранський Союз', role: 'Рейнджерський багатоцільовик',
+    price: 0, hull: 0, fuel: 0, cargo: 0, engine: 0, shield: 0,
+    desc: 'Твій перший корабель. Нічого зайвого — але саме він почав цю Легенду.' },
+  { id: 'bob',         model: 'Bob',         name: 'СКР-1 «БЛАГОДІЙ»',     nation: 'Терранський Союз', role: 'Розвідник',
+    price: 2600, hull: 10, fuel: 30, cargo: 10, engine: 1, shield: 5,
+    desc: 'Компактний розвідник Союзу. Економний, слухняний, завжди повертається.' },
+  { id: 'spitfire',    model: 'Spitfire',    name: '«СПІТФАЙР MK-VII»',    nation: 'Терранський Союз', role: 'Винищувач',
+    price: 4200, hull: 20, fuel: 10, cargo: 0, engine: 3, shield: 10,
+    desc: 'Істребитель прикордонних патрулів. Швидкий, злий, з гарною історією.' },
+  { id: 'challenger',  model: 'Challenger',  name: '«ЧЕЛЕНДЖЕР»',          nation: 'Орбітальний Синдикат', role: 'Кур\'єрський',
+    price: 3600, hull: 15, fuel: 40, cargo: 25, engine: 2, shield: 0,
+    desc: 'Улюбленець синдикатських кур\'єрів: бак довгий, трюм непрозорий для митниці.' },
+  { id: 'dispatcher',  model: 'Dispatcher',  name: '«ДИСПЕТЧЕР»',          nation: 'Орбітальний Синдикат', role: 'Транспорт',
+    price: 5400, hull: 35, fuel: 25, cargo: 45, engine: 1, shield: 5,
+    desc: 'Малий вантажник Синдикату. Не найшвидший — зате борг вайперам вже виплачений.' },
+  { id: 'executioner', model: 'Executioner', name: '«ЕКЗЕКУТОР»',          nation: 'Драксійська Імперія', role: 'Важкий крейсер',
+    price: 7800, hull: 55, fuel: 15, cargo: 15, engine: 2, shield: 20,
+    desc: 'Крейсер імперського флоту. Червоний корпус — не декор, це попередження.' },
+  { id: 'imperial',    model: 'Imperial',    name: '«ІМПЕРІАЛ-ЛАНДЕР»',    nation: 'Драксійська Імперія', role: 'Десантний транспорт',
+    price: 6600, hull: 45, fuel: 20, cargo: 35, engine: 1, shield: 15,
+    desc: 'Возить війська і міжпланетний товар. Імперія не визнає різниці.' },
+  { id: 'insurgent',   model: 'Insurgent',   name: '«ІНСУРГЕНТО»',         nation: 'Пірати Пустоти', role: 'Рейдер',
+    price: 4900, hull: 25, fuel: 30, cargo: 20, engine: 3, shield: 5,
+    desc: 'Рейдер Піратів Пустоти. Кажуть, у трюмі досі пахне пограбованим золотом.' },
+  { id: 'striker',     model: 'Striker',     name: '«СТРАЙКЕР ДЕЛЬТА»',    nation: 'Пірати Пустоти', role: 'Перехоплювач',
+    price: 3900, hull: 15, fuel: 20, cargo: 5, engine: 4, shield: 0,
+    desc: 'Перехоплювач з паралельного ринку. Найшвидша річ, яку можна купити за монети.' },
+  { id: 'omen',        model: 'Omen',        name: '«ОМЕН»',               nation: 'Дослідницький Альянс', role: 'Науковий',
+    price: 5900, hull: 20, fuel: 45, cargo: 20, engine: 2, shield: 10,
+    desc: 'Мобільна лабораторія Альянсу. Сенсори бачать крізь туманності — і трохи крізь час.' },
+  { id: 'pancake',     model: 'Pancake',     name: '«ПАНКЕЙК»',            nation: 'Дослідницький Альянс', role: 'Планетарний',
+    price: 3200, hull: 20, fuel: 20, cargo: 30, engine: 1, shield: 10,
+    desc: 'Плоский, як млинець, і широкий, як щедрість. Ідеальний для поверхневих робіт.' },
+  { id: 'zenith',      model: 'Zenith',      name: '«ЗЕНІТ-ПРАЙМ»',        nation: 'Давній Орден', role: 'Дипломатичний',
+    price: 8800, hull: 40, fuel: 40, cargo: 25, engine: 3, shield: 25,
+    desc: 'Флагман дипломатів Ордену. Золоті гравіювання — це мапа старих Врат.' },
+  { id: 'artemis',     model: 'Bob',         name: 'НАСА «АРТЕМІДА-9»',    nation: 'НАСА', role: 'Місцевий',
+    price: 5200, hull: 20, fuel: 35, cargo: 15, engine: 2, shield: 15,
+    desc: 'Біла з помаранчевим — кольори старої Землі. Агентство продає тільки своїм.' },
+];
+
+// кораблі, які початково є у гравця/у продажу на станціях столиць
+export const CAPITAL_SHIPYARD = {
+  vesper_nova: ['bob', 'spitfire'],
+  solaris_aurelion: ['challenger', 'dispatcher'],
+  inferno_draxus: ['executioner', 'imperial'],
+  cryon_frostheim: ['omen', 'pancake'],
+  obscura_umbra: ['insurgent', 'striker'],
+  celestia_astraeum: ['zenith'],
+};
+
+// ============================================================
+// НЕБЕЗПЕКИ ГЛИБИНИ — чорні діри й кислотні шторми
+// ============================================================
+export const BLACK_HOLES = [
+  { id: 'bh_vanta', name: 'Чорна Діра Ванти', galaxy: 'obscura',
+    pos: [2820.0, 120.0, -1300.0], r: 95, pull: 950, dmg: 7,
+    desc: 'Гравітаційний колодязь на краю Обскури. Тягне кораблі в тишу, що не має кінця.' },
+  { id: 'bh_fractura', name: 'Діра Фрактури', galaxy: 'fractura',
+    pos: [-3880.0, 2490.0, 3140.0], r: 75, pull: 800, dmg: 6,
+    desc: 'Розлом усередині розлому. Світло гнеться навколо неї спіраллю.' },
+  { id: 'bh_between', name: '«Рот» — Порожнеча Між Галактиками', galaxy: null,
+    pos: [-2500.0, 950.0, 850.0], r: 115, pull: 1150, dmg: 9,
+    desc: 'Нічиї координати посеред пустоти. Пілоти кажуть: «летиш повз — не дивись у бік».' },
+];
+
+export const ACID_STORMS = [
+  { id: 'storm_virex', name: 'Кислотні Дощі Вірекста', planet: 'verdant_virex', r: 460, dmg: 2.2,
+    desc: 'Зелені хмари їдкої іржі колосяться навколо карантинного світу.' },
+  { id: 'storm_ashen', name: 'Попелясті Дощі Ешена', planet: 'inferno_ashen', r: 400, dmg: 2.6,
+    desc: 'Небо Ешена плаче кислотою — корпуси беруть дірки за хвилини.' },
+  { id: 'storm_morra', name: 'Пилова Буря Морри', planet: 'vesper_morra', r: 360, dmg: 1.6,
+    desc: 'Не кислота — гірше: пил, що забиває фільтри й охолодження.' },
+];
+
+// турелі (Quaternius Turret Pack, CC0) — 3D для станцій, спрайти для міст
+export const TURRET_MODELS = ['Cannon_1', 'Cannon_3', 'Cannon_5', 'Laser_1', 'Laser_Doble', 'Gun_3'];
+export const TURRET_SPRITES = ['Cannon_1', 'Cannon_3', 'Laser_1', 'Laser_Doble', 'Gun_3'];
+
+// ============================================================
+// ЛЮДИ МІСТ — імена, ролі, діалоги, таксі-пасажири, мініквести
+// ============================================================
+export const CITIZEN_NAMES = [
+  'Оля', 'Максим', 'Дара', 'Тарас', 'Йоко', 'Вейт', 'Ліна', 'Гринь',
+  'Славко', 'Мія', 'Одарка', 'Богдан', 'Ніка', 'Юстим', 'Хана', 'Кузьма',
+  'Роксолана', 'Тиміш', 'Емма', 'Данило', 'Зоряна', 'Пріп\'ятко',
+];
+export const CITIZEN_ROLES = [
+  { id: 'worker',  label: 'робітник',   chars: ['Worker_Male', 'Worker_Female'] },
+  { id: 'suit',    label: 'чиновник',   chars: ['Suit_Male', 'Suit_Female'] },
+  { id: 'soldier', label: 'солдат',     chars: ['Soldier_Male', 'BlueSoldier_Male', 'BlueSoldier_Female'] },
+  { id: 'casual',  label: 'мешканець',  chars: ['Casual_Male', 'Casual_Female', 'OldClassy_Male'] },
+  { id: 'doctor',  label: 'лікар',      chars: ['Doctor_Female_Young'] },
+  { id: 'chef',    label: 'кухар',      chars: ['Chef_Male'] },
+  { id: 'cowboy',  label: 'пастух',     chars: ['Cowboy_Male', 'Cowboy_Female'] },
+  { id: 'pirate',  label: 'пірат',      chars: ['Pirate_Male', 'Pirate_Female'] },
+];
+
+export const SMALL_TALK = [
+  'Космос великий… а мій балкон — ще менший.',
+  'Ти той рейнджер з Нової Прайм? Мені сестра писала про тебе.',
+  'Ціни на кристали знову підскочили. Синдикат кружає голови.',
+  'Мій дід літав ще на вуглеводних двигунах. Казав: «тиша — це теж дорога».',
+  'Якщо полетиш у бік Обскури — тримай стінки корпуса міцнішими.',
+  'У нас дощі третій тиждень. Дивні якісь — світяться вночі.',
+  'Говорять, НАСА знову скупала дата-чипи. Не питай навіщо.',
+  'Імперці минулого тижня конфіскували половину ринку. «Карантин», мовлять.',
+  'Бачив учора над кратером ліхтарик — то був не ліхтарик.',
+  'Пірни у крижані поля Кріону — там краса, від якої плачуть щитки.',
+  'Мій брат таксує вантажі між галактиками. Заробляє непогано, повертається рідко.',
+  'Стара станція над нами вже п\'ятдесят років крутиться. І нікому нема діла.',
+  'Якщо зустрінеш у порожнечі «Рот» — не зупиняйся. Просто не зупиняйся.',
+  'У нас у школі вчать шість ключів як таблицю множення. Діти мріють їх знайти.',
+  'Музику з каналів LAVANDA пускають у портових барах цілу ніч.',
+];
+
+export const PASSENGER_WANTS = [
+  'Мені ТЕРМІНОВО до {to}. Родина, рахунки, усе як завжди.',
+  'Відрядження на {to}. Проплачене відрядження — святе.',
+  'Я лічуся на {to}. Лікар сказав: клімат сухий і зоряний.',
+  'Доставка документів на {to}. Папери не терплять пустоти.',
+  'Вчений з Академії. Потрібно на {to} до початку циклу спостережень.',
+  'Я до доньки на {to}. Внучку не бачив два стрибки.',
+  'Контракт на {to}. Шахтарське щастя — воно скрізь однакове.',
+  'Музикант з портового бару. Виступ на {to} завтра вночі.',
+];
+
+export const NASA_QUESTS = [
+  {
+    id: 'nq1', title: 'Звірка архіву Землі',
+    desc: 'Агентка НАСА просить принести 3 дата-чипи: агентство оцифровує останні архіви старої Землі.',
+    need: 3, item: 'chip', reward: { coins: 700, crystals: 25 },
+    intro: 'НАСА за Землю, рейнджере. Але архіви старої Землі розсипаються — нам потрібні дата-чипи для оцифровки. Офіційно, звісно.',
+    outro: 'Чудово. Формально це «дослідження культурної спадщини». Неформально — не питай.',
+  },
+  {
+    id: 'nq2', title: 'Сканування Врат для агентства',
+    desc: 'НАСА хоче дані сканування будь-яких давніх Врат. Скануйте маяк на світі з Вратами і поверніться до агентки.',
+    need: 1, item: null, kind: 'scan',
+    reward: { coins: 900, crystals: 30 },
+    intro: 'Врати Старійшин випромінюють сигнали, які наша апаратура бачить крізь туманності. Проскануйте будь-які Врата — ми заплатимо.',
+    outro: 'Дані чудові. Дирекція вже питає, чи ти помітив… певні невідповідності в мережі Нексус.',
+  },
+  {
+    id: 'nq3', title: 'Інтрига: викрити подвійну гру',
+    desc: 'Агентка зізнається: НАСА приховує фрагмент координатів Землі у власному сховищі. Допоможіть перекрити канал витоку даних до Імперії — знищіть 4 піратські вишки-дрони в секторі.',
+    need: 4, item: null, kind: 'kill',
+    reward: { coins: 1600, crystals: 60 },
+    intro: 'Говорю тільки вам: хтось всередині НАСА продає фрагменти мапи Землі Імперії. Перебийте їхніх кур\'єрів-дронів у секторі — і агентство будете винне вам більше, ніж монет.',
+    outro: 'Канал перекрито. Тепер ви знаєте, що НАСА — не просто за Землю. І це робить вас потрібнішим, ніж будь-коли.',
+  },
+];
+
+// БЕЗПЕКИ-ПІДКАЗКИ для розширеного космосу
+TIPS.push(
+  'Порада: космос став величезним — увімкніть альбом і віддайте курс автопілоту.',
+  'Порада: чорні діри видно за світінням диска. Не летіть у світло — воно не сонце.',
+  'Порада: у кислотних штормах корпус руйнується повільно — розвернись або леть навскіс.',
+  'Порада: кораблі інших пілотів мають гніт на борті — привітайте їх зустрічним сигналом.',
+  'Порада: орбітальні станції продають паливо, ремонт і кораблі — шукайте миготливі вогні.',
+  'Порада: у кожному місті є ШИПЯРД — магазин кораблів різних націй.',
+  'Порада: пасажири в містах платять за таксі до інших планет — беріть попутників.',
+  'Порада: турелі в містах стріляють у дронів самі — наводьте ворога ближче до них.',
+);

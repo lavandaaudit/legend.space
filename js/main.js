@@ -1,8 +1,10 @@
 // ============================================================
 // LEGENDA SPACE — головний модуль: запуск, режими, цикл
 // ============================================================
-import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, invCount,
-         activateSide, tryCompleteSide, mainStage, suitMax, chooseEnding } from './systems.js';
+import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, pay, invCount,
+         activateSide, tryCompleteSide, mainStage, suitMax, chooseEnding,
+         acceptCityQuest, completeCityQuest, acceptPassenger,
+         nasaAccept, nasaComplete, onLanded, shipFuelMax, shipHullMax } from './systems.js';
 import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
          closeDialog, showDialog, hideModal, touchMode, IS_TOUCH } from './ui.js';
@@ -45,6 +47,45 @@ Bus.on('dialog-action', (a) => {
   if (a.act === 'close') return;
   if (a.act === 'exit-surface') { leaveSurface(); return; }
   if (a.act === 'accept-side') { activateSide(a.data); return; }
+  if (a.act === 'accept-cq') { acceptCityQuest(a.data.planetId, a.data.key); return; }
+  if (a.act === 'complete-cq') {
+    const res = completeCityQuest(a.data.planetId, a.data.key);
+    if (res) showDialog({ title: 'Завдання міста', text: res.msg, actions: [{ label: 'Гаразд', act: 'close' }] });
+    return;
+  }
+  if (a.act === 'accept-taxi') {
+    const res = acceptPassenger(a.data);
+    if (!res.ok) showDialog({ title: 'Таксі', text: res.msg, actions: [{ label: 'Гаразд', act: 'close' }] });
+    return;
+  }
+  if (a.act === 'nasa-accept') { nasaAccept(); return; }
+  if (a.act === 'nasa-complete') {
+    const res = nasaComplete();
+    if (res) showDialog(res);
+    return;
+  }
+  if (a.act === 'open-trade') { openPanel('trade'); return; }
+  if (a.act === 'open-ships') { openPanel('ships'); return; }
+  if (a.act === 'open-arsenal') { openPanel('arsenal'); return; }
+  if (a.act === 'station-refuel') {
+    const missing = shipFuelMax() - G.ship.fuel;
+    if (missing <= 1) { toast('Бак повний', 2000); return; }
+    const cost = Math.ceil(missing * 2.2);
+    if (!pay({ coins: cost })) { toast(`ЗАПРАВКА КОШТУЄ ${cost} МОНЕТ`, 3000, 'warn'); return; }
+    G.ship.fuel = shipFuelMax();
+    toast(`ЗАПРАВКА: +${Math.round(missing)} палива — ${cost} монет`, 3200, 'good');
+    return;
+  }
+  if (a.act === 'station-repair') {
+    const missing = shipHullMax() - G.ship.hp;
+    if (missing <= 1) { toast('Корпус у цілості', 2000); return; }
+    const cost = Math.ceil(missing * 2.6);
+    if (!pay({ coins: cost })) { toast(`РЕМОНТ КОШТУЄ ${cost} МОНЕТ`, 3000, 'warn'); return; }
+    G.ship.hp = shipHullMax();
+    toast(`КОРПУС ВІДРЕМОНТОВАНО — ${cost} монет`, 3200, 'good');
+    return;
+  }
+  if (a.act === 'station-undock') { space.extras.undock(); return; }
   if (a.act === 'choose-ending') {
     const e = chooseEnding(a.data);
     showDialog({
@@ -75,6 +116,20 @@ UI.cb = {
 };
 
 Bus.on('land', (planetId) => enterSurface(planetId));
+Bus.on('ship-changed', () => { try { space.applyShipModel(G.ship.model); } catch (e) {} });
+Bus.on('station-menu', (st) => {
+  showDialog({
+    title: st.name,
+    text: 'Маніпулятори станції міцно тримають LEGEND-01. Сервіси стикувального вузла відкриті.',
+    actions: [
+      { label: 'ТОРГІВЛЯ', act: 'open-trade' },
+      { label: 'ЗАПРАВКА (повний бак)', act: 'station-refuel' },
+      { label: 'РЕМОНТ (повний корпус)', act: 'station-repair' },
+      { label: "ШИП'ЯРД СТАНЦІЇ", act: 'open-ships' },
+      { label: 'ВІДСТИКУВАТИСЬ', act: 'station-undock' },
+    ],
+  });
+});
 
 // ---------------- режими ----------------
 function startNewGame() {
@@ -121,6 +176,7 @@ function enterSurface(planetId) {
   G.loc.planet = planetId;
   if (!G.loc.visited.includes(planetId)) G.loc.visited.push(planetId);
   G.stats.landed++;
+  onLanded(planetId);   // таксі-пасажири: доставка + visit-квести
   G.player.hpMax = suitMax();
   iso.enter(planetId);
   document.getElementById('space-canvas').classList.add('hidden');
@@ -195,6 +251,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyI') { UI.currentTab === 'inv' && panelOpen() ? closePanel() : openPanel('inv'); return; }
   if (code === 'KeyQ') { UI.currentTab === 'quests' && panelOpen() ? closePanel() : openPanel('quests'); return; }
   if (code === 'KeyU') { UI.currentTab === 'ship' && panelOpen() ? closePanel() : openPanel('ship'); return; }
+  if (code === 'KeyY') { UI.currentTab === 'ships' && panelOpen() ? closePanel() : openPanel('ships'); return; }
   if (code === 'KeyP') { UI.currentTab === 'profile' && panelOpen() ? closePanel() : openPanel('profile'); return; }
   if (code === 'KeyK') { UI.currentTab === 'codex' && panelOpen() ? closePanel() : openPanel('codex'); return; }
 
