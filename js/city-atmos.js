@@ -1,10 +1,12 @@
 // ============================================================
-// LEGENDA SPACE — АТМОСФЕРА МІСТ v3 (COSMIC LEGEND)
+// LEGENDA SPACE — АТМОСФЕРА МІСТ v4 (COSMIC LEGEND)
 // Час доби + ПОГОДА (10 кастомних варіантів) для ізометричних
-// міст. Небо, сонце/місяць, зорі, сяйво, хмари, дощ/сніг/пісок/
-// зоряні дощі, гріми, туман, нічне затемнення — усе мінливе
-// візуально, з плавними переходами.
+// міст. Небо, сонце/місяць, зорі, сяйво, ВОКСЕЛЬНІ ІЗОХМАРИ
+// (порт із «МОРЕ ЛЕГЕНДА» legend_3_v1), дощ/сніг/пісок/зоряні
+// дощі, гріми, туман, нічне затемнення — усе мінливе візуально.
 // ============================================================
+
+import { IsoSky, rebuildCloudSprites } from './iso-clouds.js';
 
 // ---------- 10 ВАРІАНТІВ ПОГОДИ ----------
 // sky: [верх, середина, низ] для дня; night — окрема нічна палітра;
@@ -106,6 +108,7 @@ const TRANSITION = 7;       // секунди на плавну зміну по�
 
 export class CityAtmos {
   constructor(planet) {
+    rebuildCloudSprites();   // свіжі спрайти хмар на кожне місто (лікує деградацію канвасів)
     const rnd = mulberry(hashStr('atmos:' + planet.id));
     const pool = WEATHER_BY_TYPE[planet.type] || WEATHER_BY_TYPE.terran;
     this.pool = pool;
@@ -115,8 +118,11 @@ export class CityAtmos {
     this.weatherT = WEATHER_MIN + rnd() * (WEATHER_MAX - WEATHER_MIN);
     this.tod = 0.30 + rnd() * 0.12;   // ранок
     this.nightK = 0; this.dayK = 1; this.duskK = 0;
-    this.flash = 0;              // спалах блискавки
+    this.flash = 0;              // спалах блискавки (веде IsoSky)
     this.lightT = 5 + rnd() * 8;
+    // ВОКСЕЛЬНІ ІЗОХМАРИ: поле хмар + вітер + блискавки (legend_3_v1)
+    this.isoSky = new IsoSky();
+    this.W = 1280; this.H = 800;   // оновлюється у drawSky
     // частинки (екранний простір)
     this.drops = []; this.flakes = []; this.streaks = []; this.meteors = [];
     // хмари: фіксовані кущі, що дрейфують
@@ -170,16 +176,11 @@ export class CityAtmos {
         return pick;   // сигнал назовні: погода змінилась
       }
     }
-    // блискавки
+    // блискавки веде IsoSky (зигзаг-болт + миготіння неба)
     const w = this.blended();
-    if (w.lightning) {
-      this.lightT -= dt;
-      if (this.lightT <= 0) {
-        this.flash = 1;
-        this.lightT = 3.5 + Math.random() * 7;
-      }
-    }
-    this.flash = Math.max(0, this.flash - dt * 2.6);
+    this.lightT = w.lightning ? this.lightT : 5;
+    this.isoSky.tick(dt, this.next && this.blend > 0.5 ? this.next : this.cur, this.W, this.H);
+    this.flash = this.isoSky.flash;
     return null;
   }
 
@@ -204,8 +205,28 @@ export class CityAtmos {
     return [hexLerp(day[0], night[0], k), hexLerp(day[1], night[1], k), hexLerp(day[2], night[2], k)];
   }
 
+  // золота година для тонування хмар (порт goldenHour із legend)
+  goldenK() {
+    const h = this.tod * 24;
+    const m = Math.max(0, 1 - Math.abs(h - 6.25) / 1.15);
+    const e = Math.max(0, 1 - Math.abs(h - 19.75) / 1.6);
+    return Math.min(1, Math.max(m, e));
+  }
+
+  // шар ізохмар НАД МІСТОМ (викликається з iso.js після об'єктів): воксельні
+  // хмари пливуть поверх міста, тонування ночі/золотої години + блискавки
+  drawCloudsOver(ctx, W, H) {
+    this.isoSky.draw(ctx, W, H, this.nightK, this.goldenK());
+  }
+
+  // тіні хмар на землі (викликається з iso.js після землі, до об'єктів)
+  drawGroundShadows(ctx, W, H) {
+    this.isoSky.drawShadows(ctx, W, H);
+  }
+
   // ---------- РЕНДЕР: небо ----------
   drawSky(ctx, W, H, elapsed) {
+    this.W = W; this.H = H;
     const [c0, c1, c2] = this.skyStops();
     const sky = ctx.createLinearGradient(0, 0, 0, H);
     sky.addColorStop(0, c0); sky.addColorStop(0.55, c1); sky.addColorStop(1, c2);
@@ -255,22 +276,8 @@ export class CityAtmos {
         ctx.stroke();
       }
     }
-    // хмари — м'які дрейфуючі кущі
-    const cloudN = w.cloud ?? 0.1;
-    if (cloudN > 0.08) {
-      for (const c of this.clouds) {
-        if (c.s > cloudN * 1.6) continue;
-        const cx = ((c.x + elapsed * 0.004 * (0.5 + (w.wind || 0.4))) % 1.3 - 0.15) * W;
-        const cy = c.y * H;
-        const cw = c.w * W, chh = c.h * H;
-        const dark = this.nightK;
-        const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, cw * 0.6);
-        cg.addColorStop(0, `rgba(${Math.round(lerp(240, 58, dark))},${Math.round(lerp(244, 70, dark))},${Math.round(lerp(250, 96, dark))},${0.5 * cloudN})`);
-        cg.addColorStop(1, 'rgba(200,210,225,0)');
-        ctx.fillStyle = cg;
-        ctx.beginPath(); ctx.ellipse(cx, cy, cw * 0.6, chh * 0.8, 0, 0, Math.PI * 2); ctx.fill();
-      }
-    }
+    // ВОКСЕЛЬНІ ІЗОХМАРИ малюються НАД МІСТОМ — шар викликає iso.js
+    // після об'єктів (drawCloudsOver), щоб хмари пливли поверх кварталів
   }
 
   // ---------- РЕНДЕР: частинки й оверлеї погоди ----------
@@ -366,12 +373,6 @@ export class CityAtmos {
 
     // ---- кольоровий тінт погоди ----
     if (w.tint) { ctx.fillStyle = w.tint; ctx.fillRect(0, 0, W, H); }
-
-    // ---- спалах блискавки ----
-    if (this.flash > 0.02) {
-      ctx.fillStyle = `rgba(210,226,255,${this.flash * 0.4})`;
-      ctx.fillRect(0, 0, W, H);
-    }
   }
 
   // ---------- нічне затемнення світу ----------
