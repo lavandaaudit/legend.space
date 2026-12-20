@@ -90,15 +90,7 @@ function buildCloud(seed, arch, tone) {
   return cnv;
 }
 const SPR = [];
-function rebuild() {
-  SPR.length = 0;
-  for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) SPR.push(buildCloud(3 + tone * 4 + arch, arch, tone));
-}
-rebuild();
-// ПЕРЕЗБІРКА на кожну посадку: під тривалими сесіями canvas-бекінг-стори
-// головного процесу можуть деградувати (спрайт малюється суцільним блідим
-// прямокутником заміж стосу ізо-кубів). Свіжі канваси на кожне місто лікують це.
-export function rebuildCloudSprites() { rebuild(); }
+for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) SPR.push(buildCloud(3 + tone * 4 + arch, arch, tone));
 const IDX = (tone, arch) => tone * 4 + arch;
 
 // ---------- 2. ПОГОДА → КОНФІГ (10 погод LEGENDA SPACE) ----------
@@ -234,7 +226,6 @@ export class IsoSky {
       if (cl.al <= 0.01) continue;
       any = true;
       const spr = cl.spr, dw = spr.width * cl.sc * K, dh = spr.height * cl.sc * K;
-      if (!isFinite(dw) || !isFinite(dh) || dw <= 0 || dh <= 0) continue;
       const cy = cl.tyN * H + Math.sin(performance.now() * 0.0006 * cl.bobA + cl.bob) * 5
                + Math.sin(performance.now() * 0.0016 + cl.bob * 2) * 2;
       cl._y = cy;
@@ -242,7 +233,6 @@ export class IsoSky {
       lg.drawImage(spr, cl.x, cy, dw, dh);
     }
     lg.globalAlpha = 1;
-    lg.globalCompositeOperation = 'source-over';
     if (any) {
       // тонування шару (тільки хмари, світ не чіпається)
       const nk = clamp(nightK * 1.15, 0, 1);

@@ -116,6 +116,18 @@ body { user-select: none; -webkit-user-select: none; }
 .icon-crystal { width: 11px; height: 13px; display: inline-block; background: linear-gradient(160deg, #c9f6ff, #37c8e8 60%, #1483a8); clip-path: polygon(50% 0, 100% 38%, 78% 100%, 22% 100%, 0 38%); box-shadow: 0 0 10px rgba(110,242,255,0.8); }
 .hud-mode { font-size: 10px; letter-spacing: 0.3em; color: var(--text-dim); border: 1px solid var(--line); padding: 4px 10px; border-radius: 12px; background: var(--panel-soft); }
 .hud-menu-btn { font-size: 10px; letter-spacing: 0.22em; color: var(--text); background: var(--panel-soft); border: 1px solid var(--line); padding: 5px 12px; border-radius: 12px; }
+/* кнопка «НА ВЕСЬ ЕКРАН» (v6) — поруч із МЕНЮ */
+.hud-fs-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 10px; letter-spacing: 0.22em; color: var(--text);
+  background: var(--panel-soft); border: 1px solid var(--line);
+  padding: 5px 12px; border-radius: 12px; cursor: pointer;
+  pointer-events: auto; transition: border-color .15s, color .15s;
+}
+.hud-fs-btn:hover { border-color: var(--cyan); color: #fff; }
+.hud-fs-btn svg { display: block; }
+.hud-fs-btn.fs-on { border-color: rgba(63,214,238,0.7); color: var(--cyan); }
+.hud-fs-btn.fs-unsupported { display: none; }
 .hud-prompt { position: absolute; left: 50%; bottom: 15.5vh; transform: translateX(-50%); background: rgba(8,18,38,0.82); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 16px; font-size: 12.5px; letter-spacing: 0.1em; color: #fff; box-shadow: 0 0 18px rgba(63,214,238,0.22); text-align: center; max-width: min(80vw, 560px); }
 .hud-prompt .pk { color: var(--cyan); font-weight: 800; margin-right: 8px; }
 .hud-quest { position: absolute; left: 50%; transform: translateX(-50%); bottom: 16.2vh; max-width: min(56vw, 460px); background: rgba(8,18,38,0.72); border-left: 2px solid var(--cyan); padding: 7px 12px; font-size: 11px; color: var(--cyan-soft); line-height: 1.45; border-radius: 6px; text-align: center; }
@@ -279,7 +291,13 @@ body.is-touch #music-widget { left: 50%; right: auto; bottom: 8px; transform: tr
   .menu-title { font-size: 44px; }
 }
 
-/* мобільні поправки: дрібні шрифти, мінімум кнопок, підказки знизу */
+/* кабіна на телефоні: кермо вище приборного стріпа — інструменти залишаються читабельними */
+body.in-cockpit.is-touch #joystick { left: 14px; bottom: 15.5vh; width: 98px; height: 98px; }
+body.in-cockpit.is-touch #joy-knob { width: 40px; height: 40px; }
+body.in-cockpit.is-touch .touch-cluster { right: 14px; bottom: 15.5vh; gap: 6px; }
+body.in-cockpit.is-touch .tbtn { width: 62px; height: 44px; font-size: 9.5px; }
+
+/* мобільні поправки: дрібні шрифти, мінімум кнопок, вся інфа — зліва вгору */
 body.is-touch .hud-top-left { top: 10px; left: 10px; gap: 5px; }
 body.is-touch .hud-loc { font-size: 10px; letter-spacing: 0.16em; }
 body.is-touch .hud-bar-label { width: 46px; font-size: 8.5px; letter-spacing: 0.12em; }
@@ -288,22 +306,28 @@ body.is-touch .hud-speed { display: none; }
 body.is-touch .hud-wallet { display: none; }
 body.is-touch .hud-mode { display: none; }
 body.is-touch .hud-menu-btn { font-size: 9px; padding: 5px 10px; }
-body.is-touch .hud-prompt { bottom: 17vh; font-size: 11px; padding: 6px 12px; max-width: 70vw; }
-/* завдання — у верхній кут: не закриває обзор планети/міста */
-body.is-touch .hud-quest { top: 88px; bottom: auto; left: 10px; transform: none; max-width: 62vw; text-align: left; font-size: 10.5px; }
-/* на телефоні підказки — у верхньому лівому куті під квестом: не
-   перекривають кнопки, джойстик і центр екрана */
-body.is-touch .hud-hint { bottom: auto; top: 136px; left: 10px; transform: none; max-width: 62vw; font-size: 9px; text-align: left; }
-body.is-touch .hud-atmos { right: 10px; bottom: auto; top: 92px; font-size: 10px; padding: 4px 10px; }
-body.is-touch .toast { font-size: 10.5px; padding: 6px 11px; }
-body.is-touch #toasts { bottom: 17.5vh; }
-/* кабіна на телефоні: кермо вище приборного стріпа — інструменти залишаються читабельними */
-body.in-cockpit.is-touch #joystick { left: 14px; bottom: 15.5vh; width: 98px; height: 98px; }
-body.in-cockpit.is-touch #joy-knob { width: 40px; height: 40px; }
-body.in-cockpit.is-touch .touch-cluster { right: 14px; bottom: 15.5vh; gap: 6px; }
-body.in-cockpit.is-touch .tbtn { width: 62px; height: 44px; font-size: 9.5px; }
-body.in-cockpit.is-touch .hud-prompt { bottom: calc(15.5vh + 104px); }
-body.in-cockpit.is-touch #toasts { bottom: calc(15.5vh + 170px); }
+/* фулскрін-кнопка на телефоні — компактна, тільки іконка (v6) */
+body.is-touch .hud-fs-btn { padding: 7px; border-radius: 10px; }
+body.is-touch .hud-fs-btn .hud-fs-label { display: none; }
+body.is-touch .hud-fs-btn svg { width: 16px; height: 16px; }
+/* МОБІЛЬНИЙ HUD v5: інфа і підказки — КОЛОНКА ЗЛІВА ВГОРУ (під шкалами).
+   Центр екрана завжди чистий: не перекриває місто, планету і кермо */
+body.is-touch .hud-info {
+  position: absolute; top: 122px; left: 10px;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  max-width: 56vw; pointer-events: none;
+}
+body.is-touch .hud-info > * { position: static; transform: none; text-align: left; max-width: 100%; }
+body.is-touch .hud-prompt { font-size: 10px; padding: 5px 10px; }
+body.is-touch .hud-quest { font-size: 9.5px; padding: 5px 9px; }
+body.is-touch .hud-atmos { font-size: 9px; padding: 3px 8px; text-align: left; }
+body.is-touch .hud-hint { font-size: 8.5px; padding: 4px 9px; max-width: 100%; }
+/* в кабіні шкали сховані — колонка піднімається вище */
+body.in-cockpit.is-touch .hud-info { top: 14px; }
+/* тости — у ПРАВОГО верхнього краю (під кнопкою ПАНЕЛЬ): центр і ліва
+   колонка лишаються чистими */
+body.is-touch #toasts { top: 88px; bottom: auto; left: auto; right: 10px; transform: none; align-items: flex-end; }
+body.is-touch .toast { font-size: 9px; padding: 5px 9px; max-width: 40vw; text-align: right; }
 
 /* ==================== МАПА ГАЛАКТИК ==================== */
 #map-chart { width: 100%; max-width: 720px; border: 1px solid var(--line); border-radius: 10px; display: block; margin-bottom: 8px; background: #060c1a; }

@@ -6,7 +6,7 @@
 // дощі, гріми, туман, нічне затемнення — усе мінливе візуально.
 // ============================================================
 
-import { IsoSky, rebuildCloudSprites } from './iso-clouds.js';
+import { IsoSky } from './iso-clouds.js';
 
 // ---------- 10 ВАРІАНТІВ ПОГОДИ ----------
 // sky: [верх, середина, низ] для дня; night — окрема нічна палітра;
@@ -108,7 +108,6 @@ const TRANSITION = 7;       // секунди на плавну зміну по�
 
 export class CityAtmos {
   constructor(planet) {
-    rebuildCloudSprites();   // свіжі спрайти хмар на кожне місто (лікує деградацію канвасів)
     const rnd = mulberry(hashStr('atmos:' + planet.id));
     const pool = WEATHER_BY_TYPE[planet.type] || WEATHER_BY_TYPE.terran;
     this.pool = pool;
