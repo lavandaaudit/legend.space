@@ -30,6 +30,7 @@ export class Sun {
     this.group = new THREE.Group();
     const dir = new THREE.Vector3(0.32, 0.16, -0.93).normalize();
     this.direction = dir;
+    window.__SUN_DIR = dir.clone();   // напрямок сонця для нічних вогнів (PlanetClouds)
     this.group.position.copy(dir).multiplyScalar(cfg.distance);
     skyGroup.add(this.group);
 

@@ -209,11 +209,11 @@ export class SpaceWorld {
     onProgress(0.7, 'ПАВУТИНА І ПОТІК ЧАСУ');
 
     // ---- світло (як у SPACE-STUDIES) ----
-    this.ambient = new THREE.AmbientLight(0xffffff, 1.9);
+    this.ambient = new THREE.AmbientLight(0xffffff, 0.35);   // термінатор: сонце — головне джерело
     scene.add(this.ambient);
-    this.hemi = new THREE.HemisphereLight(0x8899bb, 0x201408, 0.85);
+    this.hemi = new THREE.HemisphereLight(0x8899bb, 0x201408, 0.3);
     scene.add(this.hemi);
-    this.camLight = new THREE.PointLight(0xffffff, 260, 240, 2);
+    this.camLight = new THREE.PointLight(0xffffff, 80, 240, 2);
     scene.add(this.camLight);
 
     // ---- прихована Земля (нижче площини галактик) ----
@@ -268,7 +268,7 @@ export class SpaceWorld {
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: new THREE.Color(z.palette.light),
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
       roughness: 0.82, metalness: 0.02,
     });
     const planet = new THREE.Mesh(geo, mat);
@@ -310,7 +310,7 @@ export class SpaceWorld {
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
       color: new THREE.Color('#cfe8ff'),
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
       roughness: 0.82, metalness: 0.02,
     });
     upgradeToRealTexture(mat, '2k_earth_daymap.jpg');
@@ -340,7 +340,7 @@ export class SpaceWorld {
       const mat = new THREE.MeshStandardMaterial({
         map: tex,
         color: new THREE.Color(z ? z.palette.light : p.tint),
-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
+        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
         roughness: 0.82, metalness: 0.02,
       });
       upgradeToRealTexture(mat, p.tex);
@@ -363,7 +363,7 @@ export class SpaceWorld {
     const tex = planetTexture(215, 225, false);
     const mat = new THREE.MeshStandardMaterial({
       map: tex,
-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2,
+      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.06,
       roughness: 0.95, metalness: 0,
     });
     upgradeToRealTexture(mat, '2k_moon.jpg');

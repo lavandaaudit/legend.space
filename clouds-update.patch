@@ -1,0 +1,215 @@
+# Оновлення v3: хмари + нічні вогні міст + життя навколо планет
+# Нові файли (додаються окремо): js/world/PlanetClouds.js, js/world/PlanetLife.js
+
+diff --git a/js/space.js b/js/space.js
+index 84973a9..4d2169a 100644
+--- a/js/space.js
++++ b/js/space.js
+@@ -209,11 +209,11 @@ export class SpaceWorld {
+     onProgress(0.7, 'ПАВУТИНА І ПОТІК ЧАСУ');
+ 
+     // ---- світло (як у SPACE-STUDIES) ----
+-    this.ambient = new THREE.AmbientLight(0xffffff, 1.9);
++    this.ambient = new THREE.AmbientLight(0xffffff, 0.35);   // термінатор: сонце — головне джерело
+     scene.add(this.ambient);
+-    this.hemi = new THREE.HemisphereLight(0x8899bb, 0x201408, 0.85);
++    this.hemi = new THREE.HemisphereLight(0x8899bb, 0x201408, 0.3);
+     scene.add(this.hemi);
+-    this.camLight = new THREE.PointLight(0xffffff, 260, 240, 2);
++    this.camLight = new THREE.PointLight(0xffffff, 80, 240, 2);
+     scene.add(this.camLight);
+ 
+     // ---- прихована Земля (нижче площини галактик) ----
+@@ -268,7 +268,7 @@ export class SpaceWorld {
+     const mat = new THREE.MeshStandardMaterial({
+       map: tex,
+       color: new THREE.Color(z.palette.light),
+-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
++      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
+       roughness: 0.82, metalness: 0.02,
+     });
+     const planet = new THREE.Mesh(geo, mat);
+@@ -310,7 +310,7 @@ export class SpaceWorld {
+     const mat = new THREE.MeshStandardMaterial({
+       map: tex,
+       color: new THREE.Color('#cfe8ff'),
+-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
++      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
+       roughness: 0.82, metalness: 0.02,
+     });
+     upgradeToRealTexture(mat, '2k_earth_daymap.jpg');
+@@ -340,7 +340,7 @@ export class SpaceWorld {
+       const mat = new THREE.MeshStandardMaterial({
+         map: tex,
+         color: new THREE.Color(z ? z.palette.light : p.tint),
+-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
++        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
+         roughness: 0.82, metalness: 0.02,
+       });
+       upgradeToRealTexture(mat, p.tex);
+@@ -363,7 +363,7 @@ export class SpaceWorld {
+     const tex = planetTexture(215, 225, false);
+     const mat = new THREE.MeshStandardMaterial({
+       map: tex,
+-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2,
++      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.06,
+       roughness: 0.95, metalness: 0,
+     });
+     upgradeToRealTexture(mat, '2k_moon.jpg');
+diff --git a/js/world/Environment.js b/js/world/Environment.js
+index f19c198..3d21b19 100644
+--- a/js/world/Environment.js
++++ b/js/world/Environment.js
+@@ -1,4 +1,6 @@
+ import * as THREE from 'three';
++import { addPlanetClouds, planetCloudPalette } from './PlanetClouds.js';
++import { addPlanetLife } from './PlanetLife.js';
+ 
+ // A pure, luminous universe: planets, moons, the pearl sphere, portal
+ // rings and cosmic dust — plus the transparent video holograms of the
+@@ -96,16 +98,6 @@ export function planetTexture(hueA, hueB, banded) {
+         ctx.fillStyle = g;
+         ctx.beginPath(); ctx.arc(cx, cy, cr, 0, Math.PI * 2); ctx.fill();
+       }
+-      // polar caps
+-      const capH = h * (0.05 + Math.random() * 0.04);
+-      for (const top of [0, 1]) {
+-        const py = top ? capH : h - capH;
+-        const cg = ctx.createLinearGradient(0, top ? 0 : h - capH * 2, 0, top ? capH * 2 : h);
+-        cg.addColorStop(0, 'rgba(240,244,250,0.75)');
+-        cg.addColorStop(1, 'rgba(240,244,250,0)');
+-        ctx.fillStyle = cg;
+-        ctx.fillRect(0, top ? 0 : h - capH * 2, w, capH * 2);
+-      }
+     }
+   });
+ }
+@@ -169,80 +161,19 @@ function nebulaShellTex(hueA, hueB, rnd) {
+ export function dressPlanet(group, planet, r, hueA, hueB, glow, animList, seed = 1) {
+   const rnd = mulberrySeed(((hueA * 131 + hueB * 17 + seed * 977) >>> 0) || 5);
+   const hueCol = new THREE.Color().setHSL(((hueA + hueB) / 2) / 360, 0.42, 0.55);
+-  const seg = r > 80 ? 48 : 36;
+ 
+-  // 1) атмосфера: rim-світіння по краю диска
+-  const atmo = new THREE.Mesh(
+-    new THREE.SphereGeometry(r * 1.045, seg, seg - 12),
+-    new THREE.ShaderMaterial({
+-      uniforms: { uColor: { value: hueCol.clone() } },
+-      transparent: true, depthWrite: false, side: THREE.BackSide,
+-      blending: THREE.AdditiveBlending, fog: false,
+-      vertexShader: /* glsl */`
+-        varying vec3 vN; varying vec3 vV;
+-        void main() {
+-          vN = normalize(normalMatrix * normal);
+-          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+-          vV = normalize(-mv.xyz);
+-          gl_Position = projectionMatrix * mv;
+-        }`,
+-      fragmentShader: /* glsl */`
+-        uniform vec3 uColor; varying vec3 vN; varying vec3 vV;
+-        void main() {
+-          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.4);
+-          gl_FragColor = vec4(uColor, rim * 0.42);
+-        }`,
+-    })
+-  );
+-  atmo.position.copy(planet.position);
+-  group.add(atmo);
++  // 1) без rim-ореолу — ореол навкруги планети прибрано
+ 
+-  // 2) кінотуманність: ДВА газові шари з проти-обертанням — туман
+-  //    «живе», повільно пливе навколо планети у різні боки
+-  const shroud = new THREE.Mesh(
+-    new THREE.SphereGeometry(r * 1.16, seg, seg - 12),
+-    new THREE.MeshBasicMaterial({
+-      map: nebulaShellTex(hueA, hueB, rnd),
+-      transparent: true, opacity: 0.72, depthWrite: false,
+-      side: THREE.DoubleSide, fog: false,
+-    })
+-  );
+-  shroud.position.copy(planet.position);
+-  shroud.rotation.set(rnd() * 0.6 - 0.3, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.3);
+-  group.add(shroud);
+-  animList.push({ obj: shroud, fn: (t, dt) => { shroud.rotation.y += dt * 0.010; } });
++  // 2) ХМАРИ (затверджений стиль референсів): два деки блоків різних
++  //    форм і кольорів + дрейфуючі маси за краєм + темні бокові пасми.
++  //    Без білого ареалу: кольори muted, пасми — збоку, не за силуетом.
++  addPlanetClouds({ group, planet, r, colors: planetCloudPalette(hueA, hueB, seed), animList, seed });
+ 
+-  const shroud2 = new THREE.Mesh(
+-    new THREE.SphereGeometry(r * 1.34, seg, seg - 12),
+-    new THREE.MeshBasicMaterial({
+-      map: nebulaShellTex(hueB, hueA, rnd),
+-      transparent: true, opacity: 0.45, depthWrite: false,
+-      side: THREE.DoubleSide, fog: false,
+-    })
+-  );
+-  shroud2.position.copy(planet.position);
+-  shroud2.rotation.set((rnd() - 0.5) * 0.8, rnd() * Math.PI * 2, (rnd() - 0.5) * 0.4);
+-  group.add(shroud2);
+-  animList.push({ obj: shroud2, fn: (t, dt) => { shroud2.rotation.y -= dt * 0.006; shroud2.rotation.x += dt * 0.0015; } });
++  // 2б) ЖИТТЯ НАВКОЛО: супутники, кораблі, ланцюжки астероїдів,
++  //     мусор і маяки-світіння (PlanetLife)
++  addPlanetLife({ group, planet, r, hueA, hueB, animList, seed });
+ 
+-  // 3) пасма туманності навколо — повільний оберт групи
+-  const wisps = new THREE.Group();
+-  wisps.position.copy(planet.position);
+-  for (let i = 0; i < 5; i++) {
+-    const col = new THREE.Color().setHSL((hueA + (hueB - hueA) * rnd()) / 360, 0.5, 0.5);
+-    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+-      map: glow, color: col, transparent: true,
+-      opacity: 0.08 + rnd() * 0.06, blending: THREE.AdditiveBlending,
+-      depthWrite: false, fog: false,
+-    }));
+-    const a = rnd() * Math.PI * 2;
+-    const rr = r * (1.45 + rnd() * 0.7);
+-    spr.position.set(Math.cos(a) * rr, (rnd() - 0.5) * r * 0.75, Math.sin(a) * rr);
+-    spr.scale.set(r * (1.8 + rnd() * 0.9), r * (1.05 + rnd() * 0.45), 1);
+-    wisps.add(spr);
+-  }
+-  group.add(wisps);
+-  animList.push({ obj: wisps, fn: (t, dt) => { wisps.rotation.y += dt * 0.016; } });
++  // 3) без адитивних пасм-світіння — навкруги лише хмари і вогні міст
+ 
+   // 4) КОСМІЧНИЙ ПИЛ: орбітальні частинки навколо планети —
+   //    повільно кружляють у м'якому світінні світу
+@@ -259,7 +190,7 @@ export function dressPlanet(group, planet, r, hueA, hueB, glow, animList, seed =
+   dustGeo.setAttribute('position', new THREE.BufferAttribute(arr, 3));
+   const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({
+     size: Math.max(1.7, r * 0.02), map: glow, color: hueCol.clone(),
+-    transparent: true, opacity: 0.5, depthWrite: false,
++    transparent: true, opacity: 0.2, depthWrite: false,
+     blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false,
+   }));
+   dust.position.copy(planet.position);
+@@ -344,7 +275,7 @@ export class Environment {  constructor(worldGroup, collection) {
+       const mat = new THREE.MeshStandardMaterial({
+         map: tex,
+         color: new THREE.Color(s.tint),   // subtle tint toward the world palette
+-        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.14,
++        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
+         roughness: 0.82, metalness: 0.02,
+       });
+       upgradeToRealTexture(mat, s.tex);
+@@ -381,7 +312,7 @@ export class Environment {  constructor(worldGroup, collection) {
+     const tex = planetTexture(215, 225, false);   // gray-ish fallback
+     const mat = new THREE.MeshStandardMaterial({
+       map: tex,
+-      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.2,
++      emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.06,
+       roughness: 0.95, metalness: 0,
+     });
+     upgradeToRealTexture(mat, '2k_moon.jpg');
+diff --git a/js/world/Sun.js b/js/world/Sun.js
+index 2fdabe7..2b2b414 100644
+--- a/js/world/Sun.js
++++ b/js/world/Sun.js
+@@ -30,6 +30,7 @@ export class Sun {
+     this.group = new THREE.Group();
+     const dir = new THREE.Vector3(0.32, 0.16, -0.93).normalize();
+     this.direction = dir;
++    window.__SUN_DIR = dir.clone();   // напрямок сонця для нічних вогнів (PlanetClouds)
+     this.group.position.copy(dir).multiplyScalar(cfg.distance);
+     skyGroup.add(this.group);
+ 
