@@ -90,7 +90,15 @@ function buildCloud(seed, arch, tone) {
   return cnv;
 }
 const SPR = [];
-for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) SPR.push(buildCloud(3 + tone * 4 + arch, arch, tone));
+function rebuild() {
+  SPR.length = 0;
+  for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) SPR.push(buildCloud(3 + tone * 4 + arch, arch, tone));
+}
+rebuild();
+// ПЕРЕЗБІРКА на кожну посадку: під тривалими сесіями canvas-бекінг-стори
+// головного процесу можуть деградувати (спрайт малюється суцільним блідим
+// прямокутником заміж стосу ізо-кубів). Свіжі канваси на кожне місто лікують це.
+export function rebuildCloudSprites() { rebuild(); }
 const IDX = (tone, arch) => tone * 4 + arch;
 
 // ---------- 2. ПОГОДА → КОНФІГ (10 погод LEGENDA SPACE) ----------
@@ -212,7 +220,10 @@ export class IsoSky {
   }
 
   // ---------- 4. ШАР ХМАР (окремий канвас → бліт) ----------
-  draw(g, W, H, nightK, goldenK) {
+  // v9: camX/camY — зміщення камери (px). Хмари живуть У СВІТІ з паралаксом:
+  // гравець іде вниз — хмари зсуваються вгору (повільніше за землю) і НЕ
+  // «летять слідом»; вітер і бобінг — самі по собі.
+  draw(g, W, H, nightK, goldenK, camX = 0, camY = 0) {
     const cfg = this.cfgOf(this._lastWx || 'clear');
     if (!this._layer || this._layer.width !== W || this._layer.height !== H) {
       this._layer = mk(W, H);
@@ -226,13 +237,23 @@ export class IsoSky {
       if (cl.al <= 0.01) continue;
       any = true;
       const spr = cl.spr, dw = spr.width * cl.sc * K, dh = spr.height * cl.sc * K;
-      const cy = cl.tyN * H + Math.sin(performance.now() * 0.0006 * cl.bobA + cl.bob) * 5
-               + Math.sin(performance.now() * 0.0016 + cl.bob * 2) * 2;
-      cl._y = cy;
+      if (!isFinite(dw) || !isFinite(dh) || dw <= 0 || dh <= 0) continue;
+      // ПАРАЛАКС: дальні шари рухаються менше (0.10/0.16/0.24 руху землі)
+      const pf = [0.10, 0.16, 0.24][cl.ly] * (0.85 + cl.sc * 0.3);
+      const period = W + dw + 560;
+      let cx2 = cl.x - camX * pf;
+      cx2 = ((cx2 % period) + period) % period - (dw + 280);
+      const bobY = Math.sin(performance.now() * 0.0006 * cl.bobA + cl.bob) * 5
+                 + Math.sin(performance.now() * 0.0016 + cl.bob * 2) * 2;
+      const bandH = H * 0.82;
+      let cy = cl.tyN * H + bobY - camY * pf * 0.7;
+      cy = ((cy % bandH) + bandH) % bandH - H * 0.06;
+      cl._x = cx2; cl._y = cy;
       lg.globalAlpha = clamp(cl.al, 0, 1);
-      lg.drawImage(spr, cl.x, cy, dw, dh);
+      lg.drawImage(spr, cx2, cy, dw, dh);
     }
     lg.globalAlpha = 1;
+    lg.globalCompositeOperation = 'source-over';
     if (any) {
       // тонування шару (тільки хмари, світ не чіпається)
       const nk = clamp(nightK * 1.15, 0, 1);
@@ -245,7 +266,7 @@ export class IsoSky {
           if (cl.al <= 0.01 || cl._y === undefined) continue;
           const spr = cl.spr, dw = spr.width * cl.sc * K;
           lg.fillStyle = `rgba(150,170,215,${(0.14 * nk * cl.al).toFixed(3)})`;
-          lg.fillRect(cl.x, cl._y, dw, Math.max(3, spr.height * cl.sc * K * 0.13));
+          lg.fillRect(cl._x, cl._y, dw, Math.max(3, spr.height * cl.sc * K * 0.13));
         }
         lg.globalCompositeOperation = 'source-over';
       } else if (goldenK > 0.12) {
@@ -281,21 +302,27 @@ export class IsoSky {
     }
   }
 
-  // ---------- 5. ТІНІ ХМАР НА ЗЕМЛІ ----------
-  drawShadows(g, W, H) {
+  // ---------- 5. ТІНІ ХМАР НА ЗЕМЛІ (v9: прив'язані до СВІТУ) ----------
+  // camX/camY — зміщення камери; periodX/periodY — розмір світу в пікселях
+  // екрана. Тіні рухаються РАЗОМ ІЗ ЗЕМЛЕЮ (як і мають), а не за гравцем.
+  drawShadows(g, W, H, camX = 0, camY = 0, periodX = 0, periodY = 0) {
     const cfg = this.cfgOf(this._lastWx || 'clear');
+    const PW = periodX || W * 4, PH = periodY || H * 4;
     for (const cl of this.clouds) {
       if (cl.al <= 0.05) continue;
       const sc = cl.sc * (0.7 + cl.ly * 0.25);
       const rw = 46 * sc, rh = 16 * sc;
-      const syp = ((cl.tyN * H * 2.4 + 30) % H);
-      for (let rep = -1; rep <= 1; rep++) {
-        const cx2 = cl.x - cl.dx * 0.6 + rep * W;
-        if (cx2 < -rw * 2 || cx2 > W + rw * 2) continue;
+      // по 2 світових плями на хмару, розкидані по періоду світу
+      for (let rep = 0; rep < 2; rep++) {
+        const bx = cl.x - cl.dx * 0.6 + rep * 11317 + cl.bob * 977;
+        const by = cl.tyN * H * 2.4 + 30 + rep * 5329 + cl.bob * 613;
+        const sx2 = (((bx - camX) % PW) + PW) % PW - PW / 2 + W / 2;
+        const sy2 = (((by - camY) % PH) + PH) % PH - PH / 2 + H / 2;
+        if (sx2 < -rw * 2 || sx2 > W + rw * 2 || sy2 < -rh * 2 || sy2 > H + rh * 2) continue;
         g.fillStyle = `rgba(12,22,34,${(cl.al * (cfg.shadow || 0.15) * (0.5 + cl.ly * 0.3)).toFixed(3)})`;
-        g.beginPath(); g.ellipse(cx2, syp, rw, rh, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(sx2, sy2, rw, rh, 0, 0, Math.PI * 2); g.fill();
         g.fillStyle = `rgba(12,22,34,${(cl.al * (cfg.shadow || 0.15) * 0.5).toFixed(3)})`;
-        g.beginPath(); g.ellipse(cx2 + rw * 0.4, syp + rh * 0.5, rw * 0.7, rh * 0.6, 0, 0, Math.PI * 2); g.fill();
+        g.beginPath(); g.ellipse(sx2 + rw * 0.4, sy2 + rh * 0.5, rw * 0.7, rh * 0.6, 0, 0, Math.PI * 2); g.fill();
       }
     }
   }

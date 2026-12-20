@@ -9,12 +9,12 @@
 import { PLANETS, GOODS, WEAPONS, SIDE_QUESTS, CITIZEN_NAMES, CITIZEN_ROLES, SMALL_TALK,
          PASSENGER_WANTS, TURRET_SPRITES, NATION_TINT } from './data.js';
 import { G, Bus, planetById, addInv, addXp, useMedkit, invCount, checkKillQuests,
-         interactMain, chiefDialog, sideDialog, suitMax, save,
+         interactMain, chiefDialog, sideDialog, suitMax, save, gain,
          cityQuestsOf, ensureCityQuest, acceptCityQuest, completeCityQuest,
          acceptPassenger, passengerActive, nasaDialog, questProgress } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel } from './ui.js';
 import { BLD_POOLS, PROPS } from './iso-assets.js';
-import { neoSheetsFor, NEO_PURPOSE, NEO_COUNT, NEO_LANDMARKS } from './iso-neo.js';
+import { neoSheetsFor, NEO_PURPOSE, NEO_COUNT, NEO_QUEST_NAMES } from './iso-neo.js';
 import { buildHeroFrames, buildNpcFrames } from './legend-hero.js';
 import { preloadNpcSprites, tintedNpcFrame, npcFramesFor, Q_CHARS } from './iso-npcs.js';
 import { carSprite, pickCarModel } from './iso-cars.js';
@@ -74,22 +74,25 @@ const CAT_FOOT = {
   market: [2, 2], civic: [2, 2], oldtown: [2, 2], farm: [1, 2],
 };
 // категорії з одним тайлом (дрібні крамнички/дачі)
-const CAT_SMALL = ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'shop1', 'shop2', 'garage'];
+const CAT_SMALL = ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'shop1', 'shop2'];
 const LAMP_PROPS = ['lamp', 'lamp_b', 'light_d', 'park_lamp'];
 // дворові/паркові пропси (є в усіх світах): дерева, кущі, лавки — щоб
 // зелені двори не лишалися порожніми на планетах без рослинності
 const YARD_PROPS = ['tree_o', 'tree_o2', 'tree_park', 'tree_lime', 'tree_chestnut', 'tree_willow', 'bush', 'flowerbed', 'bench_r', 'park_lamp'];
 // спрайт-корпус інституції (з сетів Kenney)
 const INST_SPRITE = {
-  tavern: 'shop1', clinic: 'clinic', workshop: 'garage', navschool: 'admin3',
-  cityhall: 'admin4', depot: 'busdepot_b', museum: 'hist2', hotel: 'moderna', nasaoffice: 'admin3',
+  // v9: замість плоских гаража/депо — об\'ємні споруди
+  tavern: 'shop1', clinic: 'clinic', workshop: 'factory2', navschool: 'admin3',
+  cityhall: 'admin4', depot: 'rinok', museum: 'hist2', hotel: 'moderna', nasaoffice: 'admin3',
 };
 
 // райони міста → категории будівель
 const DISTRICT_POOLS = {
   residential: ['khrus', 'panel9', 'panel14', 'panel15', 'khrus3', 'left_panel', 'solom_stal', 'dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic'],
-  downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block', 'buscenter'],
-  industrial: ['factory', 'factory2', 'garage', 'warehouse_b', 'ind_hangar', 'hangar', 'depo_m', 'busdepot_b', 'tec_hall'],
+  downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block'],
+  // v9: плоскі споруди (гаражі-плити, ангари, депо, склади, бетонні зали)
+  // з пулів ВИЛУЧЕНІ — місто тільки з об\'ємних кенні-будівель
+  industrial: ['factory', 'factory2'],
   market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'gum_b'],
   civic: ['admin3', 'admin4', 'school', 'clinic', 'gym', 'kdg', 'hist4', 'holos_tower'],
   oldtown: ['hist2', 'hist3', 'hist2b', 'old_manor', 'khres_grand', 'podil_merch', 'pech_villa', 'stalin', 'villa_r'],
@@ -579,73 +582,51 @@ export class IsoWorld {
     const POOLS = {};
     for (const d of Object.keys(DISTRICT_POOLS)) POOLS[d] = poolFor(d);
 
-    // ---------- КІБЕРПАНКОВІ НЕО-АСЕТИ (v7) ----------
-    // 108 будівель з превью користувача; призначення — за районом міста.
-    // ГЛОБАЛЬНИЙ реєстр призначень: якщо біому бракує своїх спрайтів для
-    // району (напр., немає market у вулканічних наборах) — добираємо з інших
-    // наборів, інакше весь район забудовується ОДНИМ спрайтом
+    // ---------- v9: НЕО-СПОРУДИ = ВЕЛИКІ КВЕСТОВІ ЛОКАЦІЇ (≈10% кварталів) ----------
+    // Раніше нео-асети забудовували ~60% міста малими 2×2 — герой був
+    // більший за «будівлі». Тепер: КВЕСТОВІ ЛОКАЦІЇ — одна ВЕЛИКА нео-споруда
+    // (футпринт 4×4 або 5×5, висота до 10.5 тайлів) на ~10% кварталів,
+    // розкидані по районах; спрайти без повторів, поки не вичерпається
+    // пул біома (3 набори × 12 = 36 унікальних).
     const neoSheets = neoSheetsFor(p.type);
-    const neoGlobal = {};
-    for (const s of Object.keys(NEO_PURPOSE)) {
-      for (const d of Object.keys(NEO_PURPOSE[s])) {
-        for (const i of NEO_PURPOSE[s][d]) (neoGlobal[d] = neoGlobal[d] || []).push('neo_' + s + '_' + i);
-      }
+    const questPool = [];
+    for (const s of neoSheets) for (let i = 0; i < NEO_COUNT; i++) questPool.push('neo_' + s + '_' + i);
+    for (let i = questPool.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [questPool[i], questPool[j]] = [questPool[j], questPool[i]];
     }
-    const neoPool = (district) => {
-      const arr = [];
-      for (const s of neoSheets) {
-        const ids = (NEO_PURPOSE[s] && NEO_PURPOSE[s][district]) || [];
-        for (const i of ids) arr.push('neo_' + s + '_' + i);
-      }
-      if (arr.length < 6 && neoGlobal[district]) {
-        for (const nm of neoGlobal[district]) {
-          if (arr.length >= 9) break;
-          if (!arr.includes(nm)) arr.push(nm);
-        }
-      }
-      return arr;
-    };
-    const neoLandmarkPool = [];
-    for (const s of neoSheets) for (const i of (NEO_LANDMARKS[s] || [])) neoLandmarkPool.push('neo_' + s + '_' + i);
-    if (neoLandmarkPool.length < 6) {
-      for (const s of Object.keys(NEO_LANDMARKS)) {
-        for (const i of NEO_LANDMARKS[s]) {
-          const nm = 'neo_' + s + '_' + i;
-          if (!neoLandmarkPool.includes(nm)) neoLandmarkPool.push(nm);
-          if (neoLandmarkPool.length >= 8) break;
-        }
-        if (neoLandmarkPool.length >= 8) break;
-      }
+    const qNames = NEO_QUEST_NAMES[neoSheets[0]] || NEO_QUEST_NAMES.city;
+    const questBlocks = blocks.filter(b => !b.zone);
+    for (let i = questBlocks.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [questBlocks[i], questBlocks[j]] = [questBlocks[j], questBlocks[i]];
     }
-    // нео-будівля: спрайт БЕЗ тінтування (кольори як на превью), футпринт fw×fh
-    // v8: якір ax/ay — ЦЕНТР футпринту (x+fw/2, y+fh/2), щоб будинок стояв на землі
-    const neoPlace = (pool, district, x, y, fw, fh) => {
-      if (!pool || !pool.length) return false;
-      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) {
-        if (!tileFree(x + ix, y + iy)) return false;
+    const nQuest = Math.max(5, Math.round(questBlocks.length * 0.10));
+    let questPlaced = 0;
+    for (const qb of questBlocks) {
+      if (questPlaced >= nQuest) break;
+      const bw = qb.x1 - qb.x0 + 1, bh = qb.y1 - qb.y0 + 1;
+      let fw = Math.min(5, bw - 2), fh = Math.min(5, bh - 2);
+      if (fw < 3 || fh < 3) continue;                        // малий квартал — не для локації
+      if (fw > 4 && rnd() < 0.5) fw = 4;                     // габарити різноманітним
+      if (fh > 4 && rnd() < 0.5) fh = 4;
+      const qx = Math.round((qb.x0 + qb.x1 + 1) / 2 - fw / 2);
+      const qy = Math.round((qb.y0 + qb.y1 + 1) / 2 - fh / 2);
+      if (qx < qb.x0 || qy < qb.y0 || qx + fw - 1 > qb.x1 || qy + fh - 1 > qb.y1) continue;
+      let free = true;
+      for (let ix = 0; ix < fw && free; ix++) for (let iy = 0; iy < fh && free; iy++) {
+        if (!tileFree(qx + ix, qy + iy)) free = false;
       }
-      const name = pool[Math.floor(rnd() * pool.length)];
-      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) used.add((x + ix) + ':' + (y + iy));
+      if (!free) continue;
+      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) used.add((qx + ix) + ':' + (qy + iy));
       this.houses.push({
-        name, neo: true, x, y, s: 1, fw, fh,
-        maxH: HOUSE_MAX_H[district] || 5.4,
-        ax: x + fw / 2, ay: y + fh / 2, win: [],
+        name: questPool[questPlaced % questPool.length],     // БЕЗ повторів, поки пул живий
+        neo: true, quest: true, x: qx, y: qy, s: 1, fw, fh,
+        maxH: 10.5, ax: qx + fw / 2, ay: qy + fh / 2, win: [],
+        label: qNames[questPlaced % qNames.length],
       });
-      return true;
-    };
-    const tryNeo = (district, x, y, fw, fh) => neoPlace(neoPool(district), district, x, y, fw, fh);
-    const tryNeoFrom = (pool, x, y, fw, fh, district) => neoPlace(pool, district, x, y, fw, fh);
-
-    // визначні нео-споруди на площі (орієнтири міста, кольори як на превью)
-    if (plazaC) {
-      const lmSpots = [[plazaC.x - 5, plazaC.y - 5], [plazaC.x + 3, plazaC.y - 5],
-                       [plazaC.x - 5, plazaC.y + 3], [plazaC.x + 3, plazaC.y + 3]];
-      let lmN = 0;
-      for (const [lx2, ly2] of lmSpots) {
-        if (lmN >= 2) break;
-        if (lx2 < 4 || ly2 < 4 || lx2 + 2 >= MAP - 4 || ly2 + 2 >= MAP - 4) continue;
-        if (tryNeoFrom(neoLandmarkPool, lx2, ly2, 2, 2, 'civic')) lmN++;
-      }
+      qb.questSpot = true;
+      questPlaced++;
     }
 
     const placeHouse = (cat, x, y, district, foot) => {
@@ -706,18 +687,17 @@ export class IsoWorld {
     const kindFor = (district, h) => {
       if (district === 'downtown') return h < 0.5 ? 'tower' : h < 0.82 ? 'office' : 'green';
       if (district === 'civic') return h < 0.6 ? 'civic' : h < 0.93 ? 'tower' : 'green';
-      if (district === 'industrial') return h < 0.62 ? 'industrial' : h < 0.85 ? 'garages' : 'rows';
+      if (district === 'industrial') return h < 0.62 ? 'industrial' : h < 0.85 ? 'rows' : 'shops';
       if (district === 'market') return h < 0.5 ? 'shops' : h < 0.85 ? 'perimeter' : 'green';
       if (district === 'oldtown') return h < 0.62 ? 'perimeter' : h < 0.88 ? 'rows' : 'green';
       if (district === 'farm') return h < 0.55 ? 'dacha' : h < 0.85 ? 'rows' : 'green';
       return h < 0.4 ? 'rows' : h < 0.62 ? 'perimeter' : h < 0.78 ? 'dacha' : h < 0.92 ? 'mix' : 'green';
     };
     // ряд будівель уздовж вулиці: довгі корпуси з проміжком у 1 тайл
-    const putRow = (b, pool, district, yy, ox0, ox1, neoChance) => {
+    // (v9: тільки кенні-спрайти — нео лишились лише квест-локаціями)
+    const putRow = (b, pool, district, yy, ox0, ox1) => {
       const fw = Math.min(4, ox1 - ox0 + 1);
       for (let x = ox0; x + fw - 1 <= ox1; x += fw + 1) {
-        // кіберпанк-корпуси з нових асетів — кольори як на превью
-        if (neoChance && tryNeo(district, x, yy, fw, 2)) continue;
         const cat = pool[Math.floor(rnd() * pool.length)];
         placeHouse(cat, x, yy, district, [fw, 2]);
       }
@@ -748,8 +728,8 @@ export class IsoWorld {
           putRow(b, pool, district, b.y0, b.x0, b.x1, 0.35);
           if (bh >= 7) putRow(b, pool, district, b.y1 - 1, b.x0, b.x1, 0.35);
           for (let y = b.y0 + 3; y + 1 <= b.y1 - 2; y += 3) {
-            if (!tryNeo(district, b.x0, y, 2, 2)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, y, district, [2, 2]);
-            if (bw >= 8 && !tryNeo(district, b.x1 - 1, y, 2, 2)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - 1, y, district, [2, 2]);
+            placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, y, district, [2, 2]);
+            if (bw >= 8) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - 1, y, district, [2, 2]);
           }
           for (let x = b.x0 + 3; x <= b.x1 - 3; x++) for (let y = b.y0 + 3; y <= b.y1 - 3; y++) {
             if (rnd() < 0.13) yardProp(x, y);
@@ -757,16 +737,14 @@ export class IsoWorld {
           break;
         }
         case 'tower': {
-          // ОДНА висотна вежа в центрі кварталу (нео-вежа з нових асетів)
+          // ОДНА висотна вежа в центрі кварталу (кенні-вежа)
           const fw = Math.min(4, bw - 2), fh = Math.min(4, bh - 2);
           const txx = Math.round(bxm - fw / 2), tyy = Math.round(bym - fh / 2);
-          if (!tryNeo(district, txx, tyy, fw, fh)) {
-            placeHouse(pool[Math.floor(rnd() * pool.length)], txx, tyy, district, [fw, fh]);
-          }
+          placeHouse(pool[Math.floor(rnd() * pool.length)], txx, tyy, district, [fw, fh]);
           // v8: кутові середньоповерхові — вежа не сама в порожньому кварталі
           for (const [kx, ky] of [[b.x0 + 1, b.y0 + 1], [b.x1 - 3, b.y0 + 1], [b.x0 + 1, b.y1 - 3], [b.x1 - 3, b.y1 - 3]]) {
             if (kx >= b.x0 && ky >= b.y0 && kx + 1 <= b.x1 - 1 && ky + 1 <= b.y1 - 1 && rnd() < 0.62) {
-              if (!tryNeo(district, kx, ky, 2, 2)) placeHouse(pool[Math.floor(rnd() * pool.length)], kx, ky, district, [2, 2]);
+              placeHouse(pool[Math.floor(rnd() * pool.length)], kx, ky, district, [2, 2]);
             }
           }
           for (let x = b.x0 + 1; x <= b.x1 - 1; x++) for (let y = b.y0 + 1; y <= b.y1 - 1; y++) {
@@ -775,73 +753,57 @@ export class IsoWorld {
           break;
         }
         case 'office': {
-          // дві ділові вежі по кутах кварталу (кіберпанк-вежі з нео-асетів)
+          // дві ділові вежі по кутах кварталу (кенні-вежі)
           const fw = Math.min(3, bw - 4), fh = Math.min(3, bh - 4);
           if (fw >= 2 && fh >= 2) {
-            if (!tryNeo(district, b.x0 + 1, b.y0 + 1, fw, fh)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0 + 1, b.y0 + 1, district, [fw, fh]);
-            if (!tryNeo(district, b.x1 - fw, b.y1 - fh, fw, fh)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - fw, b.y1 - fh, district, [fw, fh]);
+            placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0 + 1, b.y0 + 1, district, [fw, fh]);
+            placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - fw, b.y1 - fh, district, [fw, fh]);
           }
           // v8: середній ряд + бічні — діловий квартал без порожнечі
-          if (bh >= 10) putRow(b, pool, district, Math.round(bym) - 1, b.x0 + 1, b.x1 - 1, 0.5);
+          if (bh >= 10) putRow(b, pool, district, Math.round(bym) - 1, b.x0 + 1, b.x1 - 1);
           if (bw >= 10) {
             for (let y = b.y0 + 2; y + 1 <= b.y1 - 2; y += 3) {
-              if (rnd() < 0.6 && !tryNeo(district, b.x1 - 2, y, 2, 2)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - 2, y, district, [2, 2]);
+              if (rnd() < 0.6) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x1 - 2, y, district, [2, 2]);
             }
           }
           break;
         }
         case 'industrial': {
-          // довгий цех/склад уздовж вулиці (нео-завод) + ряд гаражів нижче
+          // довгий цех/завод уздовж вулиці (кенні-фабрика) + ряд майстерень нижче
           const fw = Math.min(6, bw - 1), fh = Math.min(4, bh - 3);
-          if (!tryNeo(district, b.x0, b.y0, fw, fh) &&
-              !tryNeo(district, b.x0, b.y0, Math.min(4, fw), Math.min(3, fh))) {
-            placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, b.y0, district, [fw, fh]);
-          }
+          placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, b.y0, district, [fw, fh]);
           for (let x = b.x0; x + 1 <= b.x1; x += 2) {
-            if (rnd() < 0.8) placeHouse('garage', x, b.y1 - 1, district, [1, 2]);
+            if (rnd() < 0.7) placeHouse(rnd() < 0.5 ? 'shop2' : 'shop1', x, b.y1 - 1, district, [1, 2]);
           }
-          break;
-        }
-        case 'garages': {
-          // гаражні ряди впритул по краях кварталу (як у Legend 3)
-          for (let x = b.x0; x + 1 <= b.x1; x += 2) {
-            if (rnd() < 0.85) placeHouse('garage', x, b.y0, district, [1, 2]);
-            if (rnd() < 0.6 && bh >= 6) placeHouse('garage', x, b.y1 - 1, district, [1, 2]);
-          }
-          if (bh >= 10) tryNeo(district, Math.round(bxm - 1), Math.round(bym) - 1, 2, 2);
           break;
         }
         case 'shops': {
-          putRow(b, pool, district, b.y0, b.x0, b.x1, 0.45);
-          if (bh >= 9 && !tryNeo(district, Math.round(bxm - 1), b.y1 - 2, 3, 2)) {
+          putRow(b, pool, district, b.y0, b.x0, b.x1);
+          if (bh >= 9) {
             placeHouse(pool[Math.floor(rnd() * pool.length)], Math.round(bxm - 1), b.y1 - 2, district, [3, 2]);
           }
-          if (bh >= 12) putRow(b, pool, district, Math.round(bym) - 1, b.x0 + 1, b.x1 - 1, 0.5);
+          if (bh >= 12) putRow(b, pool, district, Math.round(bym) - 1, b.x0 + 1, b.x1 - 1);
           break;
         }
         case 'civic': {
-          // суспільна будівля з парадним двором (нео-палаци/куполи)
+          // суспільна будівля з парадним двором (кенні-адмін/школа/клініка)
           const fw = Math.min(3, bw - 2), fh = Math.min(3, bh - 2);
           const cxx = Math.round(bxm - fw / 2), cyy = Math.round(bym - fh / 2);
-          if (!tryNeo(district, cxx, cyy, fw, fh)) {
-            placeHouse(pool[Math.floor(rnd() * pool.length)], cxx, cyy, district, [fw, fh]);
-          }
+          placeHouse(pool[Math.floor(rnd() * pool.length)], cxx, cyy, district, [fw, fh]);
           // v8: флангові ряди вздовж вулиць — центр міста не порожній
-          putRow(b, pool, district, b.y0, b.x0, b.x1, 0.4);
-          if (bh >= 8) putRow(b, pool, district, b.y1 - 1, b.x0, b.x1, 0.4);
+          putRow(b, pool, district, b.y0, b.x0, b.x1);
+          if (bh >= 8) putRow(b, pool, district, b.y1 - 1, b.x0, b.x1);
           if (bw >= 10) for (let y = b.y0 + 2; y + 1 <= b.y1 - 2; y += 3) {
-            if (rnd() < 0.55 && !tryNeo(district, b.x0, y, 2, 2)) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, y, district, [2, 2]);
+            if (rnd() < 0.55) placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, y, district, [2, 2]);
           }
           if (rnd() < 0.6) yardProp(b.x0 + 1, b.y0 + 1);
           if (rnd() < 0.6) yardProp(b.x1 - 1, b.y1 - 1);
           break;
         }
         case 'dacha': {
-          // котеджна сітка 1×1 з садом (окраїни) — щільніша + нео-споруди
+          // котеджна сітка 1×1 з садом (окраїни)
           for (let x = b.x0; x <= b.x1; x += 3) for (let y = b.y0; y <= b.y1; y += 3) {
-            if (rnd() < 0.12 && tryNeo(district, x, y, 2, 2)) {
-              // нео-споруда на околиці (теплиці/аванпости/станції)
-            } else if (rnd() < 0.8) {
+            if (rnd() < 0.8) {
               placeHouse(pool[Math.floor(rnd() * pool.length)], x, y, district, [1, 1]);
             }
             if (rnd() < 0.35) yardProp(x + 1, y + 1);
@@ -849,18 +811,18 @@ export class IsoWorld {
           break;
         }
         case 'mix': {
-          putRow(b, pool, district, b.y0, b.x0, b.x1, 0.35);
+          putRow(b, pool, district, b.y0, b.x0, b.x1);
           for (let x = b.x0 + 1; x + 1 <= b.x1; x += 4) {
-            if (rnd() < 0.65 && !tryNeo(district, x, Math.round(bym) - 1, 2, 2)) {
+            if (rnd() < 0.65) {
               placeHouse(pool[Math.floor(rnd() * pool.length)], x, Math.round(bym) - 1, district, [2, 2]);
             }
           }
           break;
         }
         case 'green': {
-          // парк: дерева й лавки + визначна споруда в центрі (нео-орієнтир)
+          // парк: дерева й лавки + фонтан/скульптура в центрі
           b.park = true;
-          tryNeoFrom(neoLandmarkPool, Math.round(bxm - 1), Math.round(bym - 1), 2, 2, district);
+          yardProp(Math.round(bxm), Math.round(bym));
           for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) {
             if (rnd() < 0.3) yardProp(x, y);
           }
@@ -873,10 +835,9 @@ export class IsoWorld {
       if (b.zone) continue;                            // космодром/площа вже відведені
       fillBlock(b);
     }
-    // ---------- ДОБУДОВА ПУСТИХ ДВОРІВ (v7: «дуже пусті вулиці») ----------
-    // друга хвиля нео-забудови у глибині кварталів — місто без дірок
+    // ---------- ДОБУДОВА ПУСТИХ ДВОРІВ (v9: кенні-будівлі у глибині кварталів) ----------
     for (const b of blocks) {
-      if (b.zone || b.park) continue;
+      if (b.zone || b.park || b.questSpot) continue;
       const bxc = (b.x0 + b.x1) / 2, byc = (b.y0 + b.y1) / 2;
       if (Math.hypot(bxc - cx, byc - cy) > CITY_R + 46) continue;
       const district = districtAt(bxc, byc);
@@ -885,12 +846,12 @@ export class IsoWorld {
         const x = b.x0 + 1 + Math.floor(rnd() * Math.max(1, b.x1 - b.x0 - 2));
         const y = b.y0 + 1 + Math.floor(rnd() * Math.max(1, b.y1 - b.y0 - 2));
         if (x + 1 > b.x1 - 1 || y + 1 > b.y1 - 1) continue;
-        if (tryNeo(district, x, y, 2, 2)) placed++;
+        if (placeHouse(POOLS[district][Math.floor(rnd() * POOLS[district].length)], x, y, district, [2, 2])) placed++;
       }
     }
 
-    // ---------- ТРЕТЯ ХВИЛЯ — ЩІЛЬНА ЗАБУДОВА (v8: місто без дір) ----------
-    // сітка всередині кожного кварталу: нео-корпуси 2×2, між ними дрібні
+    // ---------- ТРЕТЯ ХВИЛЯ — ЩІЛЬНА ЗАБУДОВА (v9: кенні-сітка без дір) ----------
+    // сітка всередині кожного кварталу: корпуси 2×2, між ними дрібні
     // крамниці/дачі 1×1; ґрунт лишається тільки на проходи і зелені двори.
     // Тільки чистий ґрунт (t===0) — тротуари і бетон площ не забудовуємо.
     for (const b of blocks) {
@@ -898,13 +859,14 @@ export class IsoWorld {
       const bxc = (b.x0 + b.x1) / 2, byc = (b.y0 + b.y1) / 2;
       if (Math.hypot(bxc - cx, byc - cy) > CITY_R + 46) continue;
       const district = districtAt(bxc, byc);
+      const pool3 = POOLS[district];
       const soil = (xx, yy) => xx >= 2 && yy >= 2 && xx < MAP - 2 && yy < MAP - 2 && tiles[yy * MAP + xx] === 0 && !used.has(xx + ':' + yy);
       for (let y = b.y0 + 1; y <= b.y1 - 2; y += 2) {
         for (let x = b.x0 + 1; x <= b.x1 - 2; x += 2) {
           if (rnd() < 0.22) continue;                       // двори/проходи
           let ok2 = true;
           for (let ix = 0; ix < 2 && ok2; ix++) for (let iy = 0; iy < 2 && ok2; iy++) if (!soil(x + ix, y + iy)) ok2 = false;
-          if (ok2 && rnd() < 0.8 && tryNeo(district, x, y, 2, 2)) continue;
+          if (ok2 && rnd() < 0.7 && placeHouse(pool3[Math.floor(rnd() * pool3.length)], x, y, district, [2, 2])) continue;
           if (rnd() < 0.6) {
             const small = CAT_SMALL[Math.floor(rnd() * CAT_SMALL.length)];
             if (BLD_POOLS[small] && soil(x, y)) placeHouse(small, x, y, district, [1, 1]);
@@ -1198,7 +1160,8 @@ export class IsoWorld {
     // ---------- ЗАПЕЧЕНЕ ЗЕМЛЯ: весь світ одразу (без відкривання) ----------
     this.bakeGround();
 
-    toast(`${p.name} · ${p.station} — квартали, забудовані кіберпанк-асетами (108 нових будівель) · космодром і площа — окремі райони`, 4200);
+    const qN = this.houses.filter(h => h.quest).length;
+    toast(`${p.name} · ${p.station} — місто з кенні-кварталів · нео-локацій квестів: ${qN} · космодром і площа — окремі райони`, 4200);
     this.hintOnce('city_v3', 'ПІДКАЗКА: космодром — окремий бетонний апрон; площа з маяком і інституціями — навпроти. Будинки з підсвіченими дверима відчиняються [E].');
     save();
   }
@@ -1678,6 +1641,12 @@ export class IsoWorld {
     for (const b of this.buildings) {
       cand.push({ type: 'building', obj: b, d: Math.hypot(px - b.x - 0.5, py - b.y - 0.5) });
     }
+    // v9: нео-локації квестів — великі споруди; дистанція від межі футпринту
+    for (const h of this.houses) {
+      if (!h.quest) continue;
+      const hcx = h.x + (h.fw || 2) / 2, hcy = h.y + (h.fh || 2) / 2;
+      cand.push({ type: 'neoquest', obj: h, d: Math.hypot(px - hcx, py - hcy) - (h.fw || 2) / 2 });
+    }
     for (const n of this.npcs) {
       if (n.kind === 'walker') continue;
       cand.push({ type: 'npc', obj: n, d: Math.hypot(px - n.x, py - n.y) });
@@ -1705,6 +1674,8 @@ export class IsoWorld {
       else if (b.kind === 'shipyard') prompt(`<span class="pk">E</span> ШИП'ЯРД — КУПИТИ КОРАБЕЛЬ`);
       else if (b.kind === 'parts') prompt(`<span class="pk">E</span> КРАМНИЦЯ ЗАПЧАСТИН`);
       else if (b.kind === 'beacon') prompt(`<span class="pk">E</span> ${p.beacon || 'ШТАБ-ТЕРМІНАЛ'} · СКАНУВАННЯ`);
+    } else if (near.type === 'neoquest') {
+      prompt(`<span class="pk">E</span> ДОСЛІДИТИ · ${(near.obj.label || 'ЛОКАЦІЯ КВЕСТУ').toUpperCase()}`);
     } else if (near.type === 'npc') {
       const n = near.obj;
       if (n.kind === 'chief') prompt(`<span class="pk">E</span> Доповісти · ${n.name}`);
@@ -1757,6 +1728,34 @@ export class IsoWorld {
         title: `${g.name} · гість`,
         text: lines[Math.floor(Math.random() * lines.length)],
         actions: [{ label: 'Гаразд', act: 'close' }],
+      });
+      return;
+    }
+    if (near.type === 'neoquest') {
+      // v9: нео-локації квестів — сканування завершує візит-квести міста
+      const h = near.obj;
+      const qs = cityQuestsOf(p.id);
+      let doneVisit = false;
+      for (const key of Object.keys(qs)) {
+        const st = qs[key];
+        if (st.type === 'visit' && st.state === 'active' && st.progress < 1) {
+          st.progress = 1;
+          doneVisit = true;
+          toast('МІСЬКИЙ КВЕСТ: локацію досліджено — поверніться до містянина', 3200, 'good');
+        }
+      }
+      if (!h.scanned) {
+        h.scanned = true;
+        addXp(35);
+        gain({ coins: 120 });
+        toast('КВЕСТ-ЛОКАЦІЯ: дані зібрано · +35 досвіду · +120 монет', 3000, 'good');
+        save();
+      } else if (doneVisit) save();
+      Bus.emit('dialog', {
+        title: h.label || 'ЛОКАЦІЯ КВЕСТУ',
+        text: 'Велична споруда давніх корпорацій. Консоль дослідження блимає: дані зібрано, координати додано до журналу рейнджера.' +
+          (h.scanned ? '\n\nЛокацію вже досліджено — повертайтеся за новими даними пізніше.' : ''),
+        actions: [{ label: 'Закрити', act: 'close' }],
       });
       return;
     }
@@ -1974,8 +1973,9 @@ export class IsoWorld {
       this.drawTile(ctx, x, y, ox, oy, scale);
     }
 
-    // ТІНІ ІЗОХМАР НА ЗЕМЛІ (legend_3_v1) — м'які ромби їдуть за хмарами
-    if (this.atmos) this.atmos.drawGroundShadows(ctx, W, H);
+    // ТІНІ ІЗОХМАР НА ЗЕМЛІ (legend_3_v1) — м'які ромби, ПРИВ'ЯЗАНІ ДО СВІТУ:
+    // рухаються разом із землею, а не «летять за гравцем» (v9)
+    if (this.atmos) this.atmos.drawGroundShadows(ctx, W, H, camX, camY, (MAP - 1) * TW * scale, (MAP - 1) * TH * scale);
 
     // об'єкти за глибиною (з відсіканням поза екраном)
     const objs = [];
@@ -2009,9 +2009,10 @@ export class IsoWorld {
       else this.drawPlayer(ctx, it.o, ox, oy, scale);
     }
 
-    // ВОКСЕЛЬНІ ІЗОХМАРИ НАД МІСТОМ (legend_3_v1): пливуть поверх кварталів,
-    // нічне/золоте тонування, блискавки й миготіння неба при грозі
-    if (this.atmos) this.atmos.drawCloudsOver(ctx, W, H);
+    // ВОКСЕЛЬНІ ІЗОХМАРИ НАД МІСТОМ (legend_3_v1): пливуть поверх кварталів;
+    // v9 — ПАРАЛАКС від камери (хмари в «світі», не клеєні до екрана:
+    // рухаєшся вниз — хмари лишаються по собі, а не летять слідом)
+    if (this.atmos) this.atmos.drawCloudsOver(ctx, W, H, camX, camY);
 
     // припаркований корабель гравця — ОКРЕМИМ шаром поверх міста
     // (будівлі, що малюються пізніше за pad, його не перекривають):
@@ -2420,17 +2421,54 @@ export class IsoWorld {
     // нео-асети (v7) — БЕЗ тінтування: кольори рівно як на превью користувача
     const spr = h.neo ? neoImage(h.name) : tinted(h.name, this.planet);
     if (!spr || !spr.width) return;
-    const fitW = (h.fw || 2) * TW * scale * (h.neo ? 1.04 : 0.92);
+    // v9: квест-локації — ВЕЛИКІ (спрайт ширше футпринту, висота до 10.5 тайлів)
+    const fitW = (h.fw || 2) * TW * scale * (h.quest ? 1.22 : (h.neo ? 1.04 : 0.92));
     const maxHpx = (h.maxH || 4.8) * TH * scale;
     const s = Math.min(fitW / (spr.width * SPR * scale), maxHpx / (spr.height * SPR * scale));
     const w = spr.width * SPR * scale * s;
     const hh = spr.height * SPR * scale * s;
     const southY = sy + ((fw + fh) / 2) * (TH / 2) * scale;   // південний кут футпринту
     // ТІНЬ ПІД БУДИНКОМ — м'який ромб по футпринту (подвійний контур)
-    this.footShadow(ctx, h.x, h.y, fw, fh, ox, oy, scale, 0.30);
+    this.footShadow(ctx, h.x, h.y, fw, fh, ox, oy, scale, h.quest ? 0.38 : 0.30);
     ctx.imageSmoothingEnabled = true;
     const sink = TH * scale * 0.12;    // платформа спрайта трохи «утоплена» в ґрунт
     ctx.drawImage(spr, sx - w / 2, southY - hh + sink, w, hh);
+
+    // v9: МАЯК КВЕСТ-ЛОКАЦІЇ — пульсуюче кільце на землі, алмаз-маркер
+    // над спорудою і табличка з назвою (локації видно з-поміж кварталів)
+    if (h.quest) {
+      const pulse = 0.5 + Math.sin(this.t * 2.6 + h.x * 1.7) * 0.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = this.hexA('#7ce0ff', 0.3 + pulse * 0.4);
+      ctx.lineWidth = 2.6 * scale;
+      ctx.beginPath();
+      ctx.ellipse(sx, southY, w * 0.52, w * 0.26, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const my2 = southY - hh - 30 * scale + Math.sin(this.t * 2.2 + h.x) * 5 * scale;
+      ctx.fillStyle = this.hexA('#7ce0ff', 0.55 + pulse * 0.4);
+      ctx.beginPath();
+      ctx.moveTo(sx, my2);
+      ctx.lineTo(sx + 7 * scale, my2 + 10 * scale);
+      ctx.lineTo(sx, my2 + 20 * scale);
+      ctx.lineTo(sx - 7 * scale, my2 + 10 * scale);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      const lbl = h.label || 'ЛОКАЦІЯ КВЕСТУ';
+      ctx.font = `700 ${11 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      const tw3 = ctx.measureText(lbl).width;
+      ctx.fillStyle = 'rgba(8,14,26,0.78)';
+      ctx.beginPath();
+      ctx.roundRect(sx - tw3 / 2 - 6 * scale, my2 - 22 * scale, tw3 + 12 * scale, 17 * scale, 4 * scale);
+      ctx.fill();
+      ctx.strokeStyle = this.hexA('#7ce0ff', 0.8);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#9fe8ff';
+      ctx.fillText(lbl, sx, my2 - 9 * scale);
+    }
   }
 
   // М'яка тінь-ромб під футпринтом об'єкта (будинки, інституції, кіоски)

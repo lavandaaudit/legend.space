@@ -119,7 +119,7 @@ export const TYPE_DEF = {
   desert: {
     tint: '#ffcf9e', emissive: 0.15, rMin: 26, rMax: 34,
     biome: { groundA: '#a89468', groundB: '#8f7c54', rock: '#6e5e40', decor: '#e8c27c', hazard: '#c96a1e', hazardName: 'піщаний вихор' },
-    set: ['factory', 'garage', 'warehouse_b', 'stalin', 'zhek', 'shop1', 'ind_hangar'],
+    set: ['factory', 'factory2', 'stalin', 'zhek', 'shop1', 'shop2', 'khrus'],   // v9: без плоских (гаражі/склади/ангари)
     props: ['mtn_rock', 'mtn_rock2', 'tank', 'crate2', 'container_r', 'lamp_b', 'fpipe_h', 'antenna'],
     mult: { crystal: 0.8, metal: 0.7, medkit: 1.25, fuel: 1.2, chip: 1.15, battery: 1.0 },
   },
@@ -140,7 +140,7 @@ export const TYPE_DEF = {
   volcanic: {
     tint: '#ffab84', emissive: 0.22, rMin: 24, rMax: 32,
     biome: { groundA: '#5c3527', groundB: '#46251a', rock: '#331a12', decor: '#ff7a3a', hazard: '#ff5a1e', hazardName: 'лава' },
-    set: ['factory2', 'tec_hall', 'cool_b', 'factory', 'garage', 'ind_hangar'],
+    set: ['factory2', 'cool_b', 'factory', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
     props: ['chimney', 'tank', 'fmachine', 'fboiler', 'fpipe_valve', 'crate3', 'container_r', 'mtn_rock2'],
     mult: { crystal: 1.3, metal: 1.35, medkit: 0.85, fuel: 1.25, chip: 1.1, battery: 1.2 },
   },
@@ -154,28 +154,28 @@ export const TYPE_DEF = {
   rocky: {
     tint: '#d8c8b8', emissive: 0.12, rMin: 22, rMax: 30,
     biome: { groundA: '#8a7a68', groundB: '#6e6254', rock: '#4e4438', decor: '#a89878', hazard: null, hazardName: '' },
-    set: ['garage', 'warehouse_b', 'depo_m', 'tec_hall', 'stalin'],
+    set: ['factory', 'stalin', 'zhek', 'shop1', 'rinok', 'khrus3'],   // v9: без плоских
     props: ['mtn_rock', 'mtn_rock2', 'mtn_rock3', 'cone', 'pallet_r', 'planks_r', 'crate'],
     mult: { crystal: 0.9, metal: 1.4, medkit: 1.0, fuel: 0.9, chip: 0.9, battery: 1.0 },
   },
   toxic: {
     tint: '#d8e88a', emissive: 0.2, rMin: 24, rMax: 32,
     biome: { groundA: '#6e7a3a', groundB: '#55622c', rock: '#3e441e', decor: '#d8f06e', hazard: '#9ec41e', hazardName: 'кислотний туман' },
-    set: ['factory', 'factory2', 'depo_m', 'garage', 'zhek'],
+    set: ['factory', 'factory2', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
     props: ['chimney', 'fpipe_h', 'fpipe_valve', 'tank', 'dumpster', 'barric_door', 'mtn_rock'],
     mult: { crystal: 1.15, metal: 1.1, medkit: 1.45, fuel: 1.1, chip: 1.0, battery: 1.1 },
   },
   crystal: {
     tint: '#d0c2ff', emissive: 0.3, rMin: 22, rMax: 30,
     biome: { groundA: '#5e4e8e', groundB: '#483a72', rock: '#342a56', decor: '#b88aff', hazard: '#7e3aff', hazardName: 'енергетичне поле' },
-    set: ['glass', 'moderna', 'admin4', 'buscenter'],
+    set: ['glass', 'moderna', 'admin4', 'office_c', 'kpi_block'],   // v9: без плоского buscenter
     props: ['bcolumn', 'light_d', 'bpipe', 'mtn_rock2', 'antenna'],
     mult: { crystal: 1.5, metal: 0.9, medkit: 1.0, fuel: 1.0, chip: 1.2, battery: 1.3 },
   },
   gas: {
     tint: '#ffd9a6', emissive: 0.14, rMin: 40, rMax: 52,
     biome: { groundA: '#8a6a48', groundB: '#6e5338', rock: '#4e3a26', decor: '#ffcf8a', hazard: 'void', hazardName: 'пропасть' },
-    set: ['ind_hangar', 'hangar', 'garage', 'busdepot_b', 'tec_hall'],
+    set: ['factory', 'factory2', 'zhek', 'shop1', 'cool_b'],   // v9: без плоских
     props: ['antenna', 'bpipe', 'fbox', 'crate2', 'tank', 'barr_s'],
     mult: { crystal: 0.75, metal: 1.5, medkit: 1.4, fuel: 0.9, chip: 0.85, battery: 0.8 },
   },
@@ -196,14 +196,14 @@ export const TYPE_DEF = {
   artificial: {
     tint: '#cfe2f2', emissive: 0.26, rMin: 28, rMax: 36,
     biome: { groundA: '#5e6e7e', groundB: '#4a5866', rock: '#34404e', decor: '#7ce0ff', hazard: '#1e2e3e', hazardName: 'енергетичний канал' },
-    set: ['glass', 'buscenter', 'tower16', 'moderna', 'admin4', 'office_c'],
+    set: ['glass', 'tower16', 'moderna', 'admin4', 'office_c', 'kpi_block'],   // v9: без плоского buscenter
     props: ['lamp_b', 'light_d', 'bcolumn', 'bpipe', 'antenna', 'crate3'],
     mult: { crystal: 1.1, metal: 1.2, medkit: 1.0, fuel: 0.9, chip: 1.45, battery: 1.2 },
   },
   military: {
     tint: '#e8b8a8', emissive: 0.14, rMin: 24, rMax: 32,
     biome: { groundA: '#6e5a4a', groundB: '#584638', rock: '#3e3026', decor: '#c98a5e', hazard: '#c94a1e', hazardName: 'мінне поле' },
-    set: ['hangar', 'ind_hangar', 'garage', 'busdepot_b', 'warehouse_b', 'tec_hall'],
+    set: ['factory', 'factory2', 'stalin', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
     props: ['barr', 'barric_win', 'barric_win2', 'barric_door', 'antenna', 'cone', 'tank', 'barr_s', 'fence'],
     mult: { crystal: 0.85, metal: 1.3, medkit: 1.2, fuel: 1.15, chip: 0.95, battery: 1.25 },
   },

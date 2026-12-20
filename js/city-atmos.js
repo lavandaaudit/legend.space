@@ -6,7 +6,7 @@
 // дощі, гріми, туман, нічне затемнення — усе мінливе візуально.
 // ============================================================
 
-import { IsoSky } from './iso-clouds.js';
+import { IsoSky, rebuildCloudSprites } from './iso-clouds.js';
 
 // ---------- 10 ВАРІАНТІВ ПОГОДИ ----------
 // sky: [верх, середина, низ] для дня; night — окрема нічна палітра;
@@ -108,6 +108,7 @@ const TRANSITION = 7;       // секунди на плавну зміну по�
 
 export class CityAtmos {
   constructor(planet) {
+    rebuildCloudSprites();   // свіжі спрайти хмар на кожне місто (лікує деградацію канвасів)
     const rnd = mulberry(hashStr('atmos:' + planet.id));
     const pool = WEATHER_BY_TYPE[planet.type] || WEATHER_BY_TYPE.terran;
     this.pool = pool;
@@ -213,14 +214,15 @@ export class CityAtmos {
   }
 
   // шар ізохмар НАД МІСТОМ (викликається з iso.js після об'єктів): воксельні
-  // хмари пливуть поверх міста, тонування ночі/золотої години + блискавки
-  drawCloudsOver(ctx, W, H) {
-    this.isoSky.draw(ctx, W, H, this.nightK, this.goldenK());
+  // хмари пливуть поверх міста; v9 — камера передається для паралакса
+  drawCloudsOver(ctx, W, H, camX = 0, camY = 0) {
+    this.isoSky.draw(ctx, W, H, this.nightK, this.goldenK(), camX, camY);
   }
 
-  // тіні хмар на землі (викликається з iso.js після землі, до об'єктів)
-  drawGroundShadows(ctx, W, H) {
-    this.isoSky.drawShadows(ctx, W, H);
+  // тіні хмар на землі (викликається з iso.js після землі, до об'єктів);
+  // v9 — тіні прив'язані до СВІТУ (період світу для безшовного загортання)
+  drawGroundShadows(ctx, W, H, camX = 0, camY = 0, periodX = 0, periodY = 0) {
+    this.isoSky.drawShadows(ctx, W, H, camX, camY, periodX, periodY);
   }
 
   // ---------- РЕНДЕР: небо ----------
