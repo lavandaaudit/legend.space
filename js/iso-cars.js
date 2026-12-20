@@ -1,85 +1,45 @@
 // ============================================================
-// LEGENDA SPACE — НОВІ АСЕТИ АВТО (порт із «МОРЕ ЛЕГЕНДА» legend_3_v1,
-// cars3.js v23 «АВТО-РЕФЕРЕНС», CC0 IBONARIUM GAMEWORKS)
-// Пласко-векторні ізометричні машини: чисті ЗАООКРУГЛЕНІ форми,
-// ТРИ пласкі тони (верх світлий / бік основний / торець темніший),
-// велике похиле лобове скло з відблиском, бічні вікна зі стійкою,
-// чорні колеса з дисками, м'яка тінь-ромб. 4 напрями (se/sw/ne/nw,
-// sw/nw — дзеркала) + биті паркунки (_d).
-// 7 моделей × кольорові варіанти: ВАЗ, Lanos, позашляховик, пікап,
-// фургон, міський автобус, таксі «Чорноморець».
+// LEGENDA SPACE — АВТО (порт cars3.js v23 «АВТО-РЕФЕРЕНС» з legend_3_v1)
+// Пласко-векторні ізометричні машини: чисті ЗАКРУГЛЕНІ форми, три пласкі
+// тони (верх світлий / бік основний / торець темніший), велике похиле
+// лобове скло з відблиском, чорні колеса з дисками, м'яка тінь-ромб.
+// 7 моделей × кольорові варіанти × 4 напрями (se/sw/ne/nw) + биті (_d).
+// Канва 112×76, лінія землі y=46 (CAR_GY) — drawCar в iso.js якориться
+// саме на неї (sy - 46*S). НЕ змінювати розміри канви.
 // ============================================================
 
-// ---------- локальні хелпери (семантика IB із legend) ----------
-function mk(w, h) {
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
-  c.g = g;
-  return c;
-}
-function P(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x | 0, y | 0, w | 0, h | 0); }
-function PA(g, pts, c) {
-  g.fillStyle = c; g.beginPath();
-  g.moveTo(pts[0][0], pts[0][1]);
-  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i][0], pts[i][1]);
-  g.closePath(); g.fill();
-}
-function isoBox(g, x, y, w, d, hh, ct, cl, cr) {
-  PA(g, [[x, y + d / 2], [x + w / 2, y], [x + w, y + d / 2], [x + w / 2, y + d]], ct);
-  PA(g, [[x, y + d / 2], [x + w / 2, y + d], [x + w / 2, y + d + hh], [x, y + d / 2 + hh]], cl);
-  PA(g, [[x + w / 2, y + d], [x + w, y + d / 2], [x + w, y + d / 2 + hh], [x + w / 2, y + d + hh]], cr);
-}
-function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
-function lerp(a, b, t) { return a + (b - a) * t; }
-function shade(hex, f) {   // f>0 світлішує, f<0 темнішає
-  const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  const t = f > 0 ? 255 : 0, p = Math.abs(f);
-  const m = v => Math.round(lerp(v, t, p));
-  return '#' + ((clamp(m(r), 0, 255) << 16) | (clamp(m(g), 0, 255) << 8) | clamp(m(b), 0, 255)).toString(16).padStart(6, '0');
-}
+const CAR_ASH = '#54503f', CAR_RU = '#9c5234';
+
+const CARS = {
+  vaz:   { name: 'ВАЗ-2101',      body: '#d8d2c4', roof: '#efece2', lt: 2.75, wt: 1.15, cab: [-0.30, 0.42], trunk: [-1.0, -0.30], bodyH: 9,  cabH: 10,  chrome: 1 },
+  lanos: { name: 'Lanos HB',      body: '#5c86c8', roof: '#7ba0dc', lt: 2.7,  wt: 1.15, cab: [-0.46, 0.44], trunk: null,          bodyH: 9,  cabH: 10.5, hatch: 1 },
+  suv:   { name: 'Позашляховик',  body: '#5e6e50', roof: '#7c8c6c', lt: 2.9,  wt: 1.28, cab: [-0.62, 0.26], trunk: null,          bodyH: 12, cabH: 10,  suv: 1 },
+  truck: { name: 'Пікап',         body: '#5e6472', roof: '#8a90a0', lt: 3.4,  wt: 1.2,  cab: [-0.05, 0.40], trunk: null,          bodyH: 10, cabH: 8,   truck: 1 },
+  van:   { name: 'Фургон',        body: '#c8b890', roof: '#d8caa4', lt: 3.1,  wt: 1.3,  cab: [-0.75, 1.0],  trunk: null,          bodyH: 11, cabH: 10,  van: 1 },
+  // МІСЬКИЙ АВТОБУС: довгий (3 осі), високий, смуга вікон
+  bus:   { name: 'АВТОБУС',       body: '#e8ecf0', roof: '#f4f6f8', lt: 4.55, wt: 1.34, cab: [0, 0],        trunk: null,          bodyH: 11, cabH: 8,   bus: 1, winH: 7.5, boardC: '#e07038', stripeC: '#2a5aa0' },
+  // ТАКСІ — жовтий седан з шашками і знаком на даху
+  taxi:  { name: 'Таксі',         body: '#e2b23a', roof: '#f0c454', lt: 2.75, wt: 1.15, cab: [-0.30, 0.42], trunk: [-1.0, -0.30], bodyH: 9,  cabH: 10,  taxi: 1 },
+};
+
+const CAR_CW = 112, CAR_CH = 76, CAR_GY = 46;
+
+/* ---- дрібні хелпери (самодостатньо, без глобального IB) ---- */
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
 function hsh(x, y, s = 0) {
   let h = (x * 374761393 + y * 668265263 + s * 1274126177) | 0;
   h = ((h ^ (h >> 13)) * 1274126177) | 0;
   h = (h ^ (h >>> 16)) >>> 0;
   return h / 4294967296;
 }
-function speck(g, x, y, w, h, c, n, seed = 0) {
-  for (let i = 0; i < n; i++) {
-    const px = x + hsh(i, seed, 1) * w, py = y + hsh(i, seed, 2) * h;
-    g.fillStyle = c; g.fillRect(px | 0, py | 0, 1, 1);
-  }
+function shade(hex, f) {   // f>0 світліше, f<0 темніше
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const t = f > 0 ? 255 : 0, p = Math.abs(f);
+  const m = v => Math.round(lerp(v, t, p));
+  return '#' + ((clamp(m(r), 0, 255) << 16) | (clamp(m(g), 0, 255) << 8) | clamp(m(b), 0, 255)).toString(16).padStart(6, '0');
 }
-
-// ---------- ТТХ і пропорції моделей (курортний парк «Море Легенди») ----------
-const CARS = {
-  vaz:  { name: 'ВАЗ-2101',      body: '#d8d2c4', roof: '#efece2', lt: 2.75, wt: 1.15, cab: [-0.30, 0.42], trunk: [-1.0, -0.30], bodyH: 9,  cabH: 10,   chrome: 1 },
-  lanos:{ name: 'Lanos HB',      body: '#5c86c8', roof: '#7ba0dc', lt: 2.7,  wt: 1.15, cab: [-0.46, 0.44], trunk: null,          bodyH: 9,  cabH: 10.5, hatch: 1 },
-  suv:  { name: 'Позашляховик',  body: '#5e6e50', roof: '#7c8c6c', lt: 2.9,  wt: 1.28, cab: [-0.62, 0.26], trunk: null,          bodyH: 12, cabH: 10,   suv: 1 },
-  truck:{ name: 'Пікап',         body: '#5e6472', roof: '#8a90a0', lt: 3.4,  wt: 1.2,  cab: [-0.05, 0.40], trunk: null,          bodyH: 10, cabH: 8,    truck: 1 },
-  van:  { name: 'Фургон',        body: '#c8b890', roof: '#d8caa4', lt: 3.1,  wt: 1.3,  cab: [-0.75, 1.0],  trunk: null,          bodyH: 11, cabH: 10,   van: 1 },
-  bus:  { name: 'Автобус міський', body: '#e8ecf0', roof: '#f4f6f8', lt: 4.55, wt: 1.34, cab: [0, 0],        trunk: null,
-          bodyH: 11, cabH: 8, boardC: '#e07038', stripeC: '#2a5aa0', bus: 1 },
-  taxi: { name: 'Таксі',         body: '#e2b23a', roof: '#f0c454', lt: 2.75, wt: 1.15, cab: [-0.30, 0.42], trunk: [-1.0, -0.30], bodyH: 9,  cabH: 10,   taxi: 1 },
-};
-
-const CAR_ASH = '#54503f', CAR_RU = '#9c5234';
-const CAR_CW = 112, CAR_CH = 76, CAR_GY = 46;    // центр, лінія землі (НЕ змінювати)
-
-// кольорові варіанти моделей
-const VARS = {
-  vaz: ['#d8d2c4', '#ee6444', '#e8e8e2', '#4a7ab8'],
-  lanos: ['#5c86c8', '#3fa97b', '#e8b23a'],
-  suv: ['#5e6e50', '#ffb74b', '#e0d8c8'],
-  truck: ['#5e6472', '#3ca679', '#8a4a38'],
-  van: ['#c8b890', '#e9edf2', '#9ab0c8'],
-  bus: ['#e8ecf0', '#bcd8e8'],
-  taxi: ['#e2b23a'],
-};
-const VSUF = ['', 'a', 'b', 'c'];
-
-// ---------- пласко-векторні помічники ----------
+function fp(g, pts, r, c) { g.fillStyle = c; rPath(g, pts, r); g.fill(); }
 function rPath(g, pts, r) {
   r = r === undefined ? 2.4 : r;
   g.beginPath();
@@ -96,21 +56,41 @@ function rPath(g, pts, r) {
   }
   g.closePath();
 }
-function fp(g, pts, r, c) { g.fillStyle = c; rPath(g, pts, r); g.fill(); }
+function speck(g, x, y, w, h, c, n, seed = 0) {
+  for (let i = 0; i < n; i++) {
+    const px = x + hsh(i, seed, 1) * w, py = y + hsh(i, seed, 2) * h;
+    g.fillStyle = c; g.fillRect(px | 0, py | 0, 1, 1);
+  }
+}
+function isoBox(g, x, y, w, d, hh, ct, cl, cr) {
+  g.fillStyle = ct; g.beginPath();
+  g.moveTo(x, y + d / 2); g.lineTo(x + w / 2, y); g.lineTo(x + w, y + d / 2); g.lineTo(x + w / 2, y + d); g.closePath(); g.fill();
+  g.fillStyle = cl; g.beginPath();
+  g.moveTo(x, y + d / 2); g.lineTo(x + w / 2, y + d); g.lineTo(x + w / 2, y + d + hh); g.lineTo(x, y + d / 2 + hh); g.closePath(); g.fill();
+  g.fillStyle = cr; g.beginPath();
+  g.moveTo(x + w / 2, y + d); g.lineTo(x + w, y + d / 2); g.lineTo(x + w, y + d / 2 + hh); g.lineTo(x + w / 2, y + d + hh); g.closePath(); g.fill();
+}
 function mixGray(hex, k) {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16) & 255, gg = (n >> 8) & 255, b = n & 255;
   const t = 158, m = v => Math.round(lerp(v, t, k));
   return '#' + ((clamp(m(r), 0, 255) << 16) | (clamp(m(gg), 0, 255) << 8) | clamp(m(b), 0, 255)).toString(16).padStart(6, '0');
 }
 function mirrorC(src) {
-  const c = mk(src.width, src.height), g = c.g;
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d');
   g.save(); g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore();
   return c;
 }
+function mkC(w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  return [c, g];
+}
 
+/* ---- пласко-векторний рендер однієї машини ---- */
 function carCanvas(model, ne, damaged, bodyC, roofCP) {
   const T = CARS[model];
-  const c = mk(CAR_CW, CAR_CH), g = c.g;
+  const [c, g] = mkC(CAR_CW, CAR_CH);
   const lt = T.lt, wt = T.wt;
   // пів-вектори: A — уздовж (носом у +), B — поперек (видимий бік = +1)
   const A = [8 * lt, ne ? -4 * lt : 4 * lt], B = ne ? [8 * wt, 4 * wt] : [-8 * wt, 4 * wt];
@@ -125,10 +105,10 @@ function carCanvas(model, ne, damaged, bodyC, roofCP) {
   const GLhi = damaged ? '#2e3644' : '#5c6c88';
   const Sd = shade(body, -0.13), Sl = shade(body, 0.17), Sk = shade(body, -0.30);
 
-  // ---- 1. м'яка тінь-ромб ----
+  // 1. м'яка тінь-ромб
   fp(g, [pt(1.07, -1.12), pt(1.07, 1.12), pt(-1.07, 1.12), pt(-1.07, -1.12)], 7, 'rgba(8,12,18,0.28)');
 
-  // ---- 2. колеса видимого боку (чорні, з дисками, під кузовом) ----
+  // 2. колеса видимого боку (чорні, з дисками, під кузовом)
   const ws = T.suv ? 5.2 : 4.7, hub = T.suv ? 2.8 : 2.5;
   const wb = T.bus ? 0.60 : 0.62;
   const axles = T.bus ? [wb, 0, -wb] : [wb, -wb];
@@ -139,7 +119,7 @@ function carCanvas(model, ne, damaged, bodyC, roofCP) {
     g.fillStyle = '#6e7884'; g.beginPath(); g.ellipse(p[0], p[1] - 3.2, 0.9, 0.7, 0, 0, 7); g.fill();
   }
 
-  // ---- 3. КУЗОВ за типами ----
+  // 3. КУЗОВ за типами
   const bh = T.bodyH;
   if (T.truck) {
     // ПІКАП: капот → кабіна з похилим склом → вантажний кузов
@@ -193,7 +173,7 @@ function carCanvas(model, ne, damaged, bodyC, roofCP) {
       fp(g, [pt(ds - 0.10, vis, 3), pt(ds + 0.10, vis, 3), pt(ds + 0.10, vis, BH - 2.5), pt(ds - 0.10, vis, BH - 2.5)], 1, shade(body, -0.18));
       fp(g, [pt(ds - 0.06, vis, BH - 3.6), pt(ds + 0.06, vis, BH - 3.6), pt(ds + 0.06, vis, BH - 7.6), pt(ds - 0.06, vis, BH - 7.6)], 0.8, GL);
     }
-    // кольорова смуга по борту
+    // смуга по борту
     fp(g, [pt(-0.92, vis, BH - 10), pt(0.92, vis, BH - 10), pt(0.92, vis, BH - 12), pt(-0.92, vis, BH - 12)], 1, T.stripeC || '#2a5aa0');
     // торці: лобове + маршрутна дошка (SE) / заднє вікно (NE)
     if (!ne) {
@@ -225,13 +205,13 @@ function carCanvas(model, ne, damaged, bodyC, roofCP) {
     fp(g, [pt(T.cab[1], -1, bh * 0.66), pt(0.985, -1, bh * 0.66), pt(0.985, 1, bh * 0.66), pt(T.cab[1], 1, bh * 0.66)], 2.2, Sl);
     // скід-лінія по видиому борту
     fp(g, [pt(midS, vis, 3), pt(0.985, vis, 3), pt(0.985, vis, 4.4), pt(midS, vis, 4.4)], 0.8, Sk);
-    // ---- САЛОН + СКЛО ----
+    // САЛОН + СКЛО
     const c0 = T.cab[0], c1 = T.cab[1], zt = bh + T.cabH;
     const cabW = T.van ? 0.88 : 0.80;
     fp(g, [pt(c0, vis, bh), pt(c1, vis, bh), pt(c1, vis, zt), pt(c0, vis, zt)], 2.6, shade(body, 0.04));
     fp(g, [pt(c0, -cabW, bh), pt(c1, -cabW, bh), pt(c1, -cabW, zt), pt(c0, -cabW, zt)], 2.6, shade(body, -0.10));
     if (!ne) {
-      // лобове — ВЕЛИКЕ похиле з відблиском (референс)
+      // лобове — ВЕЛИКЕ похиле з відблиском
       fp(g, [pt(c1, -0.74, zt), pt(c1, 0.74, zt), pt(c1 + 0.46, 0.62, bh + 0.6), pt(c1 + 0.46, -0.62, bh + 0.6)], 1.8, GL);
       fp(g, [pt(c1, -0.12, zt), pt(c1, 0.62, zt), pt(c1 + 0.46, 0.52, bh + 0.6), pt(c1 + 0.46, -0.05, bh + 0.6)], 1, GLhi);
     }
@@ -293,49 +273,58 @@ function carCanvas(model, ne, damaged, bodyC, roofCP) {
         g.fillStyle = '#c9d0d8'; g.beginPath(); g.ellipse(sp[0], sp[1], 1.7, 1.4, 0, 0, 7); g.fill();
       }
     }
-    // хром-молдинг ВАЗ / Lanos-спойлер
+    // хром-молдинг ВАЗ / спойлер
     if (T.chrome) {
       fp(g, [pt(0.9, vis * 1.02, bh * 0.5), pt(-0.9, vis * 1.02, bh * 0.5), pt(-0.9, vis * 1.02, bh * 0.5 + 1), pt(0.9, vis * 1.02, bh * 0.5 + 1)], 0.4, '#d8dce2');
     }
   }
-  // ---- бруд/іржа — тільки для битих паркунків ----
+  // бруд/іржа — тільки для битих паркунків
   if (damaged) {
     speck(g, C[0] - A[0] - B[0], C[1] - bh - 2, Math.abs(A[0]) * 2 + Math.abs(B[0]) * 2, bh + 6, CAR_RU, 12, 7);
     speck(g, C[0] - A[0] - B[0], C[1] - 4, Math.abs(A[0]) * 2 + Math.abs(B[0]) * 2, 8, CAR_ASH, 8, 3);
-    P(g, C[0] - 3, C[1] - bh - 3, 6, 2, '#16323a');
-    P(g, C[0] + 7, C[1] - bh + 2, 4, 2, '#5e6a5e');
+    g.fillStyle = '#f0bc42'; g.fillRect(C[0] - 3, C[1] - bh - 3, 6, 2);
+    g.fillStyle = '#5e6472'; g.fillRect(C[0] + 7, C[1] - bh + 2, 4, 2);
   }
   return c;
 }
 
-// ---------- кеш спрайтів: car_<модель>[_варіант]_<напрям>[_d] ----------
-const CACHE = new Map();
-export const CAR_MODELS = Object.keys(CARS);
-export function carVariants(model) { return (VARS[model] || [CARS[model].body]).length; }
+// ---------- РЕЄСТР: 7 моделей × варіанти × 4 напрями × биті ----------
+const VARS = {
+  vaz:   ['#d8d2c4', '#ee6444', '#e8e8e2', '#4a7ab8'],
+  lanos: ['#5c86c8', '#3fa97b', '#e8b23a'],
+  suv:   ['#5e6e50', '#ffb74b', '#e0d8c8'],
+  truck: ['#5e6472', '#3ca679', '#8a4a38'],
+  van:   ['#c8b890', '#e9edf2', '#9ab0c8'],
+  bus:   ['#e8ecf0', '#bcd8e8'],
+  taxi:  ['#e2b23a'],
+};
+const VSUF = ['', 'a', 'b', 'c'];
+const SPRITES = {};   // car_<модель>[_варіант]_<напрям>[_d] -> canvas
 
-export function carSprite(model, variantIdx, dir, damaged) {
-  const vsuf = VSUF[variantIdx || 0] || '';
-  const key = `car_${model}${vsuf ? '_' + vsuf : ''}_${dir}${damaged ? '_d' : ''}`;
-  let spr = CACHE.get(key);
-  if (spr !== undefined) return spr;
-  const vi = variantIdx || 0;
-  const list = VARS[model] || [CARS[model].body];
-  const bc = list[vi % list.length];
-  const rc = vi === 0 ? null : shade(bc, 0.16);
-  const base = carCanvas(model, dir === 'ne' || dir === 'nw', damaged, bc, rc);
-  spr = (dir === 'sw' || dir === 'nw') ? mirrorC(base) : base;
-  CACHE.set(key, spr);
-  return spr;
+for (const mdl in CARS) {
+  const list = VARS[mdl] || [CARS[mdl].body];
+  list.forEach((bc, vi) => {
+    const key = 'car_' + mdl + (VSUF[vi] ? '_' + VSUF[vi] : '');
+    const rc = vi === 0 ? null : shade(bc, 0.16);
+    const se = carCanvas(mdl, false, false, bc, rc), ne = carCanvas(mdl, true, false, bc, rc);
+    const seD = carCanvas(mdl, false, true, bc, rc), neD = carCanvas(mdl, true, true, bc, rc);
+    SPRITES[key + '_se'] = se; SPRITES[key + '_sw'] = mirrorC(se);
+    SPRITES[key + '_ne'] = ne; SPRITES[key + '_nw'] = mirrorC(ne);
+    SPRITES[key + '_se_d'] = seD; SPRITES[key + '_sw_d'] = mirrorC(seD);
+    SPRITES[key + '_ne_d'] = neD; SPRITES[key + '_nw_d'] = mirrorC(neD);
+  });
 }
 
-// зважений вибір моделі для міського трафіку
-const MODEL_WEIGHTS = [
-  ['vaz', 0.20], ['lanos', 0.18], ['suv', 0.16], ['truck', 0.14],
-  ['van', 0.12], ['taxi', 0.12], ['bus', 0.08],
-];
+/** Спрайт машини: model ('vaz'…'taxi'), variant (0..3), dir ('se'|'sw'|'ne'|'nw'), damaged. */
+export function carSprite(model, variant = 0, dir = 'se', damaged = false) {
+  const nVar = (VARS[model] || [1]).length;
+  const v = Math.max(0, Math.min(nVar - 1, variant | 0));
+  const key = 'car_' + model + (VSUF[v] ? '_' + VSUF[v] : '') + '_' + dir + (damaged ? '_d' : '');
+  return SPRITES[key] || null;
+}
+
+/** Випадкова модель для трафіку. */
 export function pickCarModel(rnd) {
-  const r = (rnd ? rnd() : Math.random());
-  let acc = 0;
-  for (const [m, w] of MODEL_WEIGHTS) { acc += w; if (r < acc) return m; }
-  return 'vaz';
+  const keys = Object.keys(CARS);
+  return keys[Math.floor((rnd ? rnd() : Math.random()) * keys.length)];
 }

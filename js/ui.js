@@ -1005,27 +1005,23 @@ export function initUI() {
   }));
   $('hud-menu-btn').addEventListener('click', () => Bus.emit('open-menu'));
 
-  // КНОПКА «НА ВЕСЬ ЕКРАН» (v6, мобільна версія): розгортає гру на весь
-  // дисплей — без адресного рядка й панелей браузера. Ховається, якщо
-  // платформа не підтримує fullscreen (наприклад iPhone Safari)
-  {
-    const fsBtn = $('hud-fs-btn');
-    if (fsBtn) {
-      const el = document.documentElement;
-      const rq = el.requestFullscreen || el.webkitRequestFullscreen;
-      if (!rq) fsBtn.classList.add('fs-unsupported');
-      const fsEl = () => document.fullscreenElement || document.webkitFullscreenElement;
-      fsBtn.addEventListener('click', () => {
-        if (fsEl()) {
-          (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-        } else if (rq) {
-          rq.call(el).catch(() => {});
-        }
-      });
-      const onFsChange = () => fsBtn.classList.toggle('fs-on', !!fsEl());
-      document.addEventListener('fullscreenchange', onFsChange);
-      document.addEventListener('webkitfullscreenchange', onFsChange);
-    }
+  // v8: ПОВНИЙ ЕКРАН — розгорнути/згорнути (мобайл і десктоп)
+  const fsBtn = $('hud-fullscreen');
+  if (fsBtn) {
+    fsBtn.addEventListener('click', () => {
+      const d = document.documentElement;
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        const req = d.requestFullscreen || d.webkitRequestFullscreen;
+        if (req) { try { req.call(d); } catch (e) { toast('ПОВНИЙ ЕКРАН НЕДОСТУПНИЙ', 1800); } }
+      } else {
+        const ex = document.exitFullscreen || document.webkitExitFullscreen;
+        if (ex) ex.call(document);
+      }
+    });
+    document.addEventListener('fullscreenchange', () => {
+      const on = !!(document.fullscreenElement || document.webkitFullscreenElement);
+      fsBtn.textContent = on ? 'ЗГОРНУТИ' : 'ЕКРАН';
+    });
   }
 
   const mw = $('music-widget');
