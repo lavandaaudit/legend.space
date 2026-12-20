@@ -25,7 +25,7 @@ export const CONFIG = {
     minZoomFactor: 0.42,    // closest dolly (fraction of fit distance)
     maxZoomFactor: 1.75,
   },
-  autopilot: { duration: 3.4, speed: 380, minS: 24, maxS: 200 },  // повільний кінематографічний автопілот на нових відстанях
+  autopilot: { duration: 3.4, speed: 480, minS: 24, maxS: 210 },  // повільний кінематографічний автопілот (v5: світ ×1.7 — швидкість пропорційно вгору)
   sun: {
     distance: 5600,
     radius: 300,

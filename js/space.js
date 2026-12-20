@@ -19,6 +19,8 @@ import { Sun } from './world/Sun.js';
 import { CosmicWeb } from './world/CosmicWeb.js';
 import { TimeFlow } from './world/TimeFlow.js';
 import { SkyFX } from './world/SkyFX.js';
+import { MilkyWay } from './world/MilkyWay.js';
+import { CosmicEvents } from './world/CosmicEvents.js';
 import { WORLD, GALAXIES, PLANETS, ASTEROID_BELTS, SPACE_ZONES, SPAWN, EARTH_ID } from './data.js';
 import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, shipHullMax, addXp, addInv, save } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui.js';
@@ -187,11 +189,14 @@ export class SpaceWorld {
     const starfield = new Starfield(skyGroup, worldGroup);
     this.starfield = starfield;
 
+    // ---- ЧУМАЦЬКИЙ ШЛЯХ (v5): смуга далекого світу через усе небо ----
+    this.milkyWay = new MilkyWay(skyGroup);
+
     // газ обіймає кожен світ гри — так само щільно, як обіймав кожну картину
     const pathPoints = SPACE_ZONES.map(z => z.center);
     const stations = PLANETS
       .filter(p => !p.hidden)
-      .map(p => ({ position: [p.pos.x, p.pos.y, p.pos.z], zone: p.zone ?? 0 }));
+      .map(p => ({ position: [p.pos.x, p.pos.y, p.pos.z], zone: p.zone ?? 0, r: p.r }));
     const nebula = new Nebula(worldGroup, SPACE_ZONES, pathPoints, stations);
     this.nebula = nebula;
     onProgress(0.58, 'ГАЗ І ТУМАННОСТІ НАШОГО КОСМОСУ');
@@ -232,6 +237,9 @@ export class SpaceWorld {
 
     // ---- РОЗШИРЕНИЙ КОСМОС: станції, чорні діри, шторми, трафік ----
     this.extras.build(worldGroup);
+
+    // ---- ЖИВІ ПОДІЇ КОСМОСУ (v5): комети з хвостами + метеорні потоки ----
+    this.cosmicEvents = new CosmicEvents(worldGroup, SPACE_ZONES, this.glow);
 
     // ---- корабель ----
     this.buildShip(worldGroup);
@@ -346,6 +354,7 @@ export class SpaceWorld {
       upgradeToRealTexture(mat, p.tex);
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(p.r, 48, 32), mat);
       mesh.position.set(pos.x, pos.y, pos.z);
+      mesh.userData.type = p.type;   // для кілець/сяйв у dressPlanet
       parent.add(mesh);
       this.planetMeshes.set(p.id, mesh);
       this.anim.push({ fn: (t, dt) => { mesh.rotation.y += dt * 0.02; } });
@@ -687,9 +696,10 @@ export class SpaceWorld {
     this.hemi.color.copy(palette.light);
     this.hemi.groundColor.copy(palette.ambient);
 
-    // живий космос: зорі, газ, галактики, планети, сонце, павутина,
-    // ріка часу, сяйво й метеори
+    // живий космос: зорі, чумацький шлях, газ, галактики, планети,
+    // сонце, павутина, ріка часу, сяйво й метеори
     this.starfield.update(elapsed, dt, palette);
+    this.milkyWay.update(elapsed, dt);
     this.nebula.update(elapsed, dt, this.camera.position);
     this.galaxyFX.update(elapsed, dt);
     this.environment.update(elapsed, dt, palette);
@@ -697,6 +707,8 @@ export class SpaceWorld {
     this.cosmicWeb.update(elapsed, dt);
     this.timeFlow.update(elapsed, dt, palette);
     this.skyFX.update(elapsed, dt, this.camera);
+    // комети й метеорні потоки живуть і в меню — космос завжди дихає
+    this.cosmicEvents.update(elapsed, dt, this.shipPos);
 
     // сонячна активність тихо дихає (без штормів)
     this.activityTimer -= dt;
@@ -862,10 +874,11 @@ export class SpaceWorld {
 
   updateFlight(dt) {
     const eng = G.ship.engine + shipEngineBonus();
-    // ПОВІЛЬНИЙ КІНОПОЛІТ v4.6: повороти ніжні, кермо набирає поступово.
-    // Космос — не гонка: музика, туманності, далекі світи.
-    const accel = 26 * (1 + eng * 0.16);
-    const maxSpeed = 22 + eng * 6;
+    // ПОВІЛЬНИЙ КІНОПОЛІТ v5: повороти ніжні, кермо набирає поступово.
+    // Всесвіт розширено ×1.7 — крейсерська швидкість пропорційно вгору,
+    // щоб мандри лишалися такими ж тривалими за часом.
+    const accel = 30 * (1 + eng * 0.16);
+    const maxSpeed = 27 + eng * 7;
 
     let steerX = 0, steerY = 0;
     const allowInput = !this.frozen && !panelOpen() && !dialogOpen();

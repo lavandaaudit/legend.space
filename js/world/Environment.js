@@ -196,6 +196,103 @@ export function dressPlanet(group, planet, r, hueA, hueB, glow, animList, seed =
   dust.position.copy(planet.position);
   group.add(dust);
   animList.push({ obj: dust, fn: (t, dt) => { dust.rotation.y += dt * 0.013; } });
+
+  // 5) АСТЕРОЇДНЕ КІЛЬЦЕ (варіант 08): скельний пояс навколо частки світів —
+  //    уламки каміння по кільцевій орбіті, повільно кружляють
+  const pType = planet.userData && planet.userData.type;
+  const rockyTypes = ['rocky', 'desert', 'military', 'artificial', 'trade', 'toxic', 'anomaly', 'volcanic'];
+  const typeAllowsRing = !pType || rockyTypes.includes(pType);
+  if (typeAllowsRing && r >= 23 && (seed % 3 === 1 || pType === 'rocky')) {
+    const count = 130;
+    const rockGeo = new THREE.DodecahedronGeometry(1, 0);
+    const rockMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color().setHSL(((hueA + hueB) / 2) / 360, 0.16, 0.4),
+      roughness: 0.95, metalness: 0.08, fog: false,
+    });
+    const ringMesh = new THREE.InstancedMesh(rockGeo, rockMat, count);
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const v = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const inner = r * 1.5, outer = r * 2.1;
+    for (let i = 0; i < count; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = inner + rnd() * (outer - inner);
+      v.set(Math.cos(a) * rr, (rnd() - 0.5) * r * 0.14, Math.sin(a) * rr);
+      e.set(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28);
+      q.setFromEuler(e);
+      const s = r * (0.018 + rnd() * 0.045);
+      sc.set(s * (0.7 + rnd() * 0.6), s * (0.6 + rnd() * 0.5), s * (0.7 + rnd() * 0.6));
+      m4.compose(v, q, sc);
+      ringMesh.setMatrixAt(i, m4);
+    }
+    ringMesh.instanceMatrix.needsUpdate = true;
+    const ringPivot = new THREE.Group();
+    ringPivot.position.copy(planet.position);
+    ringPivot.rotation.set((rnd() - 0.5) * 0.55, rnd() * 6.28, (rnd() - 0.5) * 0.55);
+    ringPivot.add(ringMesh);
+    group.add(ringPivot);
+    animList.push({ obj: ringPivot, fn: (t, dt) => { ringPivot.rotation.y += dt * 0.02; } });
+  }
+
+  // 6) ПОЛЯРНЕ СЯЙВО (варіант 09): живі світи отримують сяйво над полюсом —
+  //    два адитивні кільця-завіси з текстурою «штор», повільно кружляють
+  const auroraTypes = ['terran', 'ocean', 'ice', 'ancient', 'jungle'];
+  const typeAllowsAurora = !pType || auroraTypes.includes(pType);
+  if (typeAllowsAurora && r >= 24 && (seed % 3 === 2 || seed % 7 === 3)) {
+    // текстура «штор»: вертикальні світні нитки з нерівною яскравістю
+    const cnv = document.createElement('canvas');
+    cnv.width = 256; cnv.height = 128;
+    const cx2 = cnv.getContext('2d');
+    cx2.clearRect(0, 0, 256, 128);
+    for (let i = 0; i < 90; i++) {
+      const x = Math.random() * 256;
+      const w = 1 + Math.random() * 3;
+      const h = 40 + Math.random() * 80;
+      const y0 = 128 - h;
+      const g2 = cx2.createLinearGradient(0, y0, 0, 128);
+      const bright = 0.25 + Math.random() * 0.5;
+      g2.addColorStop(0, `rgba(255,255,255,${(bright * 0.25).toFixed(3)})`);
+      g2.addColorStop(0.7, `rgba(255,255,255,${bright.toFixed(3)})`);
+      g2.addColorStop(1, 'rgba(255,255,255,0)');
+      cx2.fillStyle = g2;
+      cx2.fillRect(x, y0, w, h);
+    }
+    const curtainTex = new THREE.CanvasTexture(cnv);
+    curtainTex.colorSpace = THREE.SRGBColorSpace;
+    const colA = new THREE.Color('#63ffb4');
+    const colB = new THREE.Color('#8f7dff');
+    const aCol = colA.clone().lerp(colB, rnd() * 0.5);
+    const poleSign = rnd() < 0.5 ? 1 : -1;
+    const auroraGroup = new THREE.Group();
+    auroraGroup.position.copy(planet.position);
+    for (let k = 0; k < 2; k++) {
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(r * (0.5 + k * 0.12), r * 0.2, 8, 48),
+        new THREE.MeshBasicMaterial({
+          map: curtainTex, color: aCol, transparent: true,
+          opacity: 0.5 - k * 0.12,
+          blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+          side: THREE.DoubleSide,
+        })
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = poleSign * r * (0.72 + k * 0.16);
+      ring.userData.spin = (k === 0 ? 0.05 : -0.035) * (0.6 + rnd() * 0.8);
+      ring.userData.base = ring.material.opacity;
+      ring.userData.ph = rnd() * 6.28;
+      auroraGroup.add(ring);
+      animList.push({
+        obj: ring,
+        fn: (t, dt) => {
+          ring.rotation.z += dt * ring.userData.spin;
+          ring.material.opacity = ring.userData.base * (0.72 + 0.3 * Math.sin(t * 0.7 + ring.userData.ph));
+        },
+      });
+    }
+    group.add(auroraGroup);
+  }
 }
 
 export class Environment {  constructor(worldGroup, collection) {
