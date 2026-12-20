@@ -13,6 +13,7 @@ import { PLANETS, GALAXIES, SPACE_ZONES, BLACK_HOLES, ACID_STORMS,
 import { G, Bus, planetById, planetPos, addXp, addInv, save, questProgress } from './systems.js';
 import { prompt, toast } from './ui.js';
 import { buildFleetShip } from './fleet3d.js';
+import { shipGLTF } from './shipfiles.js';
 
 const V3 = THREE.Vector3;
 
@@ -507,15 +508,34 @@ export class SpaceExtras {
     for (let i = 0; i < 12; i++) {
       const nations = Object.keys(NATION_TINT);
       const nation = nations[i % nations.length];
+      // уесь трафік — торгові човники (GLB «Shuttle Typ 15»);
+      // поки GLB не готові — процедурний флот v3
+      const role = 'trade';
       const mesh = buildMiniShip(NATION_TINT[nation], i % 3);
       parent.add(mesh);
       this.traffic.push({
-        mesh, name: NAMES[i % NAMES.length], nation,
+        mesh, name: NAMES[i % NAMES.length], nation, role,
         from: null, to: null, t: 0, dur: 1, speed: 14 + Math.random() * 10,
         hailed: false,
       });
       this.newRoute(this.traffic[i]);
     }
+    this._trafficParent = parent;
+    // GLB-моделі: як тільки файли на місці — процедурні корпуси підмінюються
+    shipGLTF.onTemplates('trade', (tpls) => this._glbTraffic(tpls, 'trade'));
+  }
+
+  // підміна корпусів трафіку на справжні моделі (маршрути не чіпаємо)
+  _glbTraffic(tpls, role) {
+    let i = 0;
+    for (const t of this.traffic) {
+      if (t.role !== role) continue;
+      const nm = tpls[(i++) % tpls.length].clone(true);
+      this._trafficParent.add(nm);
+      this._trafficParent.remove(t.mesh);
+      t.mesh = nm;
+    }
+    if (i) console.info('[shipGLTF] трафік', role, '— GLB-кораблів:', i);
   }
 
   newRoute(ship) {

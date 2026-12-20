@@ -10,6 +10,7 @@ import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          closeDialog, showDialog, hideModal, touchMode, IS_TOUCH } from './ui.js';
 import { SpaceWorld } from './space.js';
 import { IsoWorld } from './iso.js';
+import { PLANETS } from './data.js';
 import { AudioManager } from './audio.js';
 import { MAIN_QUEST } from './data.js';
 import { instAction } from './interiors.js';
@@ -37,6 +38,8 @@ const space = new SpaceWorld();
 const iso = new IsoWorld();
 window.__space = space;          // доступ для тестів/налагодження
 window.__isoWorld = iso;
+window.__bus = Bus;              // тести: штучна посадка/події
+window.__planets = PLANETS;
 
 const $ = (id) => document.getElementById(id);
 

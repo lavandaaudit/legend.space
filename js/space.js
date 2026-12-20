@@ -19,7 +19,6 @@ import { Sun } from './world/Sun.js';
 import { CosmicWeb } from './world/CosmicWeb.js';
 import { TimeFlow } from './world/TimeFlow.js';
 import { SkyFX } from './world/SkyFX.js';
-import { MilkyWay } from './world/MilkyWay.js';
 import { CosmicEvents } from './world/CosmicEvents.js';
 import { WORLD, GALAXIES, PLANETS, ASTEROID_BELTS, SPACE_ZONES, SPAWN, EARTH_ID } from './data.js';
 import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, shipHullMax, addXp, addInv, save } from './systems.js';
@@ -29,6 +28,7 @@ import { loadGLTF, tintObject } from './space-extras.js';
 import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS } from './fleet3d.js';
 import { Cockpit } from './cockpit.js';
 import { SHIPS, NATION_TINT } from './data.js';
+import { shipGLTF } from './shipfiles.js';
 
 const V3 = THREE.Vector3;
 
@@ -188,9 +188,6 @@ export class SpaceWorld {
 
     const starfield = new Starfield(skyGroup, worldGroup);
     this.starfield = starfield;
-
-    // ---- ЧУМАЦЬКИЙ ШЛЯХ (v5): смуга далекого світу через усе небо ----
-    this.milkyWay = new MilkyWay(skyGroup);
 
     // газ обіймає кожен світ гри — так само щільно, як обіймав кожну картину
     const pathPoints = SPACE_ZONES.map(z => z.center);
@@ -480,6 +477,8 @@ export class SpaceWorld {
     this.ship = ship;
     // візуал: процедурний флот (легкий стартовий або куплений корабель)
     this.setShipVisual(G.ship.model || 'legend01');
+    // справжні GLB-моделі (Sketchfab) — підхоплюються, якщо файли на місці
+    shipGLTF.preload();
   }
 
   // встановити візуал корабля з процедурного флоту (плавні обводи)
@@ -493,6 +492,19 @@ export class SpaceWorld {
     const model = buildFleetShip(designId, { tint });
     this.ship.add(model);
     this.shipModelGroup = model;
+
+    // GLB-модель гравця («Second Hand Star Fighter»): якщо вже готова —
+    // замінюємо корпус одразу; якщо ще летить — підміна прийде в колбеку
+    shipGLTF.onTemplates('hero', (tpls) => {
+      if (!this.shipModelGroup) return;
+      this.shipModelGroup.clear();
+      const inst = tpls[0].clone(true);
+      this.shipModelGroup.add(inst);
+      const bb = new THREE.Box3().setFromObject(this.shipModelGroup);
+      const len = (bb.max.z - bb.min.z) || 6;
+      this.engineGlow.position.set(0, 0, bb.max.z + len * 0.06);
+      this.engineGlow.scale.setScalar(Math.max(1.8, len * 0.28));
+    });
 
     // світло двигуна: колір лівреї + позиція за кормою дизайну
     const paintKey = FLEET_DESIGNS[designId]?.paint || 'Терранський Союз';
@@ -696,10 +708,9 @@ export class SpaceWorld {
     this.hemi.color.copy(palette.light);
     this.hemi.groundColor.copy(palette.ambient);
 
-    // живий космос: зорі, чумацький шлях, газ, галактики, планети,
+    // живий космос: зорі, газ, галактики, планети,
     // сонце, павутина, ріка часу, сяйво й метеори
     this.starfield.update(elapsed, dt, palette);
-    this.milkyWay.update(elapsed, dt);
     this.nebula.update(elapsed, dt, this.camera.position);
     this.galaxyFX.update(elapsed, dt);
     this.environment.update(elapsed, dt, palette);

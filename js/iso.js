@@ -17,6 +17,7 @@ import { BLD_POOLS, PROPS } from './iso-assets.js';
 import { buildHeroFrames, buildNpcFrames } from './legend-hero.js';
 import { preloadNpcSprites, tintedNpcFrame, Q_CHARS } from './iso-npcs.js';
 import { CityAtmos, CITY_WEATHERS } from './city-atmos.js';
+import { shipGLTF } from './shipfiles.js';
 import { INSTITUTIONS, pickInstitutions, buildInteriorRoom, instAction, ROOM_W, ROOM_H } from './interiors.js';
 
 const TW = 64, TH = 32;
@@ -1435,6 +1436,27 @@ export class IsoWorld {
       else if (it.kind === 'nd') this.drawNode(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'e') this.drawEnemy(ctx, it.o, ox, oy, scale);
       else this.drawPlayer(ctx, it.o, ox, oy, scale);
+    }
+
+    // припаркований корабель гравця — ОКРЕМИМ шаром поверх міста
+    // (будівлі, що малюються пізніше за pad, його не перекривають):
+    // справжній 3D-рендер GLB-моделі «Second Hand Star Fighter»
+    const padB = this.pad || (this.pad = this.buildings.find(b => b.kind === 'pad'));
+    const shipSpr = shipGLTF.sprite('hero');
+    if (padB && shipSpr) {
+      const { sx, sy } = this.tileScreen(padB.x + 0.32, padB.y + 0.34, ox, oy, scale);
+      const S = 64 * scale * 1.5;
+      ctx.save();
+      ctx.translate(sx, sy - 14 * scale);
+      ctx.rotate(-0.16);
+      // тінь на платформі
+      ctx.fillStyle = 'rgba(0,0,0,0.30)';
+      ctx.beginPath();
+      ctx.ellipse(2 * scale, S * 0.44, S * 0.33, S * 0.12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(shipSpr, -S / 2, -S * 0.62, S, S);
+      ctx.restore();
     }
 
     // трасери турелей
