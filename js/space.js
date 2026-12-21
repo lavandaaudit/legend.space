@@ -13,6 +13,7 @@ import { CONFIG } from './config.js';
 import { ColorZones } from './world/ColorZones.js';
 import { Starfield } from './world/Starfield.js';
 import { Nebula } from './world/Nebula.js';
+import { NebulaeReal } from './world/NebulaeReal.js';
 import { GalaxyFX } from './world/GalaxyFX.js';
 import { Environment, planetTexture, dressPlanet } from './world/Environment.js';
 import { Sun } from './world/Sun.js';
@@ -198,6 +199,13 @@ export class SpaceWorld {
     const nebula = new Nebula(worldGroup, SPACE_ZONES, pathPoints, stations);
     this.nebula = nebula;
     onProgress(0.58, 'ГАЗ І ТУМАННОСТІ НАШОГО КОСМОСУ');
+
+    // v15: ВЕЛИКІ ТУМАННОСТІ ГЛИБОКОГО КОСМОСУ — Стовпи Творіння,
+    // Крабоподібна, Космічні скелі, Вуаль, Лагуна. Великі, далекі,
+    // кінематографічні — деталі у world/NebulaeReal.js
+    const nebulaeReal = new NebulaeReal(worldGroup);
+    this.nebulaeReal = nebulaeReal;
+    onProgress(0.62, 'ВЕЛИКІ ТУМАННОСТІ ГЛИБОКОГО КОСМОСУ');
 
     const zoneCenters = SPACE_ZONES.map(z => new THREE.Vector3().fromArray(z.center));
     const timeFlow = new TimeFlow(worldGroup, zoneCenters);
@@ -713,6 +721,7 @@ export class SpaceWorld {
     // сонце, павутина, ріка часу, сяйво й метеори
     this.starfield.update(elapsed, dt, palette);
     this.nebula.update(elapsed, dt, this.camera.position);
+    this.nebulaeReal.update(elapsed, dt);
     this.galaxyFX.update(elapsed, dt);
     this.environment.update(elapsed, dt, palette);
     this.sun.update(dt, elapsed, this.camera.position);

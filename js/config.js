@@ -1,6 +1,6 @@
 // IBONARIUM — global configuration
 export const CONFIG = {
-  camera: { fov: 72, near: 0.1, far: 18500 },
+  camera: { fov: 72, near: 0.1, far: 24000 },   // v15: далі видно великі туманності глибокого космосу з усіх галактик
   fog: { density: 0.00078 },
   flight: {
     accel: 34,              // повільна, плавна тяга — насолода космосом

@@ -1,0 +1,350 @@
+import * as THREE from 'three';
+import { SPACE_ZONES } from '../data.js';
+
+// ============================================================
+// LEGENDA SPACE — v15 «ВЕЛИКІ ТУМАННОСТІ ГЛИБОКОГО КОСМОСУ»
+// П'ять знаменитих туманностей реального неба — великі, далекі,
+// кінематографічні. Кожна — окреме процедурне ПОЛОТНО 1024²,
+// намальоване на канвасі за реальною морфологією знімків
+// (Габбл/JWST): стовпи газу й пилу, філаменти, скалисті гребені,
+// тонка вуаль, пісочний годинник. Детермінований шум — кожне
+// завантаження малює той самий космос.
+//
+//   M16  — Стовпи Творіння (Туманність Орла): смарагдовий газ,
+//          золотаво-бурі стовпи зі світлим обідком, скупчення
+//          молодих зір над верхів'ями;
+//   M1   — Крабоподібна: овальна сітка іржавих філаментів,
+//          блакитне синхротронне серце, пульсар із променями;
+//   NGC 3372 — Космічні скелі (Кіля): безодня синьої порожнечі
+//          з іскрами зір над золотим гребенем скель;
+//   NGC 6960 — Вуаль: ніжні бірюзові пасма газу, що розвіває
+//          зоряний вітер, з малиновими вузлами;
+//   M8   — Лагуна: рожево-малиновий пісочний годинник,
+//          темні пилові смуги, блакитне відбивальне плямо.
+//
+// Рендер: спрайти (завжди обличчям до камери) на далекій сфері
+// навколо всіх дев'яти галактик — між їх азимутами, над площиною.
+// Адитивне змішування, fog:false — сяйво не їдить туман зон.
+// Плюс об'ємне скупчення зір біля кожної туманності (пара́лакс).
+// ============================================================
+
+// ---------- детермінований шум ----------
+function hash2(ix, iy, seed) {
+  let h = (ix * 374761393 + iy * 668265263 + seed * 974711) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function vnoise(x, y, seed) {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed), b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed), d = hash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+function fbm(x, y, seed, oct = 4) {
+  let v = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < oct; i++) {
+    v += amp * vnoise(x * f, y * f, seed + i * 131);
+    amp *= 0.5; f *= 2.03;
+  }
+  return v; // 0..~1
+}
+function mulberry(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- канвас-інструменти маляра ----------
+function softDot(ctx, x, y, r, rgb, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${rgb},${a})`);
+  g.addColorStop(0.45, `rgba(${rgb},${(a * 0.5).toFixed(3)})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+// мала зоря — яскраве зернятко з теплим/холодним підбарвям
+function starDot(ctx, x, y, r, rgb, a) {
+  softDot(ctx, x, y, r * 3.2, rgb, a * 0.35);
+  ctx.fillStyle = `rgba(255,255,255,${a})`;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+// велика зоря з хрестом променів (дифракція)
+function flareStar(ctx, x, y, r, rgb, long = false) {
+  softDot(ctx, x, y, r * 6, rgb, 0.5);
+  const len = long ? r * 14 : r * 7;
+  for (const [dx, dy] of [[1, 0], [0, 1]]) {
+    const g = ctx.createLinearGradient(x - len * dx, y - len * dy, x + len * dx, y + len * dy);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(${rgb},0.85)`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    const t = Math.max(1.2, r * 0.16);
+    ctx.fillRect(x - len * dx - (dy ? t / 2 : 0), y - len * dy - (dx ? t / 2 : 0), dx ? len * 2 : t, dy ? len * 2 : t);
+  }
+  ctx.fillStyle = 'rgba(255,255,255,0.96)';
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+}
+// газовий фундамент: fbm-поле 512² підфарбовується ф-ією col(n, x01, y01)
+// opts: scale — крупність шуму, oct — октави, res — роздільність поля
+function tintedGas(ctx, S, seed, col, opts = {}) {
+  const W = opts.res || 512;
+  const sc = opts.scale || 3.1;
+  const oct = opts.oct || 4;
+  const c = document.createElement('canvas');
+  c.width = c.height = W;
+  const x = c.getContext('2d');
+  const img = x.createImageData(W, W);
+  const d = img.data;
+  for (let py = 0; py < W; py++) {
+    for (let px = 0; px < W; px++) {
+      const n = fbm(px / W * sc, py / W * sc, seed, oct);
+      const [r, g, b, a] = col(n, px / W, py / W);
+      const i = (py * W + px) * 4;
+      d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a;
+    }
+  }
+  x.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(c, 0, 0, S, S);
+}
+// вирізання темного пилу (адитивний спрайт не вміє темніти —
+// тож пил «вирізаємо» з емісії, як справжні смуги газу)
+function carve(ctx, x, y, r, a) {
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(0,0,0,${a})`);
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  ctx.globalCompositeOperation = 'source-over';
+}
+function edgeFade(ctx, S) {
+  const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.18, S / 2, S / 2, S * 0.5);
+  g.addColorStop(0, 'rgba(0,0,0,1)');
+  g.addColorStop(0.72, 'rgba(0,0,0,0.85)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  ctx.globalCompositeOperation = 'source-over';
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerpC(c1, c2, t) {
+  return `${Math.round(lerp(c1[0], c2[0], t))},${Math.round(lerp(c1[1], c2[1], t))},${Math.round(lerp(c1[2], c2[2], t))}`;
+}
+
+// ============================================================
+// M8 — ТУМАННІСТЬ ЛАГУНА
+// Рожево-малиновий пісочний годинник, темні пилові смуги,
+// блакитне відбивальне плямо і скупчення молодих зір.
+// ============================================================
+function paintLagoon(ctx, S, rng) {
+  const seed = 6543;
+  // годинник: два малинові lobes навколо центру
+  tintedGas(ctx, S, seed, (n, x01, y01) => {
+    const d1 = Math.hypot((x01 - 0.40) * 1.9, (y01 - 0.36) * 2.0);
+    const d2 = Math.hypot((x01 - 0.60) * 1.8, (y01 - 0.64) * 1.8);
+    const lobes = Math.exp(-d1 * d1 * 5.5) + Math.exp(-d2 * d2 * 6.5);
+    const v = Math.pow(Math.max(0, n - 0.30), 1.5) * Math.min(1, lobes * 1.4);
+    const hot = Math.max(0, Math.min(1, lobes - 0.85));           // розпечена талія
+    const r = lerp(lerp(90, 205, v * 1.8), 255, hot);
+    const g = lerp(lerp(28, 90, v * 1.8), 160, hot);
+    const b = lerp(lerp(72, 150, v * 1.8), 200, hot);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 700 + hot * 130)];
+  });
+  // м'яке загальне сяйво обох часток
+  softDot(ctx, S * 0.40, S * 0.36, S * 0.26, '255,122,176', 0.10);
+  softDot(ctx, S * 0.60, S * 0.64, S * 0.24, '255,122,176', 0.10);
+  // рожеві клуби по частках
+  for (let i = 0; i < 240; i++) {
+    const lobe = rng() < 0.5 ? [0.40, 0.36] : [0.60, 0.64];
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.3) * S * 0.24;
+    softDot(ctx, lobe[0] * S + Math.cos(a) * r, lobe[1] * S + Math.sin(a) * r * 0.9, 12 + rng() * 44, lerpC([255, 126, 176], [176, 51, 104], rng()), 0.06 + rng() * 0.12);
+  }
+  // блакитна відбивальне плямо у верхній частці
+  for (let i = 0; i < 60; i++) {
+    softDot(ctx, S * (0.30 + rng() * 0.14), S * (0.24 + rng() * 0.16), 14 + rng() * 34, '124,184,255', 0.10 + rng() * 0.16);
+  }
+  // розпечена талія між частками
+  for (let i = 0; i < 60; i++) {
+    softDot(ctx, S * (0.42 + rng() * 0.18), S * (0.44 + rng() * 0.14), 8 + rng() * 20, '255,208,232', 0.14 + rng() * 0.2);
+  }
+  // ТЕМНІ ПИЛОВІ СМУГИ — рікою через талію
+  for (let lane = 0; lane < 8; lane++) {
+    const y0 = S * (0.42 + lane * 0.024 + rng() * 0.02);
+    for (let k = 0; k < 22; k++) {
+      carve(ctx, S * (0.18 + k / 22 * 0.64 + rng() * 0.02), y0 + (rng() - 0.5) * 18, 14 + rng() * 34, 0.5 + rng() * 0.3);
+    }
+  }
+  // СКУПЧЕННЯ МОЛОДИХ ЗІР у верхній частці
+  flareStar(ctx, S * 0.44, S * 0.30, 4.2, '191,224,255', true);
+  flareStar(ctx, S * 0.36, S * 0.40, 3, '255,255,255');
+  for (let i = 0; i < 130; i++) {
+    const inLobe = rng() < 0.6;
+    const x = inLobe ? S * (0.30 + rng() * 0.22) : rng() * S;
+    const y = inLobe ? S * (0.26 + rng() * 0.20) : rng() * S;
+    const col = rng() < 0.5 ? '191,224,255' : rng() < 0.8 ? '255,255,255' : '255,233,201';
+    starDot(ctx, x, y, 0.6 + rng() * 1.7, col, 0.35 + rng() * 0.55);
+  }
+  edgeFade(ctx, S);
+}
+
+// ============================================================
+// РЕЄСТР ТУМАННОСТЕЙ — v15.2: лишилися ОДНА велика Лагуна (M8).
+// (M16, M1, NGC 3372, NGC 6960 прибрані за відгуком — painters
+// збережено в історії файлу, але з реєстру виведені.)
+// Позиції — на далекій сфері НАД площиною галактик, азимути —
+// між сусідніми галактиками (не «над головою» жодної зони).
+// ============================================================
+const NEBULAE = [
+  { id: 'm8', name: 'Туманність Лагуна · M8', painter: paintLagoon, dist: 11200, size: 10200, hue: '#ff7eb0', elevDeg: 47, rotSpeed: -0.0042 },
+];
+
+function hexToRgbStr(hex) {
+  const h = hex.replace('#', '');
+  return `${parseInt(h.slice(0, 2), 16)},${parseInt(h.slice(2, 4), 16)},${parseInt(h.slice(4, 6), 16)}`;
+}
+function haloTexture(rgb) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, `rgba(${rgb},0.55)`);
+  g.addColorStop(0.4, `rgba(${rgb},0.18)`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  x.fillStyle = g;
+  x.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+function starSprite() {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.4)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// ============================================================
+export class NebulaeReal {
+  constructor(parent) {
+    this.items = [];
+    // азимути дев'яти галактик → ставимо туманності ПОМІЖ сусідками,
+    // щоб кожна висіла в чистому небі, а не поверх зони
+    const azs = SPACE_ZONES.map(z => Math.atan2(z.center[2], z.center[0])).sort((a, b) => a - b);
+    // середини проміжків між сусідніми азимутами (останній — через 2π)
+    const azMid = azs.map((a, i) => {
+      const next = i === azs.length - 1 ? azs[0] + Math.PI * 2 : azs[i + 1];
+      return a + (next - a) / 2;
+    });
+    const dots = starSprite();
+
+    NEBULAE.forEach((spec, i) => {
+      const rng = mulberry(9000 + i * 77);
+      const az = azMid[(i * 2) % azMid.length] + 0.09;   // 0,2,4,6,8-й проміжок
+      const elev = (spec.elevDeg * Math.PI) / 180;
+      const pos = new THREE.Vector3(
+        Math.cos(elev) * Math.cos(az) * spec.dist,
+        Math.sin(elev) * spec.dist,
+        Math.cos(elev) * Math.sin(az) * spec.dist
+      );
+
+      // ПОЛОТНО туманності
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = 1024;
+      const ctx = cv.getContext('2d');
+      spec.painter(ctx, 1024, rng);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+
+      const mat = new THREE.SpriteMaterial({
+        map: tex, blending: THREE.AdditiveBlending, transparent: true,
+        depthWrite: false, fog: false, opacity: 0.94,
+        rotation: (rng() - 0.5) * 0.22,   // легкий детермінований нахил — композиція «нізами до землі»
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.position.copy(pos);
+      sprite.scale.set(spec.size, spec.size, 1);
+      sprite.renderOrder = 1;
+      parent.add(sprite);
+
+      // ГАЛО — м'яка атмосфера навколо полотна
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: haloTexture(hexToRgbStr(spec.hue)), blending: THREE.AdditiveBlending, transparent: true,
+        depthWrite: false, fog: false, opacity: 0.22,
+      }));
+      halo.position.copy(pos);
+      halo.scale.set(spec.size * 1.45, spec.size * 1.45, 1);
+      halo.renderOrder = 1;
+      parent.add(halo);
+
+      // СКУПЧЕННЯ ЗІР біля туманності — об'єм, параллакс під час польоту
+      const n = 110;
+      const posArr = new Float32Array(n * 3);
+      const colArr = new Float32Array(n * 3);
+      const nrm = pos.clone().normalize();
+      const t1 = new THREE.Vector3(-nrm.z, 0, nrm.x).normalize();
+      const t2 = new THREE.Vector3().crossVectors(nrm, t1);
+      const cW = new THREE.Color('#ffffff');
+      const cB = new THREE.Color('#bfe0ff');
+      const cG = new THREE.Color('#ffd9a0');
+      for (let k = 0; k < n; k++) {
+        const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.5) * spec.size * 0.30;
+        const depth = (rng() - 0.5) * spec.size * 0.22;
+        const px = pos.x + t1.x * Math.cos(a) * r + t2.x * Math.sin(a) * r + nrm.x * depth;
+        const py = pos.y + t1.y * Math.cos(a) * r + t2.y * Math.sin(a) * r + nrm.y * depth;
+        const pz = pos.z + t1.z * Math.cos(a) * r + t2.z * Math.sin(a) * r + nrm.z * depth;
+        posArr.set([px, py, pz], k * 3);
+        const c = rng() < 0.6 ? cW : (rng() < 0.65 ? cB : cG);
+        colArr.set([c.r, c.g, c.b], k * 3);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
+      const smat = new THREE.PointsMaterial({
+        size: 34, map: dots, vertexColors: true, transparent: true, opacity: 0.85,
+        depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true, fog: false,
+      });
+      const stars = new THREE.Points(geo, smat);
+      stars.frustumCulled = false;
+      stars.renderOrder = 2;
+      parent.add(stars);
+
+      this.items.push({
+        spec, sprite, halo, stars, pos,
+        baseOpacity: 0.94, baseHalo: 0.22, phase: rng() * Math.PI * 2,
+      });
+    });
+    // eslint-disable-next-line no-console
+    console.info('[NebulaeReal] 5 великих туманностей глибокого космосу готові:', this.items.map(it => it.spec.id).join(', '));
+  }
+
+  // кінематографічне життя: повільне обертання полотна, дихання
+  // яскравості, мерехтіння скупчень зір
+  update(t, dt) {
+    for (const it of this.items) {
+      it.sprite.material.rotation += it.spec.rotSpeed * dt;
+      it.halo.material.rotation -= it.spec.rotSpeed * dt * 0.6;
+      const br = 0.92 + 0.08 * Math.sin(t * 0.11 + it.phase);
+      it.sprite.material.opacity = it.baseOpacity * br;
+      it.halo.material.opacity = it.baseHalo * (0.9 + 0.16 * Math.sin(t * 0.07 + it.phase * 1.7));
+      it.stars.material.opacity = 0.72 + 0.24 * Math.sin(t * 0.9 + it.phase * 2.3);
+    }
+  }
+}
