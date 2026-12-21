@@ -151,6 +151,15 @@ class ShipGLTF {
     const canvas = document.createElement('canvas');
     canvas.width = 320; canvas.height = 320;
     canvas.getContext('2d').drawImage(r.domElement, 0, 0);
+    // v11: захист від «сміттєвого» першого кадру WebGL (мобайл/soft-GL):
+    // у здоровому спрайті кути прозорі; якщо вся рамка непрозора — кадр
+    // битий, НЕ кешуємо і цього кадру малюємо null (наступний кадр
+    // згенерує спрайт заново) — інакше «коробка» висить над містом
+    try {
+      const d = canvas.getContext('2d').getImageData(0, 0, 320, 320).data;
+      const corners = [3, 1279, (319 * 320) * 4 + 3, (319 * 320 + 319) * 4 + 3];
+      if (corners.every(c => d[c] > 250)) return null;
+    } catch (e) { return null; }
     this._spriteCache[role] = canvas;
     return canvas;
   }

@@ -119,7 +119,7 @@ export const TYPE_DEF = {
   desert: {
     tint: '#ffcf9e', emissive: 0.15, rMin: 26, rMax: 34,
     biome: { groundA: '#a89468', groundB: '#8f7c54', rock: '#6e5e40', decor: '#e8c27c', hazard: '#c96a1e', hazardName: 'піщаний вихор' },
-    set: ['factory', 'factory2', 'stalin', 'zhek', 'shop1', 'shop2', 'khrus'],   // v9: без плоских (гаражі/склади/ангари)
+    set: ['solom_stal', 'stalin', 'zhek', 'shop1', 'kpi_block', 'khrus'],   // v10: без плоских фабрик factory/factory2
     props: ['mtn_rock', 'mtn_rock2', 'tank', 'crate2', 'container_r', 'lamp_b', 'fpipe_h', 'antenna'],
     mult: { crystal: 0.8, metal: 0.7, medkit: 1.25, fuel: 1.2, chip: 1.15, battery: 1.0 },
   },
@@ -133,14 +133,14 @@ export const TYPE_DEF = {
   ice: {
     tint: '#d8f2ff', emissive: 0.2, rMin: 26, rMax: 34,
     biome: { groundA: '#9ec8e8', groundB: '#7fb2d8', rock: '#5a88a8', decor: '#e8f8ff', hazard: '#2e86c9', hazardName: 'крижана щілина' },
-    set: ['panel9b', 'cool_b', 'glass', 'stalin', 'khrus', 'clinic'],
+    set: ['panel9b', 'khrus3', 'glass', 'stalin', 'khrus', 'clinic'],   // v10: без плоского cool_b (купол зі скріна)
     props: ['mtn_rock3', 'pine', 'mtn_rock', 'lamp', 'barric_win', 'crate'],
     mult: { crystal: 0.65, metal: 1.0, medkit: 1.2, fuel: 0.8, chip: 1.1, battery: 0.85 },
   },
   volcanic: {
     tint: '#ffab84', emissive: 0.22, rMin: 24, rMax: 32,
     biome: { groundA: '#5c3527', groundB: '#46251a', rock: '#331a12', decor: '#ff7a3a', hazard: '#ff5a1e', hazardName: 'лава' },
-    set: ['factory2', 'cool_b', 'factory', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
+    set: ['solom_stal', 'kpi_block', 'zhek', 'shop1', 'magazin'],   // v10: без плоских фабрик і cool_b
     props: ['chimney', 'tank', 'fmachine', 'fboiler', 'fpipe_valve', 'crate3', 'container_r', 'mtn_rock2'],
     mult: { crystal: 1.3, metal: 1.35, medkit: 0.85, fuel: 1.25, chip: 1.1, battery: 1.2 },
   },
@@ -154,14 +154,14 @@ export const TYPE_DEF = {
   rocky: {
     tint: '#d8c8b8', emissive: 0.12, rMin: 22, rMax: 30,
     biome: { groundA: '#8a7a68', groundB: '#6e6254', rock: '#4e4438', decor: '#a89878', hazard: null, hazardName: '' },
-    set: ['factory', 'stalin', 'zhek', 'shop1', 'rinok', 'khrus3'],   // v9: без плоских
+    set: ['solom_stal', 'stalin', 'zhek', 'shop1', 'rinok', 'khrus3'],   // v10: без плоских фабрик
     props: ['mtn_rock', 'mtn_rock2', 'mtn_rock3', 'cone', 'pallet_r', 'planks_r', 'crate'],
     mult: { crystal: 0.9, metal: 1.4, medkit: 1.0, fuel: 0.9, chip: 0.9, battery: 1.0 },
   },
   toxic: {
     tint: '#d8e88a', emissive: 0.2, rMin: 24, rMax: 32,
     biome: { groundA: '#6e7a3a', groundB: '#55622c', rock: '#3e441e', decor: '#d8f06e', hazard: '#9ec41e', hazardName: 'кислотний туман' },
-    set: ['factory', 'factory2', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
+    set: ['solom_stal', 'kpi_block', 'zhek', 'shop1', 'magazin'],   // v10: без плоских фабрик
     props: ['chimney', 'fpipe_h', 'fpipe_valve', 'tank', 'dumpster', 'barric_door', 'mtn_rock'],
     mult: { crystal: 1.15, metal: 1.1, medkit: 1.45, fuel: 1.1, chip: 1.0, battery: 1.1 },
   },
@@ -175,7 +175,7 @@ export const TYPE_DEF = {
   gas: {
     tint: '#ffd9a6', emissive: 0.14, rMin: 40, rMax: 52,
     biome: { groundA: '#8a6a48', groundB: '#6e5338', rock: '#4e3a26', decor: '#ffcf8a', hazard: 'void', hazardName: 'пропасть' },
-    set: ['factory', 'factory2', 'zhek', 'shop1', 'cool_b'],   // v9: без плоских
+    set: ['solom_stal', 'zhek', 'shop1', 'kpi_block', 'stalin'],   // v10: без плоских фабрик і cool_b
     props: ['antenna', 'bpipe', 'fbox', 'crate2', 'tank', 'barr_s'],
     mult: { crystal: 0.75, metal: 1.5, medkit: 1.4, fuel: 0.9, chip: 0.85, battery: 0.8 },
   },
@@ -203,14 +203,14 @@ export const TYPE_DEF = {
   military: {
     tint: '#e8b8a8', emissive: 0.14, rMin: 24, rMax: 32,
     biome: { groundA: '#6e5a4a', groundB: '#584638', rock: '#3e3026', decor: '#c98a5e', hazard: '#c94a1e', hazardName: 'мінне поле' },
-    set: ['factory', 'factory2', 'stalin', 'zhek', 'shop2', 'magazin'],   // v9: без плоских
+    set: ['solom_stal', 'kpi_block', 'stalin', 'zhek', 'shop1', 'magazin'],   // v10: без плоских фабрик
     props: ['barr', 'barric_win', 'barric_win2', 'barric_door', 'antenna', 'cone', 'tank', 'barr_s', 'fence'],
     mult: { crystal: 0.85, metal: 1.3, medkit: 1.2, fuel: 1.15, chip: 0.95, battery: 1.25 },
   },
   trade: {
     tint: '#ffe2b8', emissive: 0.18, rMin: 28, rMax: 36,
     biome: { groundA: '#c9a95c', groundB: '#a8894a', rock: '#7c6432', decor: '#ffe9a0', hazard: null, hazardName: '' },
-    set: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'gum_b'],
+    set: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'moderna'],   // v10: без gum_b (купол зі скріна)
     props: ['lamp', 'bench_r', 'awning_r', 'crate', 'crate2', 'crate3', 'container_r', 'fountain', 'lamp_b'],
     mult: { crystal: 0.95, metal: 0.95, medkit: 0.95, fuel: 0.85, chip: 0.85, battery: 0.9 },
   },

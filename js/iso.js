@@ -27,16 +27,23 @@ const SPR = 1.5;               // базовий масштаб спрайтів
 const MAP = 220;               // МІСТО ×2: 150 → 220 тайлів — територія міста вдвічі більша
 const BAKE = 0.45;             // масштаб запікання землі (≈24 Мпс — безпечно для телефонів)
 
-// ---------- мета спрайтів Quaternius (для ЗРОСТУ 1:1 з героєм, v8) ----------
-// герої «legend» мають зріст TW*scale px; NPC-кадри 96×96 з паддінгом,
-// тому міряємо альфа-контент кадру і тягнемо кадр так, щоб видима висота
-// дорівнювала зросту героя, а стопи стояли на землі тайла
+// ---------- мета спрайтів Quaternius (для ЗРОСТУ 1:1 з героєм) ----------
+// v12: СПРАВЖНІЙ 1:1. Видима висота героя (тіло в спрайті 64×64):
+// волосся y=29 … черевики y=58 = 30px тіла + 1px контур = 31px;
+// герой малюється в коробці D = TW*scale*(64/30), тож його ВИДИМА висота
+// = 31/64 × D = TW*scale*(31/30) ≈ 66px @scale1 (2.07 TH).
+// Тепер NPC тягнеться саме до цієї видимої висоти (до v12 NPC мав
+// TW*(58/30) ≈ 124px — у ~1.9 раза ВИЩИЙ за героя, зауваження гравця).
+// Кадри NPC 96×96 з паддінгом — міряємо альфа-контент кадру (мету)
+// і тягнемо кадр так, щоб видима висота дорівнювала зросту героя.
 const QMETA = {};
 function quatMetaFor(char) {
   if (QMETA[char] !== undefined) return QMETA[char];
   const fr = npcFramesFor(char);
   const im = fr && fr.F && fr.F[0];
-  if (!im || !im.width) return (QMETA[char] = null);
+  // v12: поки спрайт не завантажено — НЕ кешуємо (раніше null кешувався
+  // назавжди, і NPC назавжди малювались у паддінг-фолбеку ×1.5 = гіганти)
+  if (!im || !im.width) return undefined;
   const c = document.createElement('canvas');
   c.width = im.width; c.height = im.height;
   const x = c.getContext('2d');
@@ -62,27 +69,44 @@ const CAT_SCALE = {
   residential: 1.52, downtown: 1.78, industrial: 1.62, market: 1.66,
   civic: 1.84, oldtown: 1.58, farm: 1.42,
 };
-// ВИСОТНИЙ КАП спрайтів (у висотах тайла TH): щоб високі вежі
-// не «нахилялися» на сусідні квартали — будинки не стоять на будинках
+// ВИСОТНИЙ КАП спрайтів (у висотах тайла TH): v11 — ВСІ БУДІВЛІ БІЛЬШІ
+// (герой повернений до оригінальних ~3.9 TH, тому місто над ним:
+// панельки 8-11 TH, вежі центру до 20 TH, цивік до 18 TH)
 const HOUSE_MAX_H = {
-  residential: 4.4, downtown: 7.6, industrial: 5.4, market: 4.6,
-  civic: 7.0, oldtown: 5.0, farm: 3.6,
+  residential: 11, downtown: 20, industrial: 13, market: 11.5,
+  civic: 18, oldtown: 12.5, farm: 8.5,
 };
+// v11: ПІДЛОГА ВИСОТИ — кожна споруда ВИЩА за героя (3.9 TH): мінімум 4.2 TH
+// за фактичним контентом спрайта. Широкі приземкуваті спрайти дозволяється
+// розливати в ширину не більше ніж ×1.22 футпринту (не наїжджати на дороги),
+// тому CAT_WIDE_DACHA ставляться тільки на футпринт ≥4 тайлів
+const HOUSE_FLOOR_TH = 4.2;
+const HOUSE_SPILL = 1.22;
+// v13: ПРОЗОРІСТЬ БУДІВЕЛЬ, ЗА ЯКИМИ ХОВАЄТЬСЯ ГЕРОЙ. Будівля, що перекриває
+// героя на екрані (малюється ПІСЛЯ нього по глибині Z), малюється напівпрозорою
+// — героя видно крізь неї. Тінь під будівлею лишається непрозорою (вона на землі).
+const HOUSE_FADE = 0.55;
 // футпринти будівель у тайлах [w,h] — щоб не стояли «будинки на будинках»
 const CAT_FOOT = {
   residential: [2, 2], downtown: [2, 2], industrial: [2, 3],
   market: [2, 2], civic: [2, 2], oldtown: [2, 2], farm: [1, 2],
 };
 // категорії з одним тайлом (дрібні крамнички/дачі)
+// v10: dacha2/dacha3 — ШИРОКІ спрайти (122px контенту) — у футпринті 1×1
+// «здавлюються» нижче зросту героя, тому тримаються лише футпринтами ≥2
 const CAT_SMALL = ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'shop1', 'shop2'];
+const CAT_SMALL_NARROW = ['dacha1', 'cottage2_b', 'attic', 'shop1', 'shop2'];
+const CAT_WIDE_DACHA = ['dacha2', 'dacha3'];
 const LAMP_PROPS = ['lamp', 'lamp_b', 'light_d', 'park_lamp'];
 // дворові/паркові пропси (є в усіх світах): дерева, кущі, лавки — щоб
 // зелені двори не лишалися порожніми на планетах без рослинності
 const YARD_PROPS = ['tree_o', 'tree_o2', 'tree_park', 'tree_lime', 'tree_chestnut', 'tree_willow', 'bush', 'flowerbed', 'bench_r', 'park_lamp'];
 // спрайт-корпус інституції (з сетів Kenney)
 const INST_SPRITE = {
-  // v9: замість плоских гаража/депо — об\'ємні споруди
-  tavern: 'shop1', clinic: 'clinic', workshop: 'factory2', navschool: 'admin3',
+  // v9: замість плоских гаража/депо — об'ємні споруди
+  // v10: майстерня — об'ємний сталевий корпус (factory/factory2 вилучені —
+  // плоскі фабрики зі скрінів користувача більше не використовуються)
+  tavern: 'shop1', clinic: 'clinic', workshop: 'solom_stal', navschool: 'admin3',
   cityhall: 'admin4', depot: 'rinok', museum: 'hist2', hotel: 'moderna', nasaoffice: 'admin3',
 };
 
@@ -92,8 +116,11 @@ const DISTRICT_POOLS = {
   downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block'],
   // v9: плоскі споруди (гаражі-плити, ангари, депо, склади, бетонні зали)
   // з пулів ВИЛУЧЕНІ — місто тільки з об\'ємних кенні-будівель
-  industrial: ['factory', 'factory2'],
-  market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin', 'gum_b'],
+  // v10: промзона — об'ємні цегляні/сталеві корпуси (плоскі фабрики
+  // factory/factory2 зі скрінів «CMOC» ВИЛУЧЕНІ з усіх світів)
+  industrial: ['solom_stal', 'zhek', 'stalin', 'kpi_block'],
+  // v10: gum_b (будівля з куполом зі скріна) вилучена з ринкового району
+  market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin'],
   civic: ['admin3', 'admin4', 'school', 'clinic', 'gym', 'kdg', 'hist4', 'holos_tower'],
   oldtown: ['hist2', 'hist3', 'hist2b', 'old_manor', 'khres_grand', 'podil_merch', 'pech_villa', 'stalin', 'villa_r'],
   farm: ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'pech_villa', 'villa_r'],
@@ -103,6 +130,28 @@ const laneOffset = (dx, dy) => [
   dx === 0 ? (dy > 0 ? 0.24 : -0.24) : 0,
   dy === 0 ? (dx > 0 ? 0.24 : -0.24) : 0,
 ];
+
+// висота альфа-контенту спрайта (px) — кеш на ім'я (v10: для підлоги висоти)
+const CONTENT_H = {};
+function contentH(spr, name) {
+  if (CONTENT_H[name] !== undefined) return CONTENT_H[name];
+  try {
+    const c = document.createElement('canvas');
+    c.width = spr.width; c.height = spr.height;
+    const x = c.getContext('2d');
+    x.drawImage(spr, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data;
+    let y0 = c.height, y1 = -1;
+    for (let yy = 0; yy < c.height && y1 < 0; yy++) {
+      for (let xx = 0; xx < c.width; xx++) if (d[(yy * c.width + xx) * 4 + 3] > 24) { y0 = yy; y1 = c.height; break; }
+    }
+    for (let yy = c.height - 1; yy > y0 && y1 < 0; yy--) {
+      for (let xx = 0; xx < c.width; xx++) if (d[(yy * c.width + xx) * 4 + 3] > 24) { y1 = yy; break; }
+    }
+    CONTENT_H[name] = y1 > y0 ? (y1 - y0 + 1) : spr.height;
+  } catch (e) { CONTENT_H[name] = spr.height; }
+  return CONTENT_H[name];
+}
 
 let HERO_FR = null;
 function heroFrames() { if (!HERO_FR) HERO_FR = buildHeroFrames(); return HERO_FR; }
@@ -622,7 +671,7 @@ export class IsoWorld {
       this.houses.push({
         name: questPool[questPlaced % questPool.length],     // БЕЗ повторів, поки пул живий
         neo: true, quest: true, x: qx, y: qy, s: 1, fw, fh,
-        maxH: 10.5, ax: qx + fw / 2, ay: qy + fh / 2, win: [],
+        maxH: 13, ax: qx + fw / 2, ay: qy + fh / 2, win: [],
         label: qNames[questPlaced % qNames.length],
       });
       qb.questSpot = true;
@@ -630,6 +679,9 @@ export class IsoWorld {
     }
 
     const placeHouse = (cat, x, y, district, foot) => {
+      // v11: широкі приземкуваті спрайти (dacha2/dacha3) — тільки футпринт ≥4,
+      // інакше підміняємось вузькою дачею (будь-який будинок вищий за героя)
+      if (foot[0] < 4 && (cat === 'dacha2' || cat === 'dacha3')) cat = 'dacha1';
       // v4: футпринт задається планом кварталу, спрайт центрується по
       // футпринту й тягнеться по його ширині — будинки рівні, в один
       // калібр, дороги завжди лишаються видимими
@@ -680,7 +732,18 @@ export class IsoWorld {
       const nm = pool[Math.floor(rnd() * pool.length)];
       if (!nm || !PROPS.includes(nm)) return;
       used.add(x + ':' + y);
-      this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: 0.85 + rnd() * 0.4 });
+      // v11: ДЕРЕВА ВИЩІ ЗА ГЕРОЯ (3.9 TH) — нормування за висотою спрайта:
+      // кожне дерево 4.6-7.0 TH, кущі/квітники — по коліна, як у житті
+      const tree = nm.startsWith('tree_') || nm === 'pine';
+      let s;
+      if (tree) {
+        const spr = tinted(nm, p);
+        const sprH = spr && spr.height ? spr.height : 64;
+        s = (4.6 + rnd() * 2.4) * (TH / SPR) / sprH;
+      } else {
+        s = 0.85 + rnd() * 0.4;
+      }
+      this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s, treeTarget: tree ? (4.6 + rnd() * 2.4) : null });
     };
     // тип забудови кварталу за районом і шумом (як blockType у Legend 3):
     // житлові ряди / периметр / вежа / промзона / крамниці / дачі / парк
@@ -696,7 +759,9 @@ export class IsoWorld {
     // ряд будівель уздовж вулиці: довгі корпуси з проміжком у 1 тайл
     // (v9: тільки кенні-спрайти — нео лишились лише квест-локаціями)
     const putRow = (b, pool, district, yy, ox0, ox1) => {
-      const fw = Math.min(4, ox1 - ox0 + 1);
+      // v11: корпус у ряді ≥2 тайлів завширшки (1-тайлові здавлювались
+      // нижче зросту героя)
+      const fw = Math.max(2, Math.min(4, ox1 - ox0 + 1));
       for (let x = ox0; x + fw - 1 <= ox1; x += fw + 1) {
         const cat = pool[Math.floor(rnd() * pool.length)];
         placeHouse(cat, x, yy, district, [fw, 2]);
@@ -772,8 +837,9 @@ export class IsoWorld {
           // довгий цех/завод уздовж вулиці (кенні-фабрика) + ряд майстерень нижче
           const fw = Math.min(6, bw - 1), fh = Math.min(4, bh - 3);
           placeHouse(pool[Math.floor(rnd() * pool.length)], b.x0, b.y0, district, [fw, fh]);
-          for (let x = b.x0; x + 1 <= b.x1; x += 2) {
-            if (rnd() < 0.7) placeHouse(rnd() < 0.5 ? 'shop2' : 'shop1', x, b.y1 - 1, district, [1, 2]);
+          // v11: крамниці 2×2 (не 1×2 — здавлювались нижче героя), крок 3
+          for (let x = b.x0; x + 1 <= b.x1; x += 3) {
+            if (rnd() < 0.7) placeHouse(rnd() < 0.5 ? 'shop2' : 'shop1', x, b.y1 - 1, district, [2, 2]);
           }
           break;
         }
@@ -801,12 +867,20 @@ export class IsoWorld {
           break;
         }
         case 'dacha': {
-          // котеджна сітка 1×1 з садом (окраїни)
-          for (let x = b.x0; x <= b.x1; x += 3) for (let y = b.y0; y <= b.y1; y += 3) {
+          // котеджна сітка 2×2 з садом (окраїни) — v11: дачі ВИЩІ за героя
+          // (1×1 хатки здавлювались до 2 TH — нижче зросту героя);
+          // широкі дачі (dacha2/dacha3) — футпринт 4×2, крок 5
+          for (let x = b.x0; x <= b.x1; x += 5) for (let y = b.y0; y <= b.y1; y += 3) {
             if (rnd() < 0.8) {
-              placeHouse(pool[Math.floor(rnd() * pool.length)], x, y, district, [1, 1]);
+              const cat = pool[Math.floor(rnd() * pool.length)];
+              if (CAT_WIDE_DACHA.includes(cat) && x + 3 <= b.x1 && placeHouse(cat, x, y, district, [4, 2])) {
+                if (rnd() < 0.3) yardProp(x + 4, y);
+                continue;
+              }
+              // тісно для 2×2 — зелений двір замість приземкуватої хатки 1×1
+              if (!placeHouse(cat, x, y, district, [2, 2])) yardProp(x, y);
             }
-            if (rnd() < 0.35) yardProp(x + 1, y + 1);
+            if (rnd() < 0.35) yardProp(x + 2, y + 2);
           }
           break;
         }
@@ -867,16 +941,18 @@ export class IsoWorld {
           let ok2 = true;
           for (let ix = 0; ix < 2 && ok2; ix++) for (let iy = 0; iy < 2 && ok2; iy++) if (!soil(x + ix, y + iy)) ok2 = false;
           if (ok2 && rnd() < 0.7 && placeHouse(pool3[Math.floor(rnd() * pool3.length)], x, y, district, [2, 2])) continue;
-          if (rnd() < 0.6) {
-            const small = CAT_SMALL[Math.floor(rnd() * CAT_SMALL.length)];
-            if (BLD_POOLS[small] && soil(x, y)) placeHouse(small, x, y, district, [1, 1]);
-          }
+          // v11: замість приземкуватої хатки 1×1 (нижче зросту героя) — зелень:
+          // дерево 4.6-7 TH заповнює двір і тримає вулиці щільними
+          if (rnd() < 0.6) yardProp(x, y);
         }
       }
     }
 
     // ---------- ФОНАРІ вздовж вулиць (нічне освітлення) ----------
     const lampProp = LAMP_PROPS.find(lp => PROPS.includes(lp)) || null;
+    // v11: фонар ВИЩИЙ за героя (~5.2 TH) — нормування за висотою спрайта
+    const lampSpr = lampProp ? tinted(lampProp, p) : null;
+    const lampS = lampSpr && lampSpr.height ? (5.2 * (TH / SPR)) / lampSpr.height : 1.15;
     for (let i = 0; i < roadTiles.length; i += 6) {
       const rt = roadTiles[i];
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -886,7 +962,7 @@ export class IsoWorld {
         if (t !== 4 && t !== 0) continue;
         if (used.has(lx + ':' + ly)) continue;
         used.add(lx + ':' + ly);
-        if (lampProp) this.decor.push({ name: lampProp, x: lx + 0.5, y: ly + 0.5, s: 1.15, isLamp: true });
+        if (lampProp) this.decor.push({ name: lampProp, x: lx + 0.5, y: ly + 0.5, s: lampS, isLamp: true, lampTarget: 5.2 });
         this.lamps.push({ x: lx + 0.5, y: ly + 0.5 });
         break;
       }
@@ -899,7 +975,7 @@ export class IsoWorld {
         if (lx < 2 || ly < 2 || lx >= MAP - 2 || ly >= MAP - 2) continue;
         if (used.has(lx + ':' + ly)) continue;
         used.add(lx + ':' + ly);
-        if (lampProp) this.decor.push({ name: lampProp, x: lx + 0.5, y: ly + 0.5, s: 1.15, isLamp: true });
+        if (lampProp) this.decor.push({ name: lampProp, x: lx + 0.5, y: ly + 0.5, s: lampS, isLamp: true, lampTarget: 5.2 });
         this.lamps.push({ x: lx + 0.5, y: ly + 0.5 });
       }
     }
@@ -914,11 +990,26 @@ export class IsoWorld {
       const sh = this.shade[y * MAP + x];
       if (t === 1 && rnd() < 0.4) {
         const rn = ['mtn_rock', 'mtn_rock2', 'mtn_rock3'][Math.floor(rnd() * 3)];
-        this.rocks.push({ name: rn, x: x + 0.5, y: y + 0.5, s: 0.8 + rnd() * 0.7 });
+        // v11: валуни на горах — нормовані 2.6-5.5 TH (деякі більші за героя)
+        const rspr = tinted(rn, p);
+        const rH = rspr && rspr.height ? rspr.height : 40;
+        this.rocks.push({ name: rn, x: x + 0.5, y: y + 0.5, s: (2.6 + rnd() * 2.9) * (TH / SPR) / (rH * 1.15), rockTarget: 2.6 + rnd() * 2.9 });
       } else if ((t === 4 || t === 0) && !inZones(x, y) && rnd() < (t === 4 ? 0.09 : 0.05)) {
         // на тротуарах — тільки зелень/лавки (без промислових «карток»)
+        // v11: дерева вищі за героя (зріст героя знову ~3.9 TH)
         const nm = YARD_PROPS[Math.floor(rnd() * YARD_PROPS.length)];
-        if (nm && PROPS.includes(nm)) this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: 0.75 + rnd() * 0.35 });
+        if (nm && PROPS.includes(nm)) {
+          const tree = nm.startsWith('tree_') || nm === 'pine';
+          let s;
+          if (tree) {
+            const spr = tinted(nm, p);
+            const sprH = spr && spr.height ? spr.height : 64;
+            s = (4.6 + rnd() * 2.4) * (TH / SPR) / sprH;
+          } else {
+            s = 0.75 + rnd() * 0.35;
+          }
+          this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s, treeTarget: tree ? (4.6 + rnd() * 2.4) : null });
+        }
       }
     }
     const crates = ['crate', 'crate2', 'crate3'].filter(c => PROPS.includes(c));
@@ -1996,9 +2087,20 @@ export class IsoWorld {
     for (const e of this.enemies) if (!e.dead && onScr(e.x, e.y)) objs.push({ z: e.x + e.y, kind: 'e', o: e });
     objs.push({ z: this.player.x + this.player.y, kind: 'p', o: this.player });
     objs.sort((a, c) => a.z - c.z);
+    // v13: bbox героя на екрані (стопи = tileScreen гравця). Будівлі з Z більшим
+    // за героя малюються ПІСЛЯ нього, тобто ПЕРЕД ним (перекривають): якщо їх
+    // спрайт накриває цей bbox — малюємо з HOUSE_FADE, героя видно крізь будівлю
+    const hpx = ox + (this.player.x - this.player.y) * (TW / 2) * scale;
+    const hpy = oy + (this.player.x + this.player.y) * (TH / 2) * scale;
+    this.heroBox = {
+      x0: hpx - TW * scale * 0.35, x1: hpx + TW * scale * 0.35,
+      y0: hpy - 72 * scale, y1: hpy + 10 * scale,
+    };
+    const pz = this.player.x + this.player.y;
     for (const it of objs) {
-      if (it.kind === 'b') this.drawBuilding(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'h') this.drawHouse(ctx, it.o, ox, oy, scale);
+      const inFront = it.z > pz;
+      if (it.kind === 'b') this.drawBuilding(ctx, it.o, ox, oy, scale, inFront);
+      else if (it.kind === 'h') this.drawHouse(ctx, it.o, ox, oy, scale, inFront);
       else if (it.kind === 'r') this.drawProp(ctx, it.o, ox, oy, scale, 1.15);
       else if (it.kind === 'd') this.drawProp(ctx, it.o, ox, oy, scale, 1);
       else if (it.kind === 't') this.drawTurret(ctx, it.o, ox, oy, scale);
@@ -2008,6 +2110,7 @@ export class IsoWorld {
       else if (it.kind === 'e') this.drawEnemy(ctx, it.o, ox, oy, scale);
       else this.drawPlayer(ctx, it.o, ox, oy, scale);
     }
+    this.heroBox = null;   // поза головним циклом глибини прозорість не застосовується
 
     // ВОКСЕЛЬНІ ІЗОХМАРИ НАД МІСТОМ (legend_3_v1): пливуть поверх кварталів;
     // v9 — ПАРАЛАКС від камери (хмари в «світі», не клеєні до екрана:
@@ -2319,9 +2422,10 @@ export class IsoWorld {
         const { sx, sy } = this.tileScreen(it.o.x, it.o.y, ox, oy, scale);
         const ph = Math.floor(it.o.walkT) % 4;
         const frame = tintedNpcFrame(it.o.char, it.o.dir || 'F', ph, null);
-        // v8: гості в інтер'єрах — також зріст 1:1
+        // v8: гості в інтер'єрах — також зріст 1:1 (v10: маркер над головою)
         this.quatDraw(ctx, sx, sy, it.o.char, frame, scale, 0.28);
-        this.label(ctx, it.o.name, sx, sy - 100 * scale, scale);
+        // v12: гості тепер зріст героя (~64px) — маркер трохи вище голови (74)
+        this.label(ctx, it.o.name, sx, sy - 74 * scale, scale);
       } else {
         this.drawPlayer(ctx, it.o, ox, oy, scale);
       }
@@ -2413,7 +2517,7 @@ export class IsoWorld {
     }
   }
 
-  drawHouse(ctx, h, ox, oy, scale) {
+  drawHouse(ctx, h, ox, oy, scale, inFront = false) {
     const fw = h.fw || 1, fh = h.fh || 1;
     // v8: якір — ЦЕНТР ФУТПРИНТУ, низ спрайта на ПІВДЕННОМУ куті ромба
     // (раніше якір був на першому тайлі — саме тому будинки «літали в повітрі»)
@@ -2421,10 +2525,19 @@ export class IsoWorld {
     // нео-асети (v7) — БЕЗ тінтування: кольори рівно як на превью користувача
     const spr = h.neo ? neoImage(h.name) : tinted(h.name, this.planet);
     if (!spr || !spr.width) return;
-    // v9: квест-локації — ВЕЛИКІ (спрайт ширше футпринту, висота до 10.5 тайлів)
-    const fitW = (h.fw || 2) * TW * scale * (h.quest ? 1.22 : (h.neo ? 1.04 : 0.92));
-    const maxHpx = (h.maxH || 4.8) * TH * scale;
-    const s = Math.min(fitW / (spr.width * SPR * scale), maxHpx / (spr.height * SPR * scale));
+    // v9: квест-локації — ВЕЛИКІ (спрайт ширше футпринту, висота до 13 тайлів)
+    // v11: звичайні будинки ЩЕ ВИЩІ — ширина по футпринту ×1.02, кап 8.5-20 TH
+    const fitW = (h.fw || 2) * TW * scale * (h.quest ? 1.3 : (h.neo ? 1.04 : 1.02));
+    const maxHpx = (h.maxH || 9.0) * TH * scale;
+    const s0 = Math.min(fitW / (spr.width * SPR * scale), maxHpx / (spr.height * SPR * scale));
+    // v11: ПІДЛОГА ВИСОТИ 4.2 TH за ФАКТИЧНИМ контентом спрайта — жоден
+    // будинок не нижчий за героя (3.9 TH). Широкі спрайти обмежені розливом
+    // ×1.22 футпринту, тому широкі дачі завжди мають футпринт ≥4 (placeHouse)
+    // Квест-локації не чіпаємо (вони завжди великі)
+    const bh = h.quest ? spr.height : contentH(spr, h.name);
+    const minS = h.quest ? 0 : (HOUSE_FLOOR_TH * TH * scale) / (bh * SPR * scale);
+    let s = Math.max(s0, minS);
+    if (!h.quest) s = Math.min(s, s0 * HOUSE_SPILL);
     const w = spr.width * SPR * scale * s;
     const hh = spr.height * SPR * scale * s;
     const southY = sy + ((fw + fh) / 2) * (TH / 2) * scale;   // південний кут футпринту
@@ -2432,7 +2545,17 @@ export class IsoWorld {
     this.footShadow(ctx, h.x, h.y, fw, fh, ox, oy, scale, h.quest ? 0.38 : 0.30);
     ctx.imageSmoothingEnabled = true;
     const sink = TH * scale * 0.12;    // платформа спрайта трохи «утоплена» в ґрунт
-    ctx.drawImage(spr, sx - w / 2, southY - hh + sink, w, hh);
+    // v13: будівля ПЕРЕД героєм (Z більше) і її спрайт накриває bbox героя →
+    // малюємо напівпрозорою (HOUSE_FADE), героя видно крізь будівлю
+    const bx = sx - w / 2, by = southY - hh + sink;
+    let fade = 1;
+    if (inFront && this.heroBox) {
+      const hb = this.heroBox;
+      if (bx < hb.x1 && bx + w > hb.x0 && by < hb.y1 && by + hh > hb.y0) fade = HOUSE_FADE;
+    }
+    ctx.globalAlpha = fade;
+    ctx.drawImage(spr, bx, by, w, hh);
+    ctx.globalAlpha = 1;
 
     // v9: МАЯК КВЕСТ-ЛОКАЦІЇ — пульсуюче кільце на землі, алмаз-маркер
     // над спорудою і табличка з назвою (локації видно з-поміж кварталів)
@@ -2492,8 +2615,15 @@ export class IsoWorld {
     const { sx, sy } = this.tileScreen(pr.x, pr.y, ox, oy, scale);
     const spr = tinted(pr.name, this.planet);
     if (!spr) return;
-    const w = spr.width * SPR * scale * pr.s * k;
-    const hh = spr.height * SPR * scale * pr.s * k;
+    // v11: цільова висота пропса у TH (дерева 4.6-7, фонарі 5.2, валуни
+    // 2.6-5.5) — нормування за ФАКТИЧНОЮ висотою спрайта в момент рендеру,
+    // тому гонка завантаження на етапі генерації не занижує дерева
+    let s = pr.s;
+    if (pr.treeTarget) s = pr.treeTarget * (TH / SPR) / spr.height;
+    else if (pr.lampTarget) s = pr.lampTarget * (TH / SPR) / spr.height;
+    else if (pr.rockTarget) s = pr.rockTarget * (TH / SPR) / (spr.height * k);
+    const w = spr.width * SPR * scale * s * k;
+    const hh = spr.height * SPR * scale * s * k;
     // v8: контактна тінь під пропсом (дерева/лавки/ящики не «висять»)
     ctx.fillStyle = 'rgba(0,0,0,0.22)';
     ctx.beginPath();
@@ -2546,7 +2676,7 @@ export class IsoWorld {
     ctx.drawImage(spr, sx - (spr.width / 2) * S, sy - 46 * S, spr.width * S, spr.height * S);
   }
 
-  drawBuilding(ctx, bd, ox, oy, scale) {
+  drawBuilding(ctx, bd, ox, oy, scale, inFront = false) {
     const { sx, sy } = this.tileScreen(bd.x, bd.y, ox, oy, scale);
     const tw = TW * scale, th = TH * scale;
     const isPad = bd.kind === 'pad';
@@ -2559,15 +2689,29 @@ export class IsoWorld {
       // v8: якір = центр футпринту 2×2, низ спрайта на південному куті
       const { sx: isx, sy: isy } = this.tileScreen(bd.x + 1, bd.y + 1, ox, oy, scale);
       if (spr) {
-        const fitW = 2 * TW * scale * 1.06;
-        const maxHpx = 5.6 * TH * scale;
-        const s = Math.min(fitW / (spr.width * SPR * scale), maxHpx / (spr.height * SPR * scale));
+        // v11: інституції ВИЩІ (герой ~3.9 TH): кап 13 TH, підлога 4.2 TH,
+        // ширина ×1.14 футпринту з розливом ≤ ×1.18
+        const fitW = 2 * TW * scale * 1.14;
+        const maxHpx = 13 * TH * scale;
+        const wFit = fitW / (spr.width * SPR * scale);
+        let s = Math.min(wFit, maxHpx / (spr.height * SPR * scale));
+        const bhI = contentH(spr, 'inst_' + cat);
+        s = Math.max(s, (HOUSE_FLOOR_TH * TH * scale) / (bhI * SPR * scale));
+        s = Math.min(s, wFit * 1.18);
         const w = spr.width * SPR * scale * s;
         const hh = spr.height * SPR * scale * s;
         const southY = isy + TH * scale;      // південний кут 2×2
         this.footShadow(ctx, bd.x, bd.y, 2, 2, ox, oy, scale, 0.32);
         ctx.imageSmoothingEnabled = true;
+        // v13: напівпрозорість, якщо інституція перекриває героя
+        let fadeI = 1;
+        if (inFront && this.heroBox) {
+          const hb = this.heroBox, bx0 = isx - w / 2, by0 = southY - hh + TH * scale * 0.12;
+          if (bx0 < hb.x1 && bx0 + w > hb.x0 && by0 < hb.y1 && by0 + hh > hb.y0) fadeI = HOUSE_FADE;
+        }
+        ctx.globalAlpha = fadeI;
         ctx.drawImage(spr, isx - w / 2, southY - hh + TH * scale * 0.12, w, hh);
+        ctx.globalAlpha = 1;
       }
       // двері, що світяться — запрошення зайти (біля основи будівлі)
       const pulse = 0.6 + Math.sin(this.t * 2.6 + bd.x) * 0.4;
@@ -2623,6 +2767,14 @@ export class IsoWorld {
       const { sx, sy } = this.tileScreen(bd.x + 1, bd.y + 0.5, ox, oy, scale);
       const gy = sy + 1.5 * (TH / 2) * scale;          // південний кут 2×1
       this.footShadow(ctx, bd.x, bd.y, 2, 1, ox, oy, scale, 0.30);
+      // v13: кіоск напівпрозорий, якщо перекриває героя (тінь лишається)
+      const kx0 = sx - 8 * scale, ky0 = gy - Hh - TH * scale * 0.4;
+      let fadeK = 1;
+      if (inFront && this.heroBox) {
+        const hb = this.heroBox;
+        if (kx0 < hb.x1 && kx0 + 16 * scale > hb.x0 && ky0 < hb.y1 && ky0 + Hh + TH * scale * 0.4 > hb.y0) fadeK = HOUSE_FADE;
+      }
+      ctx.globalAlpha = fadeK;
       ctx.fillStyle = bd.kind === 'parts' ? '#5e4a2e' : '#1e4e5e';
       ctx.beginPath();
       ctx.roundRect(sx - 8 * scale, gy - Hh - TH * scale * 0.4, 16 * scale, Hh + TH * scale * 0.4, 3 * scale);
@@ -2632,6 +2784,7 @@ export class IsoWorld {
       ctx.beginPath();
       ctx.roundRect(sx - 5 * scale, gy - Hh - TH * scale * 0.4 + 4 * scale, 10 * scale, 12 * scale, 2 * scale);
       ctx.fill();
+      ctx.globalAlpha = 1;
       this.label(ctx, bd.label, sx, gy - Hh - TH * scale * 0.4 - 10 * scale, scale);
       return;
     }
@@ -2643,14 +2796,27 @@ export class IsoWorld {
       const gy = sy + 1.5 * (TH / 2) * scale;          // південний кут 2×1
       const spr = tinted('bld_ind_hangar_0', this.planet) || tinted('bld_hangar_0', this.planet);
       if (spr) {
-        const fitW = 2.6 * TW * scale;
-        const maxHpx = 5.2 * TH * scale;
-        const s = Math.min(fitW / (spr.width * SPR * scale), maxHpx / (spr.height * SPR * scale));
+        // v11: ангар шип'ярда — орієнтир: кап 11.5 TH, ширина ×3.0 тайли
+        const fitW = 3.0 * TW * scale;
+        const maxHpx = 11.5 * TH * scale;
+        const wFit = fitW / (spr.width * SPR * scale);
+        let s = Math.min(wFit, maxHpx / (spr.height * SPR * scale));
+        const bhH = contentH(spr, 'shipyard_hangar');
+        s = Math.max(s, (HOUSE_FLOOR_TH * TH * scale) / (bhH * SPR * scale));
+        s = Math.min(s, wFit * 1.15);
         const w = spr.width * SPR * scale * s;
         const hh = spr.height * SPR * scale * s;
         this.footShadow(ctx, bd.x, bd.y, 2, 1, ox, oy, scale, 0.30);
         ctx.imageSmoothingEnabled = true;
+        // v13: напівпрозорість, якщо ангар шип'ярда перекриває героя
+        let fadeS = 1;
+        if (inFront && this.heroBox) {
+          const hb = this.heroBox, bx0 = sx - w / 2, by0 = gy - hh + TH * scale * 0.12;
+          if (bx0 < hb.x1 && bx0 + w > hb.x0 && by0 < hb.y1 && by0 + hh > hb.y0) fadeS = HOUSE_FADE;
+        }
+        ctx.globalAlpha = fadeS;
         ctx.drawImage(spr, sx - w / 2, gy - hh + TH * scale * 0.12, w, hh);
+        ctx.globalAlpha = 1;
       }
       const pulse = 0.5 + Math.sin(this.t * 2.4) * 0.3;
       ctx.strokeStyle = `rgba(255,215,110,${pulse})`;
@@ -2723,27 +2889,35 @@ export class IsoWorld {
       this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, null, false);
     }
     // ім'я/маркер
+    // v12: маркер лише трохи вище голови (зріст NPC тепер = зріст героя ≈ 66px @scale1)
+    const HEAD = 74 * scale;
     if (n.kind === 'passenger') {
       ctx.fillStyle = '#ffd76e';
       ctx.font = `700 ${13 * scale}px "Segoe UI", sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('!', sx, sy - 116 * scale);
+      ctx.fillText('!', sx, sy - HEAD - 6 * scale);
     }
     if (n.kind === 'nasa') {
-      this.label(ctx, 'НАСА', sx, sy - 110 * scale, scale);
+      this.label(ctx, 'НАСА', sx, sy - HEAD, scale);
     }
     if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen')) {
-      this.label(ctx, n.name, sx, sy - 110 * scale, scale);
+      this.label(ctx, n.name, sx, sy - HEAD, scale);
     }
   }
 
   // Рендер кадру Quaternius у ЗРОСТІ ГЕРОЯ (1:1): стопи на землі, контактна тінь
+  // v12: NPC НЕ БІЛЬШІ ЗА ГЕРОЯ — видима висота = видима висота героя
+  // TW*scale*(31/30) ≈ 66px @scale1 (було TW*(58/30) ≈ 124px = ~1.9×
+  // вищий за героя). Поки мета не порахована — фолбек із СЕРЕДНЬОГО
+  // співвідношення W/контент = 1.212 по всіх кадрах (вимір на диску):
+  // тимчасова похибка висоти ±13% замість ×1.5 гігантів у перші кадри.
   quatDraw(ctx, sx, sy, char, frame, scale, shadowA = 0.28) {
     if (!frame || !frame.width) return;
     const meta = quatMetaFor(char);
     const W = frame.width;
-    const D = meta ? TW * scale * (W / meta.h) : TW * scale * 1.5;
-    const feetK = meta ? (meta.feet / W) : 0.9;
+    const H = TW * scale * (31 / 30);            // = ВИДИМА висота героя, px
+    const D = H * (meta ? (W / meta.h) : 1.212);
+    const feetK = meta ? (meta.feet / W) : 0.95;
     ctx.fillStyle = `rgba(0,0,0,${shadowA})`;
     ctx.beginPath();
     ctx.ellipse(sx, sy + 2 * scale, TW * scale * 0.2, TH * scale * 0.2, 0, 0, Math.PI * 2);
@@ -2760,7 +2934,10 @@ export class IsoWorld {
     this.drawLegendHuman(ctx, sx, sy, FR, this.heroDir, idx, scale, null, true);
   }
 
-  /* Чоловічок «Легенда з Київа»: 16-бітовий герой legend */
+  /* Чоловічок «Легенда з Київа»: 16-бітовий герой legend
+     v11: РОЗМІР ПОВЕРНЕНО «ЯК БУЛО» — видима висота 58/30 × TW ≈ 3.9 TH
+     (v10 помилково зменшив героя замість того, щоб збільшити будівлі;
+     тепер будівлі/дерева вищі за героя, а зріст героя оригінальний). */
   drawLegendHuman(ctx, sx, sy, frames, dir, ph, scale, name, isPlayer = false) {
     const arr = Array.isArray(frames) ? frames : (frames[dir] || frames.F);
     const c = arr[Math.max(0, Math.min(arr.length - 1, ph))];
