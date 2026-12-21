@@ -56,23 +56,34 @@ body { user-select: none; -webkit-user-select: none; }
     radial-gradient(1px 1px at 22% 44%, #c9f2ff 60%, transparent 61%),
     radial-gradient(1.3px 1.3px at 74% 58%, #fff 60%, transparent 61%);
   opacity: 0.8; }
-.menu-inner { position: relative; text-align: center; padding: 30px 26px; max-width: 640px; }
-.menu-eyebrow { font-size: 11px; letter-spacing: 0.42em; color: var(--text-dim); margin-bottom: 14px; }
-.menu-title { font-size: clamp(44px, 9vw, 86px); font-weight: 900; letter-spacing: 0.14em; color: #fff;
+/* v14: меню компактніше — менші шрифти, більше інфи в панелі під кнопками */
+.menu-inner { position: relative; text-align: center; padding: 22px 22px; max-width: 660px; max-height: 96vh; overflow-y: auto; }
+.menu-eyebrow { font-size: 9.5px; letter-spacing: 0.38em; color: var(--text-dim); margin-bottom: 10px; }
+.menu-title { font-size: clamp(30px, 6vw, 54px); font-weight: 900; letter-spacing: 0.12em; color: #fff;
   text-shadow: 0 0 34px rgba(63, 214, 238, 0.7), 0 0 90px rgba(63, 214, 238, 0.3); line-height: 1; }
 .menu-title .menu-accent { color: var(--cyan); margin-left: 0.12em; }
-.menu-divider { width: 220px; height: 1px; margin: 20px auto; background: linear-gradient(90deg, transparent, var(--line-strong), transparent); }
-.menu-tagline { font-size: 12px; letter-spacing: 0.34em; color: var(--text-dim); margin-bottom: 30px; }
-.menu-nav { display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.menu-divider { width: 220px; height: 1px; margin: 12px auto; background: linear-gradient(90deg, transparent, var(--line-strong), transparent); }
+.menu-tagline { font-size: 10.5px; letter-spacing: 0.3em; color: var(--text-dim); margin-bottom: 18px; }
+.menu-nav { display: flex; flex-direction: column; gap: 8px; align-items: center; }
 .menu-btn {
-  width: min(360px, 78vw); padding: 14px 18px; background: var(--panel-soft); color: var(--text);
-  border: 1px solid var(--line); border-radius: 6px; font-size: 15px; letter-spacing: 0.22em; font-weight: 600;
+  width: min(340px, 82vw); padding: 10px 16px; background: var(--panel-soft); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; font-size: 12px; letter-spacing: 0.2em; font-weight: 600;
   position: relative; transition: border-color 0.2s, box-shadow 0.2s, transform 0.15s;
 }
 .menu-btn:hover, .menu-btn:focus-visible { border-color: var(--line-strong); box-shadow: 0 0 18px rgba(63,214,238,0.25), inset 0 0 12px rgba(63,214,238,0.08); outline: none; transform: translateY(-1px); }
 .menu-btn:disabled { opacity: 0.35; pointer-events: none; }
-.menu-key { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 10px; color: var(--text-dim); letter-spacing: 0.1em; border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; }
-.menu-foot { margin-top: 28px; font-size: 10px; letter-spacing: 0.3em; color: var(--text-dim); }
+.menu-key { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; border: 1px solid var(--line); border-radius: 3px; padding: 2px 6px; }
+.menu-foot { margin-top: 14px; font-size: 9px; letter-spacing: 0.28em; color: var(--text-dim); }
+/* v14: панель інфи меню — запис рейнджера, керування, всесвіт, порада */
+.menu-info { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
+.menu-info .mi-cell {
+  background: rgba(255,255,255,0.035); border: 1px solid rgba(64,210,255,0.14); border-radius: 8px;
+  padding: 8px 11px; font-size: 10px; line-height: 1.6; color: var(--text-dim); letter-spacing: 0.04em;
+}
+.menu-info .mi-cell b { color: var(--cyan-soft); font-size: 9px; letter-spacing: 0.2em; display: block; margin-bottom: 3px; font-weight: 700; }
+.menu-info .mi-cell em { color: var(--text); font-style: normal; }
+.menu-info .mi-wide { grid-column: 1 / -1; }
+@media (max-width: 560px) { .menu-info { grid-template-columns: 1fr; } }
 
 /* ==================== МОДАЛКА (налаштування/довідка) ==================== */
 #modal { position: fixed; inset: 0; z-index: 55; display: flex; align-items: center; justify-content: center; background: rgba(2,4,12,0.72); }
@@ -293,16 +304,23 @@ body.is-touch .hud-speed { display: none; }
 body.is-touch .hud-wallet { display: none; }
 body.is-touch .hud-mode { display: none; }
 body.is-touch .hud-menu-btn { font-size: 9px; padding: 5px 10px; }
-/* завдання — у верхній кут: не закриває обзор планети/міста */
-body.is-touch .hud-quest { top: 86px; bottom: auto; left: 10px; transform: none; max-width: 58vw; text-align: left; font-size: 10.5px; }
-/* на телефоні підказки — у верхньому лівому куті під квестом: не
-   перекривають кнопки, джойстик і центр екрана */
-body.is-touch .hud-hint { bottom: auto; top: 148px; left: 10px; transform: none; max-width: 58vw; font-size: 9px; text-align: left; }
+/* v14: ІНФО-КОЛОНКА МОБАЙЛУ — квест, підказки й місійні тости живуть в
+   ОДНІЙ flex-колонці у верхньому лівому куті (під барами корпусу).
+   Блоки шикуються у потік — ніколи не налізають один на одного і не
+   перекривають центр екрана, джойстик і кнопки */
+body.is-touch .hud-info-col {
+  position: absolute; top: 96px; left: 10px;
+  max-width: min(64vw, 380px);
+  display: flex; flex-direction: column; gap: 6px;
+  align-items: stretch;
+}
+/* у кабіні бари приховані — інфа піднімається до самого верху фрейма */
+body.in-cockpit.is-touch .hud-info-col { top: 16px; max-width: min(58vw, 340px); }
+body.is-touch .hud-quest { position: static; transform: none; max-width: 100%; text-align: left; font-size: 10.5px; }
+body.is-touch .hud-hint { position: static; bottom: auto; left: auto; transform: none; max-width: 100%; font-size: 9px; text-align: left; }
+body.is-touch #toasts { position: static; transform: none; align-items: flex-start; max-width: 100%; }
+body.is-touch .toast { font-size: 10.5px; padding: 6px 11px; max-width: 100%; text-align: left; border-left: 2px solid var(--cyan); }
 body.is-touch .hud-atmos { right: 10px; bottom: auto; top: 124px; font-size: 10px; padding: 4px 10px; }
-/* v9: МІСІЙНІ ТОСТИ — У ВЕРХНІЙ ЛІВИЙ КУТ (стек під квестом), ліворуч,
-   вузькі — не закривають обзор міста. Раніше висіли по центру знизу */
-body.is-touch #toasts { top: 186px; right: auto; bottom: auto; left: 10px; transform: none; align-items: flex-start; max-width: 60vw; }
-body.is-touch .toast { font-size: 10.5px; padding: 6px 11px; max-width: 58vw; text-align: left; border-left: 2px solid var(--cyan); }
 /* промпт дії [E] — компактний, по центру між джойстиком і кнопками
    (праворуч унизу на телефоні — кластер кнопок, ліворуч — джойстик) */
 body.is-touch .hud-prompt { bottom: 13.5vh; font-size: 10.5px; padding: 5px 10px; max-width: 56vw; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
@@ -320,11 +338,18 @@ body.in-cockpit.is-touch #joy-knob { width: 40px; height: 40px; }
 body.in-cockpit.is-touch .touch-cluster { right: 14px; bottom: 15.5vh; gap: 6px; }
 body.in-cockpit.is-touch .tbtn { width: 62px; height: 44px; font-size: 9.5px; }
 body.in-cockpit.is-touch .hud-prompt { bottom: calc(15.5vh + 104px); }
-body.in-cockpit.is-touch #toasts { top: 186px; right: auto; bottom: auto; left: 10px; transform: none; align-items: flex-start; }
 
 /* ==================== МАПА ГАЛАКТИК ==================== */
 #map-chart { width: 100%; max-width: 720px; border: 1px solid var(--line); border-radius: 10px; display: block; margin-bottom: 8px; background: #060c1a; }
 .map-hint { font-size: 10.5px; color: var(--text-dim); letter-spacing: 0.08em; margin-bottom: 14px; }
+/* v14: перемикач СЕКТОР/ВСЕСВІТ + легенда мапи */
+.map-mode-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.map-mode-row .sbtn { font-size: 10px; }
+.map-mode-row .sbtn.on { border-color: var(--cyan); color: #fff; background: rgba(63,214,238,0.2); box-shadow: 0 0 12px rgba(63,214,238,0.3); }
+.map-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 10px; color: var(--text-dim); letter-spacing: 0.06em; margin: 2px 0 12px; padding: 8px 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(64,210,255,0.14); border-radius: 8px; }
+.map-legend .lg { display: inline-flex; align-items: center; gap: 6px; }
+.map-legend .sw { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 9px; }
+.map-legend .sw.ring { background: transparent; border: 1.5px solid rgba(255,110,90,0.9); }
 .gal-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .gal-chip {
   --gc: var(--cyan);

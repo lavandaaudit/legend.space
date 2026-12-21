@@ -3,12 +3,12 @@
 // Мапа дев'яти галактик · Кодекс сюжету · Зоряні Ключі
 // ============================================================
 import { PLANETS, GOODS, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, GALAXIES, KEYS, ENDINGS, FACTIONS, EARTH_ID, TIPS, xpForLevel,
-         SHIPS, NASA_QUESTS } from './data.js';
+         SHIPS, NASA_QUESTS, ASTEROID_BELTS, SPACE_ZONES } from './data.js';
 import { G, Bus, planetById, distBetween, fuelCost, planetPos, priceBuy, priceSell, tradeBuy, tradeSell,
          buyWeapon, equipWeapon, refillAmmo, useMedkit, upgradeShip, repairShip, refuelFromInventory,
          shipFuelMax, shipHullMax, suitMax, cargoMax, cargoUsed, invCount, rankFor, xpNext,
          mainStage, keysCount, keysScanCount, sideState, hasSave, wipeSave, newGame, loadGame,
-         buyShip, selectShip, sellShip, shipById, ownedShips, cityQuestsOf, passengerActive } from './systems.js';
+         buyShip, selectShip, sellShip, shipById, ownedShips, cityQuestsOf, passengerActive, saveSummary } from './systems.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -24,6 +24,7 @@ export const UI = {
   audio: null,
   currentTab: 'map',
   mapGalaxy: 'vesper',
+  mapMode: 'gal',     // v14: gal — сектор поточної галактики, uni — весь всесвіт
 };
 
 // ---------------- Завантаження ----------------
@@ -44,6 +45,31 @@ export function hideLoading() {
 }
 
 // ---------------- Меню ----------------
+// v14: панель інфи під кнопками — запис рейнджера, всесвіт, керування,
+// порада. Дрібний шрифт, сітка 2 колонки (на телефоні — 1).
+function menuInfoHtml() {
+  const sum = saveSummary();
+  const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
+  const rec = sum
+    ? `<em>Рівень ${sum.level} · ${rankFor()}</em><br/>` +
+      `монети ${sum.credits} · кристали ${sum.crystals} · ключі ${sum.keys}/6<br/>` +
+      `світів ${sum.visited}/54 · стрибків ${sum.jumps} · видобуто ${sum.mined} кристалів<br/>` +
+      `Остання точка: <em>${esc(sum.planet)}${sum.galaxy ? ' · ' + esc(sum.galaxy) : ''}</em>`
+    : 'Запису ще нема — натисніть «НОВА ГРА». LEGEND-01 стоїть на Новій Прайм і чекає пілота.';
+  return `
+    <div class="mi-cell"><b>ЗАПИС РЕЙНДЖЕРА</b>${rec}</div>
+    <div class="mi-cell"><b>ВСЕСВІТ ЛЕГЕНДИ · 2479</b>
+      9 галактик · 54 світи · 6 Зоряних Ключів<br/>
+      Сюжет «Загублена Земля» · 3 фінали<br/>
+      Станції · торгівля · шип'ярд · пірати · шторми<br/>
+      Музика: LAVANDA SPACE MUSIC (кнопка «АЛЬБОМ»)</div>
+    <div class="mi-cell mi-wide"><b>КЕРУВАННЯ · КОМП'ЮТЕР</b>
+      W — тяга · S — гальмо · МИШКА — курс · SHIFT — форсаж · ПРОБІЛ — вогонь · E — дія · R — автопілот · V — кабіна/зовні · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · Y — шип'ярд · K — кодекс · ESC — меню</div>
+    <div class="mi-cell mi-wide"><b>КЕРУВАННЯ · ТЕЛЕФОН</b>
+      Джойстик зліва — курс · ТЯГА — рух · ВОГОНЬ — бій · ДІЯ — посадка/видобуток/розмова · АВТОПІЛОТ — мандри під музику · ПАНЕЛЬ — мапа і розділи · вся інфа — у фреймі зверху зліва</div>
+    <div class="mi-cell mi-wide"><b>ПОРАДА ПІЛОТА</b>${esc(tip)}</div>`;
+}
+
 export function showMenu(paused = false) {
   $('menu').classList.remove('hidden');
   $('hud').classList.add('hidden');
@@ -52,6 +78,8 @@ export function showMenu(paused = false) {
   $('touch-ui').classList.add('hidden');
   $('btn-resume').classList.toggle('hidden', !paused);
   $('btn-continue').disabled = !hasSave();
+  const mi = $('menu-info');
+  if (mi) mi.innerHTML = menuInfoHtml();
   $('menu-foot').textContent = hasSave()
     ? 'ЗНАЙДЕНО ЗАПИС РЕЙНДЖЕРА — ПРОДОВЖИТИ [C]'
     : '9 ГАЛАКТИК · 54 СВІТИ · 6 ЗОРЯНИХ КЛЮЧІВ · ЗАГУБЛЕНА ЗЕМЛЯ';
@@ -213,8 +241,9 @@ function renderPanel() {
   if (tab === 'map' && $('map-chart')) drawMapChart($('map-chart'));
 }
 
-// ---------- ВІЗУАЛЬНА КАРТА: космос або місто ----------
-// Відповідає на питання «ДЕ Я?» — у космосі видно зони й планети поточної
+// ---------- ВІЗУАЛЬНА КАРТА: всесвіт / сектор / місто ----------
+// Відповідає на питання «ДЕ Я?» — режим ВСЕСВІТ показує усі 9 галактик
+// з позначками й розміщенням планет; режим СЕКТОР — планети поточної
 // галактики з міткою LEGEND-01; на поверхні — план міста з вулицями,
 // будівлями, інституціями і точкою рейнджера.
 function drawMapChart(cv) {
@@ -223,7 +252,121 @@ function drawMapChart(cv) {
   ctx.clearRect(0, 0, W, H);
   const iw = window.__isoWorld;
   if (G.loc.mode === 'surface' && iw && iw.tiles) drawCityChart(ctx, W, H, iw);
+  else if (UI.mapMode === 'uni') drawUniverseChart(ctx, W, H);
   else drawSpaceChart(ctx, W, H);
+}
+
+// ================= РЕЖИМ «ВСЕСВІТ» (v14) =================
+// Дев'ять галактик одразу: кольорові хмари-зони, позначки галактик
+// (назва · глава · скільки світів відвідано), точки всіх планет,
+// поточна позиція LEGEND-01 і приховане призначення.
+function drawUniverseChart(ctx, W, H) {
+  ctx.fillStyle = 'rgba(4,10,24,0.9)';
+  ctx.fillRect(0, 0, W, H);
+  // далекі зорі
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  for (let i = 0; i < 130; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.3, 1.3);
+
+  // проєкція світу (x,z) → полотно: межі за центрами зон ± їх радіуси
+  let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
+  for (const z of SPACE_ZONES) {
+    minx = Math.min(minx, z.center[0] - z.radius); maxx = Math.max(maxx, z.center[0] + z.radius);
+    minz = Math.min(minz, z.center[2] - z.radius); maxz = Math.max(maxz, z.center[2] + z.radius);
+  }
+  const pad = 34;
+  const sc = Math.min((W - pad * 2) / (maxx - minx), (H - pad * 2) / (maxz - minz));
+  const mx = (x) => W / 2 + (x - (minx + maxx) / 2) * sc;
+  const mz = (z) => H / 2 + (z - (minz + maxz) / 2) * sc;
+
+  // тонкі сполучні лінії між сусідніми галактиками (каркас Нексуса)
+  ctx.strokeStyle = 'rgba(124,224,255,0.10)';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([3, 5]);
+  for (let i = 0; i < SPACE_ZONES.length - 1; i++) {
+    const a = SPACE_ZONES[i].center, b = SPACE_ZONES[i + 1].center;
+    ctx.beginPath(); ctx.moveTo(mx(a[0]), mz(a[2])); ctx.lineTo(mx(b[0]), mz(b[2])); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  // галактики: кольорова хмара + точка кожної планети + підпис
+  for (const gal of GALAXIES) {
+    const z = SPACE_ZONES[gal.zone];
+    const gx = mx(z.center[0]), gy = mz(z.center[2]);
+    const gr = Math.max(26, z.radius * sc * 0.62);
+    const pal = gal.palette;
+    const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, gr);
+    g.addColorStop(0, pal.nebA + '66');
+    g.addColorStop(0.55, pal.nebB + '2e');
+    g.addColorStop(1, 'rgba(4,10,24,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.fill();
+
+    // точка кожної планети галактики (розміщення реальних позицій)
+    const worlds = PLANETS.filter(p => p.galaxy === gal.id && p.pos);
+    for (const p of worlds) {
+      const px = mx(p.pos.x), py = mz(p.pos.z);
+      const vis = G.loc.visited.includes(p.id);
+      const cur = G.loc.planet === p.id;
+      const pr = p.main ? 3.6 : 2.2;
+      ctx.beginPath();
+      if (vis || cur) {
+        ctx.fillStyle = cur ? '#7ce0ff' : pal.light;
+        ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.strokeStyle = vis ? pal.light : 'rgba(150,170,200,0.8)';
+        ctx.lineWidth = 1.1;
+        ctx.arc(px, py, pr * 0.9, 0, Math.PI * 2); ctx.stroke();
+      }
+      if (cur) {
+        ctx.strokeStyle = 'rgba(124,224,255,0.9)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(px, py, pr + 4 + Math.sin(performance.now() / 380) * 1.4, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    const visN = worlds.filter(p => G.loc.visited.includes(p.id)).length;
+    const isCurGal = PLANETS.find(p => p.id === G.loc.planet)?.galaxy === gal.id;
+    // підпис галактики — парні над хмарою, непарні під нею, щоб сусідні
+    // галактики не перекривали підписи один одного
+    const above = gal.zone % 2 === 0;
+    const ly0 = above ? gy - gr - 13 : gy + gr + 12;
+    const ly1 = above ? gy - gr - 2 : gy + gr + 23;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = isCurGal ? '#9fe8ff' : 'rgba(214,230,247,0.82)';
+    ctx.font = `${isCurGal ? '800' : '600'} 11px "Segoe UI", sans-serif`;
+    ctx.fillText(gal.name, gx, ly0);
+    ctx.fillStyle = isCurGal ? 'rgba(124,224,255,0.85)' : 'rgba(150,170,200,0.7)';
+    ctx.font = '9px "Segoe UI", sans-serif';
+    ctx.fillText(`ГЛАВА ${gal.chapter} · ${visN}/${worlds.length} СВІТІВ${isCurGal ? ' · ВИ ТУТ' : ''}`, gx, ly1);
+    if (isCurGal) {
+      ctx.strokeStyle = 'rgba(124,224,255,0.55)';
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(gx, gy, gr, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+
+  // приховане призначення — під площиною галактик
+  if (G.quests.earthUnlocked) {
+    const ey = H - 18;
+    ctx.strokeStyle = 'rgba(124,224,255,0.8)';
+    ctx.setLineDash([2, 3]);
+    ctx.beginPath(); ctx.arc(W / 2, ey, 7, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#bfefff';
+    ctx.font = '700 10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ЗЕМЛЯ · ПРИХОВАНИЙ ШЛЯХ ВІДКРИТО', W / 2 + 8, ey + 3);
+  } else {
+    ctx.fillStyle = 'rgba(150,170,200,0.55)';
+    ctx.font = '9px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('ПРИХОВАНЕ ПРИЗНАЧЕННЯ — КООРДИНАТИ ШИФРУЮТЬСЯ', W / 2, H - 8);
+  }
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(214,230,247,0.6)';
+  ctx.font = '10px "Segoe UI", sans-serif';
+  ctx.fillText('ВСЕСВІТ ЛЕГЕНДИ · 9 ГАЛАКТИК · ПРОЄКЦІЯ ПЛОЩИНИ X–Z', 12, 18);
 }
 
 function drawSpaceChart(ctx, W, H) {
@@ -241,10 +384,16 @@ function drawSpaceChart(ctx, W, H) {
     ctx.fillText('ЦЯ ГАЛАКТИКА ЩЕ НЕ СКАНОВАНА — ДОЛЕТЬТЕ Й ПОВЕРНІТЬСЯ', W / 2, H / 2);
     return;
   }
+  // межі охоплюють і планети, і кристалічні поля галактики
   let minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+  const zc = SPACE_ZONES[gal.zone].center;
   for (const p of pts) {
     minx = Math.min(minx, p.pos.x); maxx = Math.max(maxx, p.pos.x);
     miny = Math.min(miny, p.pos.z); maxy = Math.max(maxy, p.pos.z);
+  }
+  for (const belt of ASTEROID_BELTS.filter(b => b.galaxy === gal.id)) {
+    minx = Math.min(minx, zc[0] - belt.orbit - 170); maxx = Math.max(maxx, zc[0] + belt.orbit + 170);
+    miny = Math.min(miny, zc[2] - belt.orbit - 170); maxy = Math.max(maxy, zc[2] + belt.orbit + 170);
   }
   const pad = 52;
   const sc = Math.min((W - pad * 2) / Math.max(1, maxx - minx), (H - pad * 2) / Math.max(1, maxy - miny));
@@ -256,27 +405,47 @@ function drawSpaceChart(ctx, W, H) {
   g.addColorStop(1, 'rgba(4,10,24,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
-  // орбітальні кільця
-  ctx.strokeStyle = 'rgba(124,224,255,0.10)';
-  ctx.lineWidth = 1;
-  for (const rr of [0.28, 0.42, 0.5]) {
+  // кристалічні поля (астероїдні пояси) — пунктирні дуги з підписом
+  for (const belt of ASTEROID_BELTS.filter(b => b.galaxy === gal.id)) {
+    const cx0 = mx(zc[0]), cy0 = my(zc[2]);
+    const r0 = Math.max(8, belt.orbit * sc);
+    ctx.strokeStyle = gal.palette.nebB + '88';
+    ctx.setLineDash([5, 6]);
+    ctx.lineWidth = 10;
+    ctx.globalAlpha = 0.30;
     ctx.beginPath();
-    ctx.arc(W / 2, H / 2, Math.min(W, H) * rr, 0, Math.PI * 2);
+    ctx.arc(cx0, cy0, r0, belt.angleA, belt.angleB);
     ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.setLineDash([]);
+    const midA = (belt.angleA + belt.angleB) / 2;
+    const lx = cx0 + Math.cos(midA) * r0, ly = cy0 + Math.sin(midA) * r0;
+    ctx.fillStyle = 'rgba(214,230,247,0.62)';
+    ctx.font = '9px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('✦ ' + (belt.label || 'КРИСТАЛИ'), lx, ly + 3);
   }
   const sp = window.LEGENDA && window.LEGENDA.space;
   const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
-  // планети
+  // планети — з позначками й підписами (v14: назви у всіх світів)
   for (const p of pts) {
     const x = mx(p.pos.x), y = my(p.pos.z);
-    const pr = Math.max(3, Math.min(13, (p.r || 20) * 0.16));
+    const pr = Math.max(4, Math.min(14, (p.r || 20) * 0.16));
     const vis = G.loc.visited.includes(p.id);
     const here = G.loc.planet === p.id;
     const col = here ? '#7ce0ff' : vis ? gal.palette.light : 'rgba(150,170,200,0.75)';
+    // небезпека (4-5) — пунктирне червоне кільце
+    if ((p.danger || 0) >= 4 && !here) {
+      ctx.strokeStyle = 'rgba(255,110,90,0.75)';
+      ctx.setLineDash([3, 3]);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(x, y, pr + 7, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
     ctx.beginPath();
     ctx.arc(x, y, pr, 0, Math.PI * 2);
-    ctx.fillStyle = col;
-    ctx.fill();
+    if (vis || here) { ctx.fillStyle = col; ctx.fill(); }
+    else { ctx.fillStyle = 'rgba(10,18,34,0.85)'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.6; ctx.stroke(); }
     if (here) {
       ctx.strokeStyle = 'rgba(124,224,255,0.85)';
       ctx.lineWidth = 1.6;
@@ -284,11 +453,24 @@ function drawSpaceChart(ctx, W, H) {
       ctx.arc(x, y, pr + 5 + Math.sin(performance.now() / 400) * 1.5, 0, Math.PI * 2);
       ctx.stroke();
     }
-    if (p.main || here || vis) {
-      ctx.fillStyle = here ? '#9fe8ff' : 'rgba(214,230,247,0.8)';
-      ctx.font = '10px "Segoe UI", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(p.name.toUpperCase(), x, y - pr - 6);
+    // маяк — ромбик
+    if (p.beacon) {
+      ctx.save();
+      ctx.translate(x + pr + 7, y - pr - 2);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#ffd76e';
+      ctx.fillRect(-3, -3, 6, 6);
+      ctx.restore();
+    }
+    // підпис: назва + станція
+    ctx.textAlign = 'center';
+    ctx.fillStyle = here ? '#9fe8ff' : vis ? 'rgba(230,240,255,0.9)' : 'rgba(150,170,200,0.72)';
+    ctx.font = `${p.main || here ? '700' : '500'} 10px "Segoe UI", sans-serif`;
+    ctx.fillText(p.name.toUpperCase(), x, y - pr - 8);
+    if (vis) {
+      ctx.fillStyle = 'rgba(150,170,200,0.62)';
+      ctx.font = '8.5px "Segoe UI", sans-serif';
+      ctx.fillText(`${p.station} · ${'●'.repeat(p.danger)}${'○'.repeat(5 - p.danger)}`, x, y + pr + 12);
     }
   }
   // корабель LEGEND-01
@@ -312,10 +494,11 @@ function drawSpaceChart(ctx, W, H) {
     ctx.textAlign = 'center';
     ctx.fillText('LEGEND-01', x, y + 20);
   }
+  const visCount = pts.filter(p => G.loc.visited.includes(p.id)).length;
+  ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(214,230,247,0.6)';
   ctx.font = '10px "Segoe UI", sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(gal.name.toUpperCase() + ' · ГЛАВА ' + gal.chapter, 14, 20);
+  ctx.fillText(gal.name.toUpperCase() + ' · ГЛАВА ' + gal.chapter + ' · СВІТІВ ' + pts.length + ' · ВІДВІДАНО ' + visCount, 14, 20);
 }
 
 function drawCityChart(ctx, W, H, iw) {
@@ -432,10 +615,47 @@ function tplMap() {
     ? `<div class="emergency-row"><span>ПАЛИВО ВИЧЕРПАНО. Аварійний стрибок до найближчої станції — 250 монет.</span>
         <button class="btn" id="emergency-jump" ${G.player.credits < 250 ? 'disabled' : ''}>СТРИБОК · 250</button></div>`
     : '';
-  return `<canvas id="map-chart" width="720" height="420"></canvas>
+  // v14: перемикач режиму карти + легенда позначок
+  const uni = UI.mapMode === 'uni';
+  const modeRow = G.loc.mode !== 'surface'
+    ? `<div class="map-mode-row">
+        <button class="sbtn ${!uni ? 'on' : ''}" data-mapmode="gal">СЕКТОР · ${esc(gal.name)}</button>
+        <button class="sbtn ${uni ? 'on' : ''}" data-mapmode="uni">ВСЕСВІТ · 9 ГАЛАКТИК</button>
+      </div>` : '';
+  const legend = G.loc.mode === 'surface'
+    ? `<div class="map-legend">
+        <span class="lg"><i class="sw" style="background:#3fd6ee"></i>космодром</span>
+        <span class="lg"><i class="sw" style="background:#ffd76e"></i>маяк</span>
+        <span class="lg"><i class="sw" style="background:#c99aff"></i>інституції</span>
+        <span class="lg"><i class="sw" style="background:#8ef2a8"></i>спецбудівлі</span>
+        <span class="lg"><i class="sw" style="background:#c8d8ec"></i>будинки</span>
+        <span class="lg"><i class="sw ring" style="border-color:#7ce0ff"></i>ви — білий маркер у синім кільці</span>
+      </div>`
+    : uni
+      ? `<div class="map-legend">
+          <span class="lg"><i class="sw" style="background:#ff8b03"></i>хмара — галактика (колір зони)</span>
+          <span class="lg"><i class="sw" style="background:#7ce0ff"></i>зафарбована точка — світ відвідано</span>
+          <span class="lg"><i class="sw ring"></i>контурна точка — ще не відвідано</span>
+          <span class="lg"><i class="sw ring" style="border-color:#7ce0ff"></i>подвійне кільце — ви тут</span>
+          <span class="lg"><i class="sw" style="background:rgba(124,224,255,0.4)"></i>пунктир — шляхи Нексуса</span>
+          <span class="lg"><i class="sw" style="background:#ffd76e"></i>велика точка — столиця глави</span>
+        </div>`
+      : `<div class="map-legend">
+          <span class="lg"><i class="sw" style="background:${gal.palette.light}"></i>зафарбована — відвідано</span>
+          <span class="lg"><i class="sw ring"></i>контурна — невідомий сектор</span>
+          <span class="lg"><i class="sw ring" style="border-color:#7ce0ff"></i>подвійне кільце — ви пристикувані</span>
+          <span class="lg"><i class="sw ring" style="border-color:#ff6e5a"></i>пунктир — небезпечний світ (4–5)</span>
+          <span class="lg"><i class="sw" style="background:#ffd76e"></i>ромб — маяк</span>
+          <span class="lg"><i class="sw" style="background:${gal.palette.nebB}"></i>пунктирна дуга — кристалічне поле</span>
+          <span class="lg"><i class="sw" style="background:#fff"></i>стрілка — LEGEND-01</span>
+        </div>`;
+  return `${modeRow}<canvas id="map-chart" width="720" height="${uni ? 480 : 420}"></canvas>
+    ${legend}
     <div class="map-hint">${G.loc.mode === 'surface'
       ? 'ПЛАН МІСТА: сірі смуги — вулиці, світлі квадрати — будинки, кольорові — космодром, інституції, маяк'
-      : 'КАРТА СЕКТОРА: біла стрілка — LEGEND-01, подвійне кільце — ви пристикувані'}</div>
+      : uni
+        ? 'КАРТА ВСЕСВІТУ: дев\'ять галактик дев\'яти глав — натисніть СЕКТОР, щоб побачити планети галактики крупно'
+        : 'КАРТА СЕКТОРА: назви всіх світів галактики, станції відвіданих, небезпека і кристалічні поля'}</div>
     <div class="gal-chips">${chips}</div>${cards}${emergency}`;
 }
 
@@ -820,6 +1040,12 @@ function tplCodex() {
 function bindPanel(body) {
   body.querySelectorAll('[data-gal]').forEach(b => b.addEventListener('click', () => {
     UI.mapGalaxy = b.dataset.gal;
+    UI.mapMode = 'gal';       // вибір галактики повертає в режим СЕКТОР
+    renderPanel();
+  }));
+  // v14: перемикач СЕКТОР / ВСЕСВІТ
+  body.querySelectorAll('[data-mapmode]').forEach(b => b.addEventListener('click', () => {
+    UI.mapMode = b.dataset.mapmode;
     renderPanel();
   }));
   body.querySelectorAll('[data-travel]').forEach(b => b.addEventListener('click', () => {

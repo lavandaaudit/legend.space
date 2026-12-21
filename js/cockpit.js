@@ -48,6 +48,7 @@ export class Cockpit {
       fuel: 1, hull: 1, shield: 1,
       planet: '—', mode: 'РУЧНЕ', hostiles: 0,
       crystals: 0, credits: 0,
+      state: 'calm',   // v14: calm | storm | attack — стан бічних ламп
     };
   }
 
@@ -103,12 +104,24 @@ export class Cockpit {
     const tag = this.scTag;
     tag.style.cssText = 'position:absolute;left:25%;top:2.2%;width:50%;height:8.2%;';
 
+    // v14: БІЧНІ СИГНАЛЬНІ ЛАМПИ — живі вогні на бічних планках фрейма.
+    // Кольори і ритм миготіння = стан корабля: СПОКІЙ (тиха зелень),
+    // БУРЯ (янтарний погон), АТАКА (червона тривога). Лівий і правий борти.
+    this.scLampsL = makeCanvas(72, 480);
+    const lampsL = this.scLampsL;
+    lampsL.style.cssText = 'position:absolute;left:1.0%;top:17%;width:6.2%;height:66%;';
+    this.scLampsR = makeCanvas(72, 480);
+    const lampsR = this.scLampsR;
+    lampsR.style.cssText = 'position:absolute;right:1.0%;top:17%;width:6.2%;height:66%;';
+
     wrap.appendChild(blackWrap);
     wrap.appendChild(vig);
     wrap.appendChild(img);
     wrap.appendChild(sheen);
     wrap.appendChild(strip);
     wrap.appendChild(tag);
+    wrap.appendChild(lampsL);
+    wrap.appendChild(lampsR);
     document.body.appendChild(wrap);
     this.overlay = wrap;
     this.imgFrame = img;
@@ -118,6 +131,7 @@ export class Cockpit {
       if (this.group) this.group.visible = false;
       if (this.visible) wrap.style.display = 'block';
       this.drawTag();
+      this.drawLamps();
     };
     img.onerror = () => {
       // фрейм недоступний -> 3D процедурна консоль
@@ -196,8 +210,86 @@ export class Cockpit {
     this.accBanner += dt;
     if (this.accBanner >= 0.1) {
       this.accBanner = 0;
-      if (this.frameMode) this.drawStrip();
+      if (this.frameMode) { this.drawStrip(); this.drawLamps(); }
       else if (this.group) this.drawBanner();
+    }
+  }
+
+  // ================= БІЧНІ ЛАМПИ (72×480, ~10 Гц) =================
+  // Сигнальні вогні на бічних планках фрейма. Стан приходить з космосу:
+  //   calm   — СПОКІЙ: м'яке зелене дихання, усі системи в нормі
+  //   storm  — БУРЯ: янтарний погон (вогні бігають по колу)
+  //   attack — АТАКА: червона тривога, швидке миготіння всім бортом
+  drawLamps() {
+    if (!this.scLampsL) return;
+    const d = this.data;
+    const st = d.state || 'calm';
+    const t = this.t, blink = this.blink;
+    const THEMES = {
+      calm:   { col: '70, 232, 156', label: 'СПОКІЙ' },
+      storm:  { col: '255, 177, 78', label: 'ШТОРМ' },
+      attack: { col: '255, 64, 48',  label: 'ТРИВОГА' },
+    };
+    const th = THEMES[st] || THEMES.calm;
+
+    for (const cv of [this.scLampsL, this.scLampsR]) {
+      const x = cv.getContext('2d');
+      x.clearRect(0, 0, cv.width, cv.height);
+      const W = cv.width, cx = W / 2;
+
+      // вузька напрямна планка
+      x.fillStyle = 'rgba(255,120,90,0.16)';
+      x.fillRect(cx - 2, 26, 4, 386);
+
+      // 4 лампи
+      for (let i = 0; i < 4; i++) {
+        const y = 58 + i * 104;
+        let a = 0.18, flash = 0;
+        if (st === 'attack') {
+          // швидке миготіння зсунутими фазами (весь борт блимає хвилею)
+          a = Math.sin(blink * 8 + i * 1.1) > 0 ? 1 : 0.12;
+          flash = a > 0.9 ? 1 : 0;
+        } else if (st === 'storm') {
+          // погон: світло бігає по колу ламп
+          const chase = (blink * 2.4) % 4;
+          a = Math.abs(chase - i) < 0.7 ? 1 : 0.16;
+          flash = a > 0.9 ? 0.5 : 0;
+        } else {
+          // спокій: повільне дихання, кожна лампа зі своєю фазою
+          a = 0.3 + 0.24 * Math.sin(t * 1.3 + i * 1.6);
+        }
+        const r = 15;
+        // ореол
+        if (a > 0.25) {
+          const g = x.createRadialGradient(cx, y, 2, cx, y, r * 2.6);
+          g.addColorStop(0, `rgba(${th.col},${(0.55 * a).toFixed(2)})`);
+          g.addColorStop(1, `rgba(${th.col},0)`);
+          x.fillStyle = g;
+          x.beginPath(); x.arc(cx, y, r * 2.6, 0, Math.PI * 2); x.fill();
+        }
+        // корпус лампи
+        x.fillStyle = `rgba(20,10,10,0.9)`;
+        x.beginPath(); x.arc(cx, y, r + 3, 0, Math.PI * 2); x.fill();
+        x.fillStyle = `rgba(${th.col},${a.toFixed(2)})`;
+        x.beginPath(); x.arc(cx, y, r, 0, Math.PI * 2); x.fill();
+        // спалах
+        if (flash > 0) {
+          x.fillStyle = `rgba(255,255,255,${(0.75 * flash).toFixed(2)})`;
+          x.beginPath(); x.arc(cx - 4, y - 4, 4.5, 0, Math.PI * 2); x.fill();
+        }
+        // обід
+        x.strokeStyle = `rgba(${th.col},${(0.3 + a * 0.5).toFixed(2)})`;
+        x.lineWidth = 1.4;
+        x.beginPath(); x.arc(cx, y, r + 3.5, 0, Math.PI * 2); x.stroke();
+      }
+
+      // підпис стану внизу планки
+      x.textAlign = 'center';
+      const la = st === 'attack' ? (Math.sin(blink * 8) > 0 ? 1 : 0.25) : (st === 'storm' ? 0.85 : 0.6);
+      x.fillStyle = `rgba(${th.col},${la.toFixed(2)})`;
+      x.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      x.fillText(th.label, cx, 470);
+      x.textAlign = 'left';
     }
   }
 
@@ -225,7 +317,7 @@ export class Cockpit {
     x.shadowBlur = 12;
     x.fillText(String(Math.round(d.speed)).padStart(3, '0'), lx, 68);
     x.shadowBlur = 0;
-    x.fillStyle = alert ? RED : 'rgba(244,246,255,0.6)';
+    x.fillStyle = alert ? RED : d.state === 'storm' ? '#ffb14e' : 'rgba(244,246,255,0.6)';
     x.font = '500 11px "Segoe UI", system-ui, sans-serif';
     x.fillText(alert ? 'ТРИВОГА' : d.mode, lx, 88);
     const bars = [['ПАЛИВО', d.fuel, '#ff7a4e'], ['КОРПУС', d.hull, '#ffb14e'], ['ЩИТ', d.shield, '#ff4a3a']];
@@ -361,6 +453,11 @@ export class Cockpit {
     if (d.hostiles > 0) {
       const a = 0.25 + 0.25 * Math.sin(this.blink * 6);
       x.strokeStyle = `rgba(255,80,64,${a.toFixed(2)})`;
+      x.lineWidth = 6;
+      x.strokeRect(4, 4, W - 8, H - 8);
+    } else if (d.state === 'storm') {
+      const a = 0.18 + 0.18 * Math.sin(this.blink * 3);
+      x.strokeStyle = `rgba(255,177,78,${a.toFixed(2)})`;
       x.lineWidth = 6;
       x.strokeRect(4, 4, W - 8, H - 8);
     }

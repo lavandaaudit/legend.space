@@ -98,6 +98,7 @@ export class SpaceWorld {
     this.boundsCd = 0;
     this.fuelWarned = false;
     this.collisionCd = 0;
+    this.atmosGlideCd = 0;      // v14: пауза між тостами атмосферного ковзання
     this.mouseNdc = { x: 0, y: 0 };
     this.keys = {};
     this.frozen = false;
@@ -819,6 +820,11 @@ export class SpaceWorld {
       }
       this.nearestName = name;
     }
+    // v14: стан сигнальних ламп — АТАКА (пірати), БУРЯ (кислотні хмари,
+    // чорні діри поруч), СПОКІЙ (все тихо)
+    const hostiles = this.extras.enemies.length;
+    const stormNear = !this.extras.docked && this.extras.storms.some(s => this.shipPos.distanceTo(s.pos) < s.r * 1.3);
+    const bhNear = this.extras.blackHoles.some(b => this.shipPos.distanceTo(b.pos) < b.pull * 1.6);
     this.cockpit.update(dt, {
       speed: this.shipVel.length(),
       thrust: this.thrusting,
@@ -827,8 +833,9 @@ export class SpaceWorld {
       hull: shipHullMax() > 0 ? G.ship.hp / shipHullMax() : 1,
       shield: Math.max(0, Math.min(1, G.player.hp / Math.max(1, G.player.hpMax))),
       planet: this.jump ? (planetById(this.jump.planetId)?.name || '—') : (this.nearestName || '—'),
-      mode: this.jump ? 'АВТОПІЛОТ' : (this.extras.docked ? 'СТИКОВКА' : (this.extras.enemies.length ? 'БІЙ' : 'РУЧНЕ')),
-      hostiles: this.extras.enemies.length,
+      mode: this.jump ? 'АВТОПІЛОТ' : (this.extras.docked ? 'СТИКОВКА' : hostiles ? 'БІЙ' : stormNear ? 'ШТОРМ' : 'РУЧНЕ'),
+      hostiles,
+      state: hostiles > 0 ? 'attack' : (stormNear || bhNear) ? 'storm' : 'calm',
       crystals: G.player.crystals || 0,
       credits: G.player.credits || 0,
     });
@@ -987,38 +994,46 @@ export class SpaceWorld {
     }
     if (G.ship.fuel > shipFuelMax() * 0.25) this.fuelWarned = false;
 
-    // колізії з планетами
-    this.collisionCd -= dt;
+    // v14: АТМОСФЕРНЕ КОВЗАННЯ — планети ВІДШТОВХУЮТЬ корабель.
+    // Врізатися не можна: вхідна (радіальна) складова швидкості м'яко
+    // знімається, курс сам загинається дугою — корабель, як планер у
+    // верхніх шарах атмосфери, пролітає повз світ і виходить у космос.
+    // Пошкоджень і відскоків немає — тільки світло й легке нагрівання скла.
+    this.atmosGlideCd -= dt;
     for (const p of PLANETS) {
       const pos = planetPos(p.id);
-      const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
-      const min = p.r * 1.02 + 8;
-      if (d < min) {
-        const n = new V3(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z).normalize();
-        this.shipPos.set(pos.x + n.x * min, pos.y + n.y * min, pos.z + n.z * min);
-        this.shipVel.multiplyScalar(-0.25);
-        if (this.collisionCd <= 0) {
-          this.collisionCd = 2;
-          G.ship.hp = Math.max(1, G.ship.hp - 4);
-          toast('СТОКНЕННЯ З ПОВЕРХНЕЮ — корпус пошкоджено', 2600, 'bad');
+      const dx = this.shipPos.x - pos.x, dy = this.shipPos.y - pos.y, dz = this.shipPos.z - pos.z;
+      const d = Math.hypot(dx, dy, dz);
+      const shell = p.r * 1.04 + 6;       // межа твердої поверхні
+      const atmos = p.r * 1.5 + 40;       // зовнішня межа атмосфери
+      if (d < shell && d > 0.001) {
+        // поверхня недосяжна: тримаємо корабель на оболонці й повертаємо по дузі
+        const n = new V3(dx / d, dy / d, dz / d);
+        this.shipPos.set(pos.x + n.x * shell, pos.y + n.y * shell, pos.z + n.z * shell);
+        this.glideAlongAtmosphere(n);
+      } else if (d < atmos && d > 0.001) {
+        // шар атмосфери: ніжне відштовхування — вхідний вектор гнеться до дотичної
+        const n = new V3(dx / d, dy / d, dz / d);
+        const inward = this.shipVel.dot(n);   // < 0 — летимо на планету
+        if (inward < 0) {
+          const depth = 1 - (d - shell) / Math.max(1, atmos - shell);   // 0 межа → 1 поверхня
+          const k = Math.min(1, dt * 5) * (0.3 + 0.7 * depth);
+          this.shipVel.addScaledVector(n, -inward * k);
         }
       }
     }
 
-    // колізії з кристалічними полями (астероїдні затори)
+    // колізії з кристалічними полями (астероїдні затори) —
+    // v14: поля теж ВІДШТОВХУЮТЬ, курс загинається дугою, без пошкоджень
     for (const c of this.crystals) {
       if (!c.alive) continue;
       const d = this.shipPos.distanceTo(c.mesh.position);
-      if (d < 14) {
-        const n = new V3().subVectors(this.shipPos, c.mesh.position).normalize();
+      if (d < 14 && d > 0.001) {
+        const n = new V3().subVectors(this.shipPos, c.mesh.position).divideScalar(d);
         this.shipPos.addScaledVector(n, 14 - d);
-        this.shipVel.reflect(n).multiplyScalar(0.45);
-        if (this.collisionCd <= 0) {
-          this.collisionCd = 2;
-          G.ship.hp = Math.max(1, G.ship.hp - 6);
-          this.dmgFlash = Math.min(0.5, this.dmgFlash + 0.25);
-          toast('ЗІТКНЕННЯ З КРИСТАЛОМ — корпус пошкоджено', 2400, 'bad');
-        }
+        const inward = this.shipVel.dot(n);
+        if (inward < 0) this.shipVel.addScaledVector(n, -inward * 1.35).multiplyScalar(0.86);
+        this.dmgFlash = Math.min(0.22, this.dmgFlash + 0.08);   // легкий спалах від дотику
       }
     }
 
@@ -1040,6 +1055,36 @@ export class SpaceWorld {
     }
 
     hudSpeed(this.shipVel.length());
+  }
+
+  // ---------------- АТМОСФЕРНЕ КОВЗАННЯ (v14) ----------------
+  // Корабель торкнувся оболонки планети: знімаємо вхідну складову
+  // швидкості, лишаємо дотичну — корабель сам вибігає на дугу атмосфери,
+  // облітає світ і виходить у космос. Лобовий удар теж не креш: курс
+  // будується від напряму корабля, тож планета завжди «згоняє» по дузі.
+  glideAlongAtmosphere(n) {
+    const sp = this.shipVel.length();
+    const inward = this.shipVel.dot(n);
+    let tangent = this.shipVel.clone().addScaledVector(n, -inward);   // v − (v·n)n
+    if (tangent.lengthSq() < 4) {
+      // лобовий удар — будуємо дотичну з курсу корабля
+      const fwd = new V3(
+        -Math.sin(this.yaw) * Math.cos(this.pitch),
+        Math.sin(this.pitch),
+        -Math.cos(this.yaw) * Math.cos(this.pitch)
+      );
+      tangent = fwd.addScaledVector(n, -fwd.dot(n));
+      if (tangent.lengthSq() < 1) tangent.set(-n.z, 0, n.x);
+    }
+    tangent.normalize();
+    const keep = Math.max(sp * 0.88, 15);
+    this.shipVel.copy(tangent).multiplyScalar(keep).addScaledVector(n, keep * 0.3);
+    if (this.atmosGlideCd <= 0) {
+      this.atmosGlideCd = 5;
+      toast('АТМОСФЕРА: LEGEND-01 ковзає по дузі й м\'яко виходить у космос', 3200, 'warn');
+    }
+    // легке нагрівання скла від гальмування об атмосферу
+    this.dmgFlash = Math.min(0.3, this.dmgFlash + 0.14);
   }
 
   // ================= АВТОПІЛОТ =================

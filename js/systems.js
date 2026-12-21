@@ -2,7 +2,7 @@
 // LEGENDA SPACE — COSMIC LEGEND: стан, економіка, сюжет, збереження
 // ============================================================
 import { PLANETS, GOODS, SELL_MULT, WEAPONS, UPGRADES, MAIN_QUEST, SIDE_QUESTS, KEYS, ENDINGS, EARTH_ID, xpForLevel, RANKS,
-         SHIPS, NASA_QUESTS } from './data.js';
+         SHIPS, NASA_QUESTS, GALAXIES } from './data.js';
 
 // ---------- Шина подій ----------
 export const Bus = {
@@ -100,6 +100,29 @@ export function save() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {}
 }
 export function wipeSave() { localStorage.removeItem(SAVE_KEY); }
+
+// v14: короткий зліз збереження ДЛЯ ВІДОБРАЖЕННЯ (меню) — читає запис,
+// нічого не міняє в грі. Повертає null, якщо запису нема або він битий.
+export function saveSummary() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw);
+    const p = planetById(s?.loc?.planet);
+    return {
+      level: s?.player?.level || 1,
+      credits: Math.floor(s?.player?.credits || 0),
+      crystals: Math.floor(s?.player?.crystals || 0),
+      visited: (s?.loc?.visited || []).length,
+      jumps: s?.stats?.jumps || 0,
+      mined: s?.stats?.mined || 0,
+      keys: KEYS.filter(k => s?.quests?.keys?.[k.id]).length,
+      planet: p ? p.name : '—',
+      galaxy: p?.galaxy ? (GALAXIES.find(g => g.id === p.galaxy)?.name || '') : '',
+      mode: s?.loc?.mode || 'space',
+    };
+  } catch (e) { return null; }
+}
 
 // ---------- Рівні / звання ----------
 export function xpNext() { return xpForLevel(G.player.level); }

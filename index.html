@@ -49,6 +49,8 @@
       <button class="menu-btn" id="btn-help">ДОВІДКА · КЕРУВАННЯ<span class="menu-key">H</span></button>
     </nav>
     <div class="menu-foot" id="menu-foot">COSMIC LEGEND · IBONARIUM GAMEWORK · GALACTIC REGISTRY</div>
+    <!-- v14: панель інфи меню — запис рейнджера, керування, порада. Дрібний шрифт -->
+    <div class="menu-info" id="menu-info"></div>
   </div>
 </div>
 
@@ -83,9 +85,15 @@
     <button class="hud-menu-btn" id="hud-menu-btn">МЕНЮ</button>
   </div>
   <div class="hud-prompt hidden" id="hud-prompt"></div>
-  <div class="hud-quest hidden" id="hud-quest"></div>
+  <!-- v14: вся ігрова інфа (квест · підказки · місійні тости) — ОДНА колонка
+       у верхньому лівому куті. Елементи шикуються у потік і ніколи не
+       налізають один на одного, центр екрана лишається чистим -->
+  <div class="hud-info-col">
+    <div class="hud-quest hidden" id="hud-quest"></div>
+    <div class="hud-hint" id="hud-hint"></div>
+    <div id="toasts"></div>
+  </div>
   <div class="hud-atmos" id="hud-atmos"></div>
-  <div class="hud-hint" id="hud-hint"></div>
   <div class="hud-keys" id="hud-keys">W — тяга · МИШКА — курс · SHIFT — форсаж · ПРОБІЛ — вогонь · E — дія · R — автопілот · V — кабіна/зовні · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · Y — шип'ярд · ESC — меню</div>
 </div>
 <div id="dmg-flash"></div>
