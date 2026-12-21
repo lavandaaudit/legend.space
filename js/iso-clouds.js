@@ -105,15 +105,16 @@ const IDX = (tone, arch) => tone * 4 + arch;
 // n — цільова кількість хмар; tone: 0 яскраві / 1 сірі / 2 штормові;
 // spd — базова швидкість вітру; al — щільність (альфа); shadow — тінь на землі;
 // gust — поривчастий вітер; lightning — блискавки.
+// v14: щільніше небо мегамістат (хмари-асети по всіх світах)
 const WX_CFG = {
-  clear:   { n: 5,  tone: 0, spd: 6,  al: 0.85, shadow: 0.14 },
-  cloudy:  { n: 9,  tone: 0, spd: 8,  al: 0.85, shadow: 0.18 },
-  overcast:{ n: 13, tone: 1, spd: 9,  al: 0.92, shadow: 0.24 },
-  rain:    { n: 14, tone: 1, spd: 12, al: 0.85, shadow: 0.26 },
-  storm:   { n: 16, tone: 2, spd: 11, al: 0.94, shadow: 0.32, gust: 1, lightning: 1 },
-  snow:    { n: 11, tone: 1, spd: 7,  al: 0.80, shadow: 0.20 },
-  fog:     { n: 7,  tone: 1, spd: 4,  al: 0.50, shadow: 0.12 },
-  sand:    { n: 6,  tone: 2, spd: 16, al: 0.55, shadow: 0.10, gust: 1 },
+  clear:   { n: 6,  tone: 0, spd: 6,  al: 0.85, shadow: 0.14 },
+  cloudy:  { n: 11, tone: 0, spd: 8,  al: 0.85, shadow: 0.18 },
+  overcast:{ n: 15, tone: 1, spd: 9,  al: 0.92, shadow: 0.24 },
+  rain:    { n: 16, tone: 1, spd: 12, al: 0.85, shadow: 0.26 },
+  storm:   { n: 18, tone: 2, spd: 11, al: 0.94, shadow: 0.32, gust: 1, lightning: 1 },
+  snow:    { n: 12, tone: 1, spd: 7,  al: 0.80, shadow: 0.20 },
+  fog:     { n: 8,  tone: 1, spd: 4,  al: 0.50, shadow: 0.12 },
+  sand:    { n: 7,  tone: 2, spd: 16, al: 0.55, shadow: 0.10, gust: 1 },
   aurora:  { n: 3,  tone: 0, spd: 5,  al: 0.50, shadow: 0.10 },
   meteor:  { n: 3,  tone: 0, spd: 5,  al: 0.55, shadow: 0.10 },
 };
