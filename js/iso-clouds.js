@@ -124,6 +124,11 @@ export class IsoSky {
     this.clouds = [];
     this._cur = { n: 6, tone: 0, spd: 6, al: 0.88 };
     this.wind = { gust: 0, gustT: 2, mul: 1, osc: 0 };
+    // v19: ВЛАСНИЙ НАПРЯМОК ВІТРУ (фіксований на місто, ±25° коливання).
+    // Хмари більше НЕ прив'язані до руху гравця: не залежать від камери,
+    // пливуть туди, куди дме вітер — у всі 4 сторони, залежно від міста.
+    const wa = Math.random() * Math.PI * 2;
+    this.windDir = { x: Math.cos(wa), y: Math.sin(wa) * 0.55 };
     this.flash = 0; this.bolt = null; this.boltDura = 0; this.boltNext = 5;
     this._layer = null;
     this._lastWx = null;
@@ -140,14 +145,15 @@ export class IsoSky {
     // у негоду більше веж і масивів
     if (tone > 0 && arch === 0 && Math.random() < 0.5) arch = ri(1, 3);
     const spr = SPR[IDX(tone, arch)];
+    // v19: спавн по всій площі екрана (обидві осі — вітер двовимірний)
     const c = {
-      x: rnd(-120, 1400), ly, spr, sc,
+      x: rnd(-160, 1500), y: rnd(-60, 900), ly, spr, sc,
       // смуга хмар широка — пливуть і над містом (не тільки над краєм мапи),
       // близький шар — нижче і більший (динаміка на весь екран)
       tyN: [0.24, 0.42, 0.61][ly] + rnd(-0.05, 0.05),
       sp: 0.7 + rnd(0, 0.6) + ly * 0.2,
       al: init ? this._cur.al : 0, bob: rnd(0, 6.28), bobA: 0.6 + rnd(0, 1.2),
-      dead: false, dx: 0,
+      dead: false, dx: 0, dy: 0,
     };
     this.clouds.push(c);
   }
@@ -181,14 +187,23 @@ export class IsoSky {
       const cand = this.clouds.filter(cl => !cl.dead);
       if (cand.length) cand[(Math.random() * cand.length) | 0].dead = true;
     }
-    // дрейф
+    // дрейф — v19: ВІТЕР ДВОВИМІРНИЙ (власний напрямок міста), ніякої
+    // прив'язки до руху гравця/камери: хмари пливуть туди, куди дме вітер
+    const wdx = this.windDir.x, wdy = this.windDir.y;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
       const cl = this.clouds[i];
-      cl.x += spd * cl.sp * dt * (0.85 + cl.sc * 0.3) * (W / 900);
-      cl.dx += spd * cl.sp * dt * 0.55;
+      const vspd = spd * cl.sp * (0.85 + cl.sc * 0.3) * (W / 900);
+      cl.x += wdx * vspd * dt;
+      cl.y += wdy * vspd * dt * 0.8;
+      cl.dx += wdx * vspd * dt * 0.55;
+      cl.dy += wdy * vspd * dt * 0.45;
       if (cl.al < c.al && !cl.dead) cl.al = Math.min(c.al, cl.al + dt * 0.35);
       if (cl.dead) { cl.al -= dt * 0.3; if (cl.al <= 0) { this.clouds.splice(i, 1); continue; } }
-      if (cl.x > W + 160) { cl.x = -cl.spr.width * cl.sc - rnd(30, 160); }
+      // обгортка по обох осях — вийшов за край, зайшов з протилежного боку
+      if (cl.x > W + 160) cl.x = -cl.spr.width * cl.sc - rnd(30, 160);
+      if (cl.x < -cl.spr.width * cl.sc - 200) cl.x = W + rnd(30, 160);
+      if (cl.y > H + 120) cl.y = -cl.spr.height * cl.sc - rnd(30, 120);
+      if (cl.y < -cl.spr.height * cl.sc - 140) cl.y = H + rnd(30, 120);
     }
     // БЛИСКАВКИ (гроза)
     const litOn = !!cfg.lightning;
@@ -221,9 +236,9 @@ export class IsoSky {
   }
 
   // ---------- 4. ШАР ХМАР (окремий канвас → бліт) ----------
-  // v9: camX/camY — зміщення камери (px). Хмари живуть У СВІТІ з паралаксом:
-  // гравець іде вниз — хмари зсуваються вгору (повільніше за землю) і НЕ
-  // «летять слідом»; вітер і бобінг — самі по собі.
+  // v19: ХМАРИ НЕ ЗАЛЕЖАТЬ ВІД КАМЕРИ — паралакс від руху гравця ПРИБРАНО.
+  // Вітер сам несе їх у своєму напрямку (tick): гравець може йти куди завгодно,
+  // хмари від цього не змінюють курс (тільки легкий бобінг).
   draw(g, W, H, nightK, goldenK, camX = 0, camY = 0) {
     const cfg = this.cfgOf(this._lastWx || 'clear');
     if (!this._layer || this._layer.width !== W || this._layer.height !== H) {
@@ -239,19 +254,14 @@ export class IsoSky {
       any = true;
       const spr = cl.spr, dw = spr.width * cl.sc * K, dh = spr.height * cl.sc * K;
       if (!isFinite(dw) || !isFinite(dh) || dw <= 0 || dh <= 0) continue;
-      // ПАРАЛАКС: дальні шари рухаються менше (0.10/0.16/0.24 руху землі)
-      const pf = [0.10, 0.16, 0.24][cl.ly] * (0.85 + cl.sc * 0.3);
-      const period = W + dw + 560;
-      let cx2 = cl.x - camX * pf;
-      cx2 = ((cx2 % period) + period) % period - (dw + 280);
+      // v19: власні координати (вітер) + бобінг; камера НЕ зміщує хмари
       const bobY = Math.sin(performance.now() * 0.0006 * cl.bobA + cl.bob) * 5
                  + Math.sin(performance.now() * 0.0016 + cl.bob * 2) * 2;
-      const bandH = H * 0.82;
-      let cy = cl.tyN * H + bobY - camY * pf * 0.7;
-      cy = ((cy % bandH) + bandH) % bandH - H * 0.06;
-      cl._x = cx2; cl._y = cy;
+      let cy = (cl.tyN * H + cl.y * 0.35 + bobY);
+      cy = ((cy % (H * 1.12)) + H * 1.12) % (H * 1.12) - H * 0.08;
+      cl._x = cl.x; cl._y = cy;
       lg.globalAlpha = clamp(cl.al, 0, 1);
-      lg.drawImage(spr, cx2, cy, dw, dh);
+      lg.drawImage(spr, cl.x, cy, dw, dh);
     }
     lg.globalAlpha = 1;
     lg.globalCompositeOperation = 'source-over';

@@ -7,7 +7,7 @@ import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, pay, invCou
          nasaAccept, nasaComplete, onLanded, shipFuelMax, shipHullMax } from './systems.js';
 import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
-         closeDialog, showDialog, hideModal, touchMode, IS_TOUCH,
+         closeDialog, showDialog, hideModal, touchMode, IS_TOUCH, openApPicker,
          showPlanetInfo, hidePlanetInfo, planetInfoOpen } from './ui.js';
 import { SpaceWorld } from './space.js';
 import { IsoWorld } from './iso.js';
@@ -157,6 +157,11 @@ Bus.on('dialog-action', (a) => {
 
 Bus.on('open-menu', () => openMenu(true));
 Bus.on('state-changed', () => hudUpdate());
+
+// v19: АВТОПІЛОТ — вибір цілі зі СПИСКУ ВСІХ ПЛАНЕТ
+Bus.on('ap-select', () => {
+  openApPicker((id) => space.startAutopilotTo(id));
+});
 
 // ---------------- v17: КОМП — досьє планети (клік/тап по планеті) ----------------
 Bus.on('planet-info', (d) => showPlanetInfo(d));
@@ -318,7 +323,8 @@ window.addEventListener('keydown', (e) => {
   if (code === 'KeyQ') { UI.currentTab === 'quests' && panelOpen() ? closePanel() : openPanel('quests'); return; }
   if (code === 'KeyU') { UI.currentTab === 'ship' && panelOpen() ? closePanel() : openPanel('ship'); return; }
   if (code === 'KeyY') { UI.currentTab === 'ships' && panelOpen() ? closePanel() : openPanel('ships'); return; }
-  if (code === 'KeyP') { UI.currentTab === 'profile' && panelOpen() ? closePanel() : openPanel('profile'); return; }
+  if (code === 'KeyP') { UI.currentTab === 'phone' && panelOpen() ? closePanel() : openPanel('phone'); return; }   // v19: ТЕЛЕФОН
+  if (code === 'KeyO') { UI.currentTab === 'profile' && panelOpen() ? closePanel() : openPanel('profile'); return; }
   if (code === 'KeyK') { UI.currentTab === 'codex' && panelOpen() ? closePanel() : openPanel('codex'); return; }
 
   // взаємодія
@@ -326,7 +332,11 @@ window.addEventListener('keydown', (e) => {
     if (G.loc.mode === 'space') space.handleKeyE();
     else if (G.loc.mode === 'surface') iso.tryInteract();
   }
-  // автопілот: мандруй і насолоджуйся космосом
+  // v19: ліхтарик на поверхні планет
+  if (code === 'KeyL' && G.loc.mode === 'surface') iso.toggleTorch();
+  // v19: меч — ближній бій (банди в місті)
+  if (code === 'KeyG' && G.loc.mode === 'surface') iso.trySword();
+  // автопілот: мандруй і насолоджуйся космосом (R → список планет)
   if (code === 'KeyR' && G.loc.mode === 'space') space.toggleAutopilot();
 });
 

@@ -11,7 +11,7 @@ import { PLANETS, GOODS, WEAPONS, SIDE_QUESTS, CITIZEN_NAMES, CITIZEN_ROLES, SMA
 import { G, Bus, planetById, addInv, addXp, useMedkit, invCount, checkKillQuests,
          interactMain, chiefDialog, sideDialog, suitMax, save, gain,
          cityQuestsOf, ensureCityQuest, acceptCityQuest, completeCityQuest,
-         acceptPassenger, passengerActive, nasaDialog, questProgress } from './systems.js';
+         acceptPassenger, passengerActive, nasaDialog, questProgress, mainStage } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel } from './ui.js';
 import { BLD_POOLS, PROPS } from './iso-assets.js';
 import { neoSheetsFor, NEO_PURPOSE, NEO_COUNT, NEO_QUEST_NAMES, NEO_LANDMARKS } from './iso-neo.js';
@@ -96,11 +96,12 @@ const CAT_FOOT = {
   market: [2, 2], civic: [2, 2], oldtown: [2, 2], suburb: [2, 2], farm: [1, 2],
 };
 // категорії з одним тайлом (дрібні крамнички/дачі)
-// v10: dacha2/dacha3 — ШИРОКІ спрайти (122px контенту) — у футпринті 1×1
-// «здавлюються» нижче зросту героя, тому тримаються лише футпринтами ≥2
-const CAT_SMALL = ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'shop1', 'shop2'];
-const CAT_SMALL_NARROW = ['dacha1', 'cottage2_b', 'attic', 'shop1', 'shop2'];
-const CAT_WIDE_DACHA = ['dacha2', 'dacha3'];
+// v19: СИНХРОНІЗОВАНО З ПАПКОЮ assets/iso — видалені користувачем ассети
+// (dacha2/dacha3/cottage2_b/garage/villa_r…) більше НЕ використовуються.
+// Дрібні/вузькі категорії — лише те, що реально лежить в папці.
+const CAT_SMALL = ['dacha1', 'attic', 'shop1', 'shop2', 'moderna', 'pech_villa'];
+const CAT_SMALL_NARROW = ['dacha1', 'attic', 'shop1', 'shop2', 'pech_villa'];
+const CAT_WIDE_DACHA = ['dacha1', 'pech_villa'];
 const LAMP_PROPS = ['lamp', 'lamp_b', 'light_d', 'park_lamp'];
 // дворові/паркові пропси (є в усіх світах): дерева, кущі, лавки — щоб
 // зелені двори не лишалися порожніми на планетах без рослинності
@@ -119,21 +120,27 @@ const INST_SPRITE = {
 //   ЦЕНТР (r<26)  = варіант 2 «Даунтаун» — вежі, широкі бульвари, пласи;
 //   СЕРЕДИНА      = варіант 1 «Класична сітка» — панельні квартали 8-12 TH;
 //   ОКОЛИЦІ       = варіант 6 «Садове передмістя» — дачі, вілли, парки.
+// v19: ПУЛИ СИНХРОНІЗОВАНО З ПАПКОЮ assets/iso — жодної категорії, якої
+// більше немає на диску (видалені користувачем cottage2_b/dacha2/dacha3/
+// factory/garage/hangar/ind_hangar/magazin/hist4/tec_hall/villa_r/
+// warehouse_b/depo_m замінені на сусідні існуючі категорії).
 const DISTRICT_POOLS = {
-  core: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block', 'holos_tower'],
-  residential: ['khrus', 'panel9', 'panel14', 'panel15', 'khrus3', 'left_panel', 'solom_stal', 'dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic'],
-  downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'office_c', 'kpi_block'],
-  // v9: плоскі споруди (гаражі-плити, ангари, депо, склади, бетонні зали)
-  // з пулів ВИЛУЧЕНІ — місто тільки з об\'ємних кенні-будівель
-  // v10: промзона — об'ємні цегляні/сталеві корпуси (плоскі фабрики
-  // factory/factory2 зі скрінів «CMOC» ВИЛУЧЕНІ з усіх світів)
-  industrial: ['solom_stal', 'zhek', 'stalin', 'kpi_block'],
-  // v10: gum_b (будівля з куполом зі скріна) вилучена з ринкового району
-  market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'magazin'],
-  civic: ['admin3', 'admin4', 'school', 'clinic', 'gym', 'kdg', 'hist4', 'holos_tower'],
-  oldtown: ['hist2', 'hist3', 'hist2b', 'old_manor', 'khres_grand', 'podil_merch', 'pech_villa', 'stalin', 'villa_r'],
-  suburb: ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'pech_villa', 'villa_r', 'old_manor', 'stalin', 'solom_stal'],
-  farm: ['dacha1', 'dacha2', 'dacha3', 'cottage2_b', 'attic', 'pech_villa', 'villa_r'],
+  core: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'kpi_block', 'holos_tower', 'buscenter'],
+  residential: ['khrus', 'panel9', 'panel14', 'panel15', 'khrus3', 'left_panel', 'solom_stal', 'dacha1', 'attic', 'moderna'],
+  downtown: ['tower16', 'obol_tower', 'glass', 'moderna', 'admin4', 'admin3', 'kpi_block', 'holos_tower'],
+  // промзона — об'ємні цегляні/сталеві корпуси + панельні блоки
+  industrial: ['solom_stal', 'zhek', 'stalin', 'kpi_block', 'left_panel', 'panel9b'],
+  market: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'podil_merch', 'buscenter'],
+  civic: ['admin3', 'admin4', 'school', 'clinic', 'gym', 'kdg', 'holos_tower', 'mall', 'buscenter'],
+  oldtown: ['hist2', 'hist3', 'hist2b', 'old_manor', 'khres_grand', 'podil_merch', 'pech_villa', 'stalin'],
+  suburb: ['dacha1', 'attic', 'pech_villa', 'old_manor', 'stalin', 'solom_stal', 'khrus3', 'moderna'],
+  farm: ['dacha1', 'attic', 'pech_villa', 'solom_stal', 'khrus3'],
+};
+// назви районів українською — для підказок NPC/телефона (де шукати людину)
+export const DISTRICT_NAMES = {
+  core: 'центрі (ядро-даунтаун)', residential: 'спальному районі',
+  downtown: 'даунтауні (вежі)', industrial: 'промзоні', market: 'ринковому кварталі',
+  civic: 'громадському кварталі', oldtown: 'старому місті', suburb: 'садовому передмісті', farm: 'околицях-садах',
 };
 // правосторонній рух: зміщення від центру тайла до правого краю смуги
 const laneOffset = (dx, dy) => [
@@ -278,6 +285,13 @@ export class IsoWorld {
     this.cars = [];
     this.turrets = [];
     this.tracers = [];
+    this.gangs = [];             // v19: банди міста (3-4 бійці, нападають)
+    this.drones = [];            // v19: амбієнтні цивільні дрони над містом
+    this.captain = null;         // v19: капітан, якого шукають у місті
+    this.torch = false;          // v19: ліхтарик (вмикається вночі)
+    this.swordCd = 0;            // v19: перезарядка удару мечем
+    this.swing = 0;              // v19: анімація замаху мечем
+    this.taxi = null;            // v19: таксі {st, car, dest, cost}
     this.tiles = null;
     this.roadDir = null;         // біти напряму дороги для розмітки
     this.shade = null;
@@ -581,16 +595,84 @@ export class IsoWorld {
     }
 
     // ---------- ІНСТИТУЦІЇ (заходимо всередину [E]) ----------
+    // v19: «ВСЕ В ЦЕНТРІ» ВИПРАВЛЕНО. На площі лишається максимум 2
+    // інституції; решта РОЗКИДАЄТЬСЯ ПО РАЙОНАХ (старе місто, даунтаун,
+    // промзона, ринок, передмістя) — у кожного району свій анкор, і місто
+    // має сенс обстежувати. Плюс у кожному районі — ВИЗНАЧНЕ МІСЦЯ (POI)
+    // з пропсами: ринкова площа, машинний двір, стара площа, парк, сад…
     const instIds = pickInstitutions(p, rnd, hasNasa);
+    // локальна перевірка «чистих зон» (апрон космодрому і площа) — доступна
+    // раніше за повну версію inZones, яка з'являється в блоці пропсів
+    const inZonesEarly = (x, y) =>
+      (padBlock && x >= padBlock.x0 - 1 && x <= padBlock.x1 + 1 && y >= padBlock.y0 - 1 && y <= padBlock.y1 + 1) ||
+      (plazaBlock && x >= plazaBlock.x0 - 1 && x <= plazaBlock.x1 + 1 && y >= plazaBlock.y0 - 1 && y <= plazaBlock.y1 + 1);
     const instSlots = [];
-    if (plazaC) {
-      instSlots.push([bx - 5, by - 3], [bx + 4, by - 3], [bx - 5, by + 3], [bx + 4, by + 3], [bx - 1, by - 5], [bx - 1, by + 5]);
+    if (plazaC) instSlots.push([bx - 5, by - 3], [bx + 4, by - 3]);   // тільки 2 слоти на площі
+    const DISTRICT_ANGLES = { oldtown: -2.35, downtown: -0.78, industrial: 0.78, market: 2.35, core: -1.57 };
+    const districtAnchor = (district) => {
+      const r = district === 'core' ? 16 : 50;
+      const a = DISTRICT_ANGLES[district] !== undefined ? DISTRICT_ANGLES[district] : rnd() * Math.PI * 2;
+      return { x: Math.round(cx + Math.cos(a) * r), y: Math.round(cy + Math.sin(a) * r) };
+    };
+    // анкор-план розкидання: інституції отримують РІЗНІ райони
+    const instDistricts = ['oldtown', 'market', 'industrial', 'downtown', 'suburb', 'core', 'oldtown', 'market'];
+    // POI — визначні місця районів (телефон → МІСЦЯ, таксі, навігація)
+    this.pois = [];
+    const POI_DEFS = [
+      { d: 'market',    name: 'Ринкова площа',    desc: 'Під наметами — кристали з полів, тепличні фрукти й шум аукціонів. Центр торгівлі міста.', props: ['awning_r', 'crate2', 'bench_r', 'park_lamp'] },
+      { d: 'industrial',name: 'Машинний двір',    desc: 'Преси, конвеєри й парові труби. Тут лагодять гондоли вантажників і тестують нові сплави.', props: ['fmachine', 'fpipe_h', 'tank', 'crate3'] },
+      { d: 'oldtown',   name: 'Стара площа',      desc: 'Колонки перших колоністів і фонтан, що працює від геотермального ядра. Тихо і велично.', props: ['bcolumn', 'fountain', 'bench_r', 'tree_o'] },
+      { d: 'downtown',  name: 'Голо-променад',    desc: 'Голографічні вітрини корпорацій і вежі з вічним світлом. Місто показує, чим воно гордиться.', props: ['fscreen', 'bcolumn', 'bench_r'] },
+      { d: 'suburb',    name: 'Садовий парк',     desc: 'Гойдалки, фонтанчик і алея під каштанами. Найтихіше місце на планеті після настання ночі.', props: ['playground', 'bench_r', 'flowerbed', 'tree_park', 'park_lamp'] },
+      { d: 'farm',      name: 'Фермерський сад',  desc: 'Ряди дерев і кущів — гібриди під місцеве сонце. Дахи дач тут укриті сонячними листами.', props: ['tree_o2', 'bush', 'flowerbed', 'fence_park'] },
+    ];
+    const placePoiSpot = (ax, ay) => {
+      // шукаємо чисту пляму 3×3 (ґрунт, без доріг/гір/зайнятих тайлів)
+      for (let rr = 0; rr < 20; rr++) {
+        for (let tr = 0; tr < (rr ? 10 : 1); tr++) {
+          const a = rnd() * Math.PI * 2;
+          const x = Math.round(ax + Math.cos(a) * rr);
+          const y = Math.round(ay + Math.sin(a) * rr);
+          if (x < 4 || y < 4 || x >= MAP - 4 || y >= MAP - 4) continue;
+          if (inZonesEarly(x, y)) continue;
+          let free = true;
+          for (let ix = -1; ix <= 1 && free; ix++) for (let iy = -1; iy <= 1 && free; iy++) {
+            const i2 = (y + iy) * MAP + (x + ix);
+            if (tiles[i2] !== 0 || used.has((x + ix) + ':' + (y + iy))) free = false;
+          }
+          if (!free) continue;
+          return { x, y };
+        }
+      }
+      return null;
+    };
+    for (const def of POI_DEFS) {
+      const an = districtAnchor(def.d);
+      const spot = placePoiSpot(an.x, an.y);
+      if (!spot) continue;
+      clearArea(spot.x, spot.y, 1);
+      used.add(spot.x + ':' + spot.y);
+      this.buildings.push({ kind: 'poi', x: spot.x, y: spot.y, label: def.name.toUpperCase(), poiDesc: def.desc });
+      this.pois.push({ x: spot.x + 0.5, y: spot.y + 0.5, name: def.name, desc: def.desc, district: def.d });
+      // декор визначного місця: 3-5 пропсів навколо
+      const propsOk = def.props.filter(pr => PROPS.includes(pr));
+      const nP = 3 + Math.floor(rnd() * 3);
+      for (let i2 = 0; i2 < nP && propsOk.length; i2++) {
+        const ox2 = Math.round((rnd() - 0.5) * 4), oy2 = Math.round((rnd() - 0.5) * 4);
+        const px2 = spot.x + ox2, py2 = spot.y + oy2;
+        if (px2 < 2 || py2 < 2 || px2 >= MAP - 2 || py2 >= MAP - 2) continue;
+        if (used.has(px2 + ':' + py2) || tiles[py2 * MAP + px2] !== 0) continue;
+        used.add(px2 + ':' + py2);
+        const nm = propsOk[Math.floor(rnd() * propsOk.length)];
+        this.decor.push({ name: nm, x: px2 + 0.5, y: py2 + 0.5, s: nm.startsWith('tree_') ? 1.15 : 0.8 + rnd() * 0.25, treeTarget: nm.startsWith('tree_') ? 4.8 : null });
+      }
     }
     let slotIdx = 0;
+    let instIdx = 0;
     for (const iid of instIds) {
       const def = INSTITUTIONS[iid];
       let placed = false;
-      // 1) слоти на площі визначних місць
+      // 1) максимум 2 слоти на площі визначних місць
       while (!placed && slotIdx < instSlots.length) {
         const [sx3, sy3] = instSlots[slotIdx++];
         if (sx3 < 4 || sy3 < 4 || sx3 + 1 >= MAP - 4 || sy3 + 1 >= MAP - 4) continue;
@@ -602,15 +684,19 @@ export class IsoWorld {
         if (!free) continue;
         for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) used.add((sx3 + ix) + ':' + (sy3 + iy));
         this.buildings.push({ kind: 'institution', instId: iid, x: sx3, y: sy3, label: def.name, accent: def.accent, v: Math.floor(rnd() * 3) });
-        this.institutions.push({ instId: iid, x: sx3, y: sy3 });
+        this.institutions.push({ instId: iid, x: sx3, y: sy3, district: 'core' });
         placed = true;
       }
-      // 2) решта — у звичайних кварталах на чистому ґрунті
-      for (let tr = 0; tr < 120 && !placed; tr++) {
+      // 2) решта — БІЛЯ АНКОРІВ РАЙОНІВ (по одному-двох на район):
+      // інституції живуть у кварталах, а не юрбляться в центрі
+      const targetDistrict = instDistricts[instIdx % instDistricts.length];
+      instIdx++;
+      const an2 = districtAnchor(targetDistrict);
+      for (let tr = 0; tr < 90 && !placed; tr++) {
         const a = rnd() * Math.PI * 2;
-        const rr = 10 + rnd() * 36;
-        const x = Math.round(cx + Math.cos(a) * rr);
-        const y = Math.round(cy + Math.sin(a) * rr);
+        const rr = tr < 45 ? rnd() * 18 : 10 + rnd() * 40;   // спершу біля анкора, потім ширше
+        const x = Math.round((tr < 45 ? an2.x : cx) + Math.cos(a) * rr);
+        const y = Math.round((tr < 45 ? an2.y : cy) + Math.sin(a) * rr);
         if (x < 4 || y < 4 || x + 2 >= MAP - 4 || y + 2 >= MAP - 4) continue;
         // тільки чистий ґрунт: інституція не стоїть на тротуарі/дорозі
         let free = true;
@@ -621,7 +707,7 @@ export class IsoWorld {
         if (!free) continue;
         for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) used.add((x + ix) + ':' + (y + iy));
         this.buildings.push({ kind: 'institution', instId: iid, x, y, label: def.name, accent: def.accent, v: Math.floor(rnd() * 3) });
-        this.institutions.push({ instId: iid, x, y });
+        this.institutions.push({ instId: iid, x, y, district: targetDistrict });
         placed = true;
       }
     }
@@ -655,7 +741,8 @@ export class IsoWorld {
         const own = p.set.filter(c => BLD_POOLS[c]);
         if (own.length) pool = pool.concat(own);
       }
-      return pool.length ? pool : ['garage'];
+      // v19: страховий фолбек — тільки категорії, які Є в маніфесті/папці
+      return pool.length ? pool : Object.keys(BLD_POOLS);
     };
     const POOLS = {};
     for (const d of Object.keys(DISTRICT_POOLS)) POOLS[d] = poolFor(d);
@@ -708,9 +795,9 @@ export class IsoWorld {
     }
 
     const placeHouse = (cat, x, y, district, foot, _unused, fitK) => {
-      // v11: широкі приземкуваті спрайти (dacha2/dacha3) — тільки футпринт ≥4,
+      // v11: широкі приземкуваті спрайти — тільки футпринт ≥4,
       // інакше підміняємось вузькою дачею (будь-який будинок вищий за героя)
-      if (foot[0] < 4 && (cat === 'dacha2' || cat === 'dacha3')) cat = 'dacha1';
+      if (foot[0] < 4 && CAT_WIDE_DACHA.includes(cat) && !CAT_SMALL_NARROW.includes(cat)) cat = 'dacha1';
       // v4: футпринт задається планом кварталу, спрайт центрується по
       // футпринту й тягнеться по його ширині — будинки рівні, в один
       // калібр, дороги завжди лишаються видимими
@@ -1250,6 +1337,7 @@ export class IsoWorld {
     for (const b of this.buildings) {
       if (b.kind === 'institution') markSolid(b.x, b.y, 2, 2);
       else if (b.kind === 'terminal' || b.kind === 'shipyard' || b.kind === 'parts' || b.kind === 'beacon') markSolid(b.x, b.y, 2, 1);
+      else if (b.kind === 'poi') markSolid(b.x, b.y, 1, 1);
       // космодром прохідний — стартовий майданчик
     }
     this.solid = solid;
@@ -1270,8 +1358,10 @@ export class IsoWorld {
       }
     }
 
-    // перехожі (натовп) — місто живе: v14 ×2 місто = вдвічі більший натовп;
-    // третина біля центру, частина на площі, частина по всих кварталах
+    // перехожі (натовп) — місто живе: v14 ×2 місто = вдвічі більший натовп
+    // v19: РОЗПОДІЛ ПО ВСЬОМУ МІСТУ — більше не юрбляться в центрі:
+    // 15% центр, 10% площа, решта — рівномірно по кварталах УСІХ районів
+    // (у кожного свій «дім» і радіус гуляння — ходять туди-сюди весь день)
     const nWalkers = 140 + Math.floor(rnd() * 60);
     const walkOk = (x, y) => {
       const xi = Math.floor(x), yi = Math.floor(y);
@@ -1279,18 +1369,18 @@ export class IsoWorld {
       const tt = tiles[yi * MAP + xi];
       return (tt === 0 || tt === 4) && !solid[yi * MAP + xi];
     };
-    const cityBlocks = blocks.filter(b => !b.zone && Math.hypot((b.x0 + b.x1) / 2 - cx, (b.y0 + b.y1) / 2 - cy) <= CITY_R);
+    const cityBlocksAll = blocks.filter(b => !b.zone && Math.hypot((b.x0 + b.x1) / 2 - cx, (b.y0 + b.y1) / 2 - cy) <= CITY_R + 60);
     for (let i = 0; i < nWalkers; i++) {
       const role = CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)];
       let ax2, ay2, spread;
       const roll = rnd();
-      if (roll < 0.35) { ax2 = cx; ay2 = cy; spread = 34; }               // центр
-      else if (roll < 0.6 && plazaC) { ax2 = plazaC.x; ay2 = plazaC.y; spread = 24; }  // площа
+      if (roll < 0.15) { ax2 = cx; ay2 = cy; spread = 30; }              // центр (менше)
+      else if (roll < 0.25 && plazaC) { ax2 = plazaC.x; ay2 = plazaC.y; spread = 18; }  // площа
       else {
-        const wb = cityBlocks.length ? cityBlocks[Math.floor(rnd() * cityBlocks.length)] : null;
-        ax2 = wb ? (wb.x0 + wb.x1) / 2 : cx;                              // по кварталах
+        const wb = cityBlocksAll.length ? cityBlocksAll[Math.floor(rnd() * cityBlocksAll.length)] : null;
+        ax2 = wb ? (wb.x0 + wb.x1) / 2 : cx;                              // по ВСІХ кварталах
         ay2 = wb ? (wb.y0 + wb.y1) / 2 : cy;
-        spread = 10;
+        spread = 12;
       }
       let wx = ax2 - spread + rnd() * spread * 2, wy = ay2 - spread + rnd() * spread * 2;
       for (let tr = 0; tr < 14 && !walkOk(wx, wy); tr++) {
@@ -1301,6 +1391,9 @@ export class IsoWorld {
         kind: 'walker', name: '', char: charForRoles(role.id),
         x: wx, y: wy,
         walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
+        homeX: wx, homeY: wy,                        // свій район гуляння
+        roamR: 10 + rnd() * 22,                      // радіус 10-32 тайли від дому
+        district: districtAt(wx, wy),
         tint: p.faction === 'Пірати Пустоти' ? '#e8a8a0' : (rnd() < 0.12 ? NATION_TINT[p.faction] || null : null),
       });
     }
@@ -1389,6 +1482,92 @@ export class IsoWorld {
       });
     }
 
+    // ---------- v19: БАНДИ В МІСТІ ----------
+    // 1-2 банди по 3-4 бійці (виглядають як герой, але в іншому кольорі).
+    // Тримаються своїх кварталів (промзона/ринок/старe місто), нападають
+    // при наближенні. Відбиватись можна ВОГНЕМ (Пробіл/F) або МЕЧЕМ [G].
+    const gangColors = ['#ff5a4e', '#e8744e', '#c94e8a', '#ff9a5a'];
+    const gangNames = ['«Ржаві Клешні»', '«Пустотні Брати»', '«Сірий Ринок»', '«Кислотні»'];
+    const nGangs = 1 + (p.danger >= 3 ? 1 : 0) + (rnd() < 0.35 ? 1 : 0);
+    for (let g = 0; g < nGangs; g++) {
+      let gx = 0, gy = 0, gok = false;
+      for (let tr = 0; tr < 60 && !gok; tr++) {
+        // банди живуть у районах подалі від космодрому
+        const dd = ['industrial', 'market', 'oldtown', 'farm'][Math.floor(rnd() * 4)];
+        const an = districtAnchor(dd);
+        gx = Math.round(an.x + (rnd() - 0.5) * 26);
+        gy = Math.round(an.y + (rnd() - 0.5) * 26);
+        const t2 = tiles[gy * MAP + gx];
+        if ((t2 === 0 || t2 === 4) && !solid[gy * MAP + gx] &&
+            Math.hypot(gx - px, gy - py) > 26 && Math.hypot(gx - cx, gy - cy) > 26) gok = true;
+      }
+      if (!gok) continue;
+      const members = 3 + Math.floor(rnd() * 2);   // 3-4 бійці
+      for (let m = 0; m < members; m++) {
+        let mx2 = gx, my2 = gy, mok = false;
+        for (let tr = 0; tr < 12 && !mok; tr++) {
+          mx2 = gx + Math.round((rnd() - 0.5) * 8); my2 = gy + Math.round((rnd() - 0.5) * 8);
+          if (mx2 < 2 || my2 < 2 || mx2 >= MAP - 2 || my2 >= MAP - 2) continue;
+          const t2 = tiles[my2 * MAP + mx2];
+          if ((t2 === 0 || t2 === 3 || t2 === 4) && !solid[my2 * MAP + mx2]) mok = true;
+        }
+        if (!mok) continue;
+        this.gangs.push({
+          kind: 'gang', x: mx2 + 0.5, y: my2 + 0.5,
+          hp: 45 + p.danger * 15, hpMax: 45 + p.danger * 15,
+          dmg: 7 + p.danger * 2, speed: 2.5,
+          aggro: 7.5, atkCd: 0,
+          wanderT: rnd() * 3, vx: 0, vy: 0, walkT: rnd() * 4, dir: 'F',
+          homeX: mx2 + 0.5, homeY: my2 + 0.5,
+          color: gangColors[(g + m) % gangColors.length],
+          gangName: gangNames[g % gangNames.length],
+          aggroed: false, flash: 0, dead: false,
+        });
+      }
+    }
+
+    // ---------- v19: КАПІТАН ХОВАЄТЬСЯ В МІСТІ ----------
+    // На планетах із Вратами (маяк) живе капітан-розповідач: він НЕ біля
+    // космодрому, а гуляє своїм районом. Його треба знайти — розпитувати
+    // перехожих [E]. Він розповідає про Врата й позначає маяк у телефоні.
+    this.captain = null;
+    if (p.beacon) {
+      const capNames = ['Капітан Орлик', 'Капітан Вельт', 'Капітан Сойка', 'Капітан Рут', 'Капітан Гайворон'];
+      const capName = capNames[Math.floor(rnd() * capNames.length)];
+      let cxd = 0, cyd = 0, cok = false;
+      for (let tr = 0; tr < 60 && !cok; tr++) {
+        const dd = ['oldtown', 'market', 'suburb', 'downtown', 'industrial'][Math.floor(rnd() * 5)];
+        const an = districtAnchor(dd);
+        cxd = Math.round(an.x + (rnd() - 0.5) * 22);
+        cyd = Math.round(an.y + (rnd() - 0.5) * 22);
+        const t2 = tiles[cyd * MAP + cxd];
+        if ((t2 === 0 || t2 === 4) && !solid[cyd * MAP + cxd] &&
+            Math.hypot(cxd - px, cyd - py) > 30) cok = true;
+      }
+      if (!cok) { cxd = cx + 40; cyd = cy - 40; }
+      this.captain = {
+        kind: 'captain', name: capName, x: cxd + 0.5, y: cyd + 0.5,
+        walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
+        homeX: cxd + 0.5, homeY: cyd + 0.5, roamR: 16,
+        color: '#ffd76e', district: districtAt(cxd, cyd),
+        poiHint: this.pois.length ? this.pois[Math.floor(rnd() * this.pois.length)].name : 'площу з маяком',
+      };
+      this.npcs.push(this.captain);
+    }
+
+    // ---------- v19: АМБІЄНТНІ ДРОНИ МІСТА (цікавість, не вороги) ----------
+    // 4-6 цивільних дронів кружляють над кварталами — живий трафік над дахами
+    const nDrones = 4 + Math.floor(rnd() * 3);
+    for (let d = 0; d < nDrones; d++) {
+      const a2 = rnd() * Math.PI * 2;
+      const rr2 = 12 + rnd() * 60;
+      this.drones.push({
+        x: cx + Math.cos(a2) * rr2, y: cy + Math.sin(a2) * rr2,
+        ang: rnd() * Math.PI * 2, spin: (rnd() < 0.5 ? 1 : -1) * (0.25 + rnd() * 0.4),
+        orbR: 6 + rnd() * 14, bob: rnd() * 6, speed: 0.5 + rnd() * 0.5,
+      });
+    }
+
     // спавн рейнджера — на апроні космодрому, на вільному тайлі
     const spawnSpots = [[1.6, 1.8], [-1.6, 1.8], [1.6, -1.8], [-1.6, -1.8], [2.6, 0.6], [-2.6, 0.6], [0.6, 2.6], [0.6, -2.6]];
     let spawnSet = false;
@@ -1415,8 +1594,8 @@ export class IsoWorld {
     this.bakeGround();
 
     const qN = this.houses.filter(h => h.quest).length;
-    toast(`${p.name} · ${p.station} — МЕГАМІСТО ×2: ядро-даунтаун, панельні квартали, садове передмістя · нео-локацій квестів: ${qN} · космодром і площа — окремі райони`, 4200);
-    this.hintOnce('city_v3', 'ПІДКАЗКА: космодром — окремий бетонний апрон; площа з маяком і інституціями — навпроти. Будинки з підсвіченими дверима відчиняються [E].');
+    toast(`${p.name} · ${p.station} — місто: ядро-даунтаун, панельні квартали, садове передмістя · POI у кожному районі · нео-квест-локацій: ${qN}`, 4200);
+    this.hintOnce('city_v19', 'МІСТО: інституції та визначні місця розкидані по районах — дивись ТЕЛЕФОН [P] → МІСЦЯ (прокладає маршрут стрілкою). Вночі темніє — увімкни ФОНАРИК [L]. У промзоні й на ринках бувають банди — МЕЧ [G] або ВОГОНЬ [Пробіл].');
     save();
   }
 
@@ -1661,7 +1840,9 @@ export class IsoWorld {
       return;
     }
 
-    if (!frozen) {
+    // v19: під час поїздки таксі рух гравця вимкнено — веде таксист
+    const riding = !!(this.taxi && this.taxi.st === 'riding');
+    if (!frozen && !riding) {
       let dx = 0, dy = 0;
       if (this.keys['KeyW'] || this.keys['ArrowUp']) dy -= 1;
       if (this.keys['KeyS'] || this.keys['ArrowDown']) dy += 1;
@@ -1686,6 +1867,9 @@ export class IsoWorld {
       this.fireCd -= dt;
       if ((this.keys['Space'] || this.keys['KeyF'] || TouchState.fire) && this.fireCd <= 0) this.tryFire();
       if (this.keys['KeyX']) { this.keys['KeyX'] = false; useMedkit(); }
+      // v19: меч [G] — зближений бій проти банд (і дронів)
+      if (this.keys['KeyG']) { this.keys['KeyG'] = false; this.trySword(); }
+      if (TouchState.sword) { TouchState.sword = false; this.trySword(); }
       if (TouchState.interact) { TouchState.interact = false; this.tryInteract(); }
       this.hurtCd -= dt;
       const tile = this.tileAt(this.player.x, this.player.y);
@@ -1697,25 +1881,42 @@ export class IsoWorld {
       }
     }
 
-    // ---------- ПЕРЕХОЖІ ----------
+    // ---------- ПЕРЕХОЖІ / КАПІТАН (v19: ходять своїм районом, не скупчуються) ----------
     for (const n of this.npcs) {
-      if (n.kind !== 'walker') continue;
+      if (n.kind !== 'walker' && n.kind !== 'captain') continue;
+      const roam = n.kind === 'captain' ? (n.roamR || 16) : (n.roamR || 24);
       n.walkT += dt * (Math.hypot(n.vx, n.vy) > 0.05 ? 4.5 : 1.2);
       n.wanderT -= dt;
       if (n.wanderT <= 0) {
         n.wanderT = 1.6 + Math.random() * 2.8;
         const a = Math.random() * Math.PI * 2;
-        const go = Math.random() < 0.75;
-        n.vx = go ? Math.cos(a) * 0.55 : 0;
-        n.vy = go ? Math.sin(a) * 0.55 : 0;
+        // 80% часу гуляють, 20% стоять (балачки/вітрини)
+        const go = Math.random() < 0.8;
+        const spd = n.kind === 'captain' ? 0.5 : 0.62;
+        n.vx = go ? Math.cos(a) * spd : 0;
+        n.vy = go ? Math.sin(a) * spd : 0;
+        // тягнуться додому, якщо забрели за радіус району
+        const dh = Math.hypot(n.x - n.homeX, n.y - n.homeY);
+        if (dh > roam && go) {
+          n.vx = ((n.homeX - n.x) / dh) * spd;
+          n.vy = ((n.homeY - n.y) / dh) * spd;
+        }
       }
       if (n.vx || n.vy) {
-        const sp = 1.15 * dt;
-        const nx = n.x + n.vx * sp, ny = n.y + n.vy * sp;
+        const sp = 1.2 * dt;
+        let nx = n.x + n.vx * sp, ny = n.y + n.vy * sp;
+        // легке розштовхування — перехожі не зливаються в одну точку
+        for (const o of this.npcs) {
+          if (o === n || o.kind !== 'walker' && o.kind !== 'captain') continue;
+          const ddx = n.x - o.x, ddy = n.y - o.y;
+          const dd2 = ddx * ddx + ddy * ddy;
+          if (dd2 > 0.0001 && dd2 < 0.5) { nx += ddx * 0.35 * dt; ny += ddy * 0.35 * dt; }
+        }
         const t = this.tileAt(nx, ny);
         const si = Math.floor(ny) * MAP + Math.floor(nx);
-        // v8: перехожі НЕ виходять на проїжу частину — тільки ґрунт і тротуар
-        if ((t === 0 || t === 4) && !(this.solid && this.solid[si]) && Math.abs(nx - this.cx) < 40 && Math.abs(ny - this.cy) < 40) {
+        // v8: перехожі НЕ виходять на проїжу частину — тільки ґрунт і тротуар;
+        // v19: межа гуляння — свій район (roamR від дому), не 40 тайлів від центру
+        if ((t === 0 || t === 4) && !(this.solid && this.solid[si])) {
           n.x = nx; n.y = ny;
         } else { n.wanderT = 0; }
         const vert = n.vx + n.vy, horiz = n.vx - n.vy;
@@ -1753,17 +1954,78 @@ export class IsoWorld {
       }
     }
 
-    // ---------- ТУРЕЛІ: оборона міста ----------
+    // ---------- v19: ТАКСІ (виклик телефону → приїзд → посадка [E] → поїздка) ----------
+    this.updateTaxi(dt, frozen);
+
+    // ---------- v19: БАНДИ (штурмовики міста) ----------
+    for (const gm of this.gangs) {
+      if (gm.dead) continue;
+      gm.atkCd -= dt;
+      gm.flash = Math.max(0, gm.flash - dt);
+      const pd = Math.hypot(this.player.x - gm.x, this.player.y - gm.y);
+      if (!frozen && !(this.taxi && this.taxi.st === 'riding') && pd < gm.aggro) {
+        if (!gm.aggroed) {
+          gm.aggroed = true;
+          toast(`БАНДА ${gm.gangName} НАПАДАЄ! МЕЧ [G] або ВОГОНЬ [Пробіл]`, 3600, 'bad');
+        }
+        const ux = (this.player.x - gm.x) / (pd || 1);
+        const uy = (this.player.y - gm.y) / (pd || 1);
+        const sp = gm.speed * dt;
+        const nx = gm.x + ux * sp, ny = gm.y + uy * sp;
+        if (!this.blocked(nx, gm.y)) gm.x = nx;
+        if (!this.blocked(gm.x, ny)) gm.y = ny;
+        gm.walkT += dt * 7;
+        const vert = ux + uy, horiz = ux - uy;
+        gm.dir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
+        if (pd < 1.05 && gm.atkCd <= 0) {
+          gm.atkCd = 0.95;
+          G.player.hp -= gm.dmg;
+          this.player.flash = 0.3;
+          if (G.player.hp <= 0) this.playerDown();
+        }
+      } else {
+        // тримаються своєї зони: гуляють коло «дому» банди
+        gm.wanderT -= dt;
+        if (gm.wanderT <= 0) {
+          gm.wanderT = 2 + Math.random() * 3;
+          const a = Math.random() * Math.PI * 2;
+          gm.vx = Math.cos(a) * 0.4;
+          gm.vy = Math.sin(a) * 0.4;
+        }
+        if (gm.vx || gm.vy) {
+          const sp = gm.speed * 0.45 * dt;
+          const nx = gm.x + gm.vx * sp, ny = gm.y + gm.vy * sp;
+          if (!this.blocked(nx, gm.y) && Math.hypot(nx - gm.homeX, ny - gm.homeY) < 9) gm.x = nx;
+          if (!this.blocked(gm.x, ny) && Math.hypot(gm.x - gm.homeX, ny - gm.homeY) < 9) gm.y = ny;
+          gm.walkT += dt * 3;
+        }
+      }
+    }
+
+    // ---------- v19: АМБІЄНТНІ ДРОНИ МІСТА ----------
+    // кружляють навколо базової точки над кварталами (живий трафік над дахами)
+    for (const d of this.drones) {
+      if (d.baseX === undefined) { d.baseX = d.x; d.baseY = d.y; }
+      d.ang += d.spin * dt;
+      d.x = d.baseX + Math.cos(d.ang) * d.orbR;
+      d.y = d.baseY + Math.sin(d.ang) * d.orbR * 0.7;
+    }
+
+    // ---------- ТУРЕЛІ: оборона міста (v19: теж б'є бандитів) ----------
     for (const t of this.turrets) {
       if (t.broken) continue;
       t.cd -= dt;
       if (t.cd <= 0) {
         let best = null, bd = Infinity;
-        for (const e of this.enemies) {
-          if (e.dead) continue;
-          const d = Math.hypot(e.x - t.x, e.y - t.y);
-          if (d < 7.5 && d < bd) { bd = d; best = e; }
-        }
+        const scan = (list) => {
+          for (const e of list) {
+            if (e.dead) continue;
+            const d = Math.hypot(e.x - t.x, e.y - t.y);
+            if (d < 7.5 && d < bd) { bd = d; best = e; }
+          }
+        };
+        scan(this.enemies);
+        scan(this.gangs);
         if (best) {
           t.cd = 1.1;
           best.hp -= 16;
@@ -1835,17 +2097,23 @@ export class IsoWorld {
       return;
     }
     let best = null, bd = Infinity;
-    for (const e of this.enemies) {
-      if (e.dead) continue;
-      const d = Math.hypot(this.player.x - e.x, this.player.y - e.y);
-      if (d < bd) { bd = d; best = e; }
-    }
+    const aimScan = (list) => {
+      for (const e of list) {
+        if (e.dead) continue;
+        const d = Math.hypot(this.player.x - e.x, this.player.y - e.y);
+        if (d < bd) { bd = d; best = e; }
+      }
+    };
+    aimScan(this.enemies);
+    aimScan(this.gangs);
     this.fireCd = 0.45;
     if (!best || bd > w.range) {
       G.ammo[G.weapons.equipped]--;
       return;
     }
     G.ammo[G.weapons.equipped]--;
+    // видимий трасер влучання (v19: стрільба в місті виглядає як постріл)
+    this.tracers.push({ x1: this.player.x, y1: this.player.y, x2: best.x, y2: best.y, t: 0.12 });
     if (Math.random() <= w.acc) {
       best.hp -= Math.round(w.dmg * (0.9 + Math.random() * 0.2));
       best.flash = 0.18;
@@ -1853,9 +2121,53 @@ export class IsoWorld {
     }
   }
 
+  // v19: МЕЧ — замах у ближньому бою (проти банд і дронів)
+  trySword() {
+    if (this.swordCd > 0 || this.interior) return;
+    this.swordCd = 0.55;
+    this.swing = 0.22;
+    const reach = 1.65;
+    const dmgSword = 26;
+    let hit = 0;
+    const swingScan = (list, kind) => {
+      for (const e of list) {
+        if (e.dead) continue;
+        const d = Math.hypot(this.player.x - e.x, this.player.y - e.y);
+        if (d > reach) continue;
+        e.hp -= Math.round(dmgSword * (0.85 + Math.random() * 0.3));
+        e.flash = 0.2;
+        hit++;
+        if (e.hp <= 0) this.killEnemy(e);
+      }
+    };
+    swingScan(this.gangs);
+    swingScan(this.enemies);
+    if (hit > 0) toast(`УДАР МЕЧЕМ: влучань ${hit}`, 1400, 'good');
+  }
+
   killEnemy(e, byTurret = false) {
     e.dead = true;
     const p = this.planet;
+    // v19: бандит — своя нагорода/дроп/тост
+    if (e.kind === 'gang') {
+      const coins = 45 + Math.floor(Math.random() * 45) + p.danger * 6;
+      G.player.credits += coins;
+      G.kills.total++;
+      G.kills.byPlanet[p.id] = (G.kills.byPlanet[p.id] || 0) + 1;
+      const qs = cityQuestsOf(p.id);
+      for (const key of Object.keys(qs)) {
+        const st = qs[key];
+        if (st.type === 'kill' && st.state === 'active' && st.progress < st.need) st.progress++;
+      }
+      questProgress('sq_mord', 1);
+      if (!byTurret) addXp(18 + p.danger * 5);
+      const roll2 = Math.random();
+      if (roll2 < 0.4) addInv('metal', 1);
+      else if (roll2 < 0.6) addInv('medkit', 1);
+      toast(`БАНДИТ ${e.gangName} ЗНЕЗБРОЄНО — +${coins} монет`, 2400, 'good');
+      save();
+      return;
+    }
     const coins = 15 + Math.floor(Math.random() * 25) + p.danger * 8;
     G.player.credits += coins;
     G.kills.total++;
@@ -1902,8 +2214,16 @@ export class IsoWorld {
       cand.push({ type: 'neoquest', obj: h, d: Math.hypot(px - hcx, py - hcy) - (h.fw || 2) / 2 });
     }
     for (const n of this.npcs) {
-      if (n.kind === 'walker') continue;
+      // v19: перехожі ТЕЖ розмовляють — ними розпитують про капітана/місто
+      if (n.kind === 'walker' || n.kind === 'captain' || n.kind === 'citizen') {
+        cand.push({ type: 'npc', obj: n, d: Math.hypot(px - n.x, py - n.y) });
+        continue;
+      }
       cand.push({ type: 'npc', obj: n, d: Math.hypot(px - n.x, py - n.y) });
+    }
+    // v19: таксі, що чекає на посадку
+    if (this.taxi && this.taxi.st === 'waiting' && this.taxi.car) {
+      cand.push({ type: 'taxi', obj: this.taxi, d: Math.hypot(px - this.taxi.car.x, py - this.taxi.car.y) });
     }
     for (const t of this.turrets) {
       if (t.broken) cand.push({ type: 'turret', obj: t, d: Math.hypot(px - t.x, py - t.y) });
@@ -1924,6 +2244,7 @@ export class IsoWorld {
       const b = near.obj;
       if (b.kind === 'pad') prompt(`<span class="pk">E</span> ЗЛІТ — ПОВЕРНУТИСЬ У КОСМОС`);
       else if (b.kind === 'institution') prompt(`<span class="pk">E</span> УВІЙТИ · ${b.label.toUpperCase()}`);
+      else if (b.kind === 'poi') prompt(`<span class="pk">E</span> ОГЛЯНУТИ · ${b.label}`);
       else if (b.kind === 'terminal') prompt(`<span class="pk">E</span> ТОРГОВИЙ ТЕРМІНАЛ`);
       else if (b.kind === 'shipyard') prompt(`<span class="pk">E</span> ШИП'ЯРД — КУПИТИ КОРАБЕЛЬ`);
       else if (b.kind === 'parts') prompt(`<span class="pk">E</span> КРАМНИЦЯ ЗАПЧАСТИН`);
@@ -1935,8 +2256,12 @@ export class IsoWorld {
       if (n.kind === 'chief') prompt(`<span class="pk">E</span> Доповісти · ${n.name}`);
       else if (n.kind === 'passenger') prompt(`<span class="pk">E</span> Пасажир ${n.name} → ${planetById(n.target)?.name || '???'}`);
       else if (n.kind === 'nasa') prompt(`<span class="pk">E</span> Агентка НАСА · розмова`);
+      else if (n.kind === 'captain') prompt(`<span class="pk">E</span> Капітан ${n.name.replace('Капітан ', '')} · розмова`);
       else if (n.kind === 'citizen') prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
+      else if (n.kind === 'walker') prompt(`<span class="pk">E</span> РОЗПИТАТИ перехожого`);
       else prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
+    } else if (near.type === 'taxi') {
+      prompt(`<span class="pk">E</span> СІСТИ В ТАКСІ → ${near.obj.dest.name.toUpperCase()} (${near.obj.cost} монет)`);
     } else if (near.type === 'turret') {
       prompt(`<span class="pk">E</span> РЕМОНТ ТУРЕЛІ · 2 метали`);
     } else if (near.type === 'node') {
@@ -2016,6 +2341,24 @@ export class IsoWorld {
     if (near.type === 'building') {
       const b = near.obj;
       if (b.kind === 'institution') { this.enterInterior(b); return; }
+      if (b.kind === 'poi') {
+        // визначне місце району — історія міста + разова нагорода
+        if (!G.flags) G.flags = {};
+        const fk = 'poi_' + this.planet.id + '_' + b.x + '_' + b.y;
+        if (!G.flags[fk]) {
+          G.flags[fk] = true;
+          addXp(15);
+          gain({ coins: 60 });
+          toast('ВИЗНАЧНЕ МІСЦЯ ОГЛЯНУТО · +15 досвіду · +60 монет', 3000, 'good');
+          save();
+        }
+        Bus.emit('dialog', {
+          title: b.label,
+          text: (b.poiDesc || 'Одне з визначних місць міста.') + '\n\nТакі місця внесені у ваш телефон (МІСЦЯ) — до них можна викликати таксі.',
+          actions: [{ label: 'Красиво', act: 'close' }],
+        });
+        return;
+      }
       if (b.kind === 'pad') {
         Bus.emit('dialog', {
           title: 'Космодром',
@@ -2054,6 +2397,10 @@ export class IsoWorld {
       if (n.kind === 'chief') {
         const res = interactMain(p.id, 'chief');
         Bus.emit('dialog', res || chiefDialog(p.id));
+      } else if (n.kind === 'captain') {
+        this.captainDialog(n);
+      } else if (n.kind === 'walker') {
+        this.walkerDialog(n);
       } else if (n.kind === 'quest') {
         const res = sideDialog(p.id);
         if (res) Bus.emit('dialog', res);
@@ -2080,6 +2427,27 @@ export class IsoWorld {
       } else if (n.kind === 'citizen') {
         this.citizenDialog(p, n);
       }
+    } else if (near.type === 'taxi') {
+      // v19: посадка в таксі — оплата при посадці, далі таксист везе сам
+      const tx = near.obj;
+      if (G.player.credits < tx.cost) {
+        Bus.emit('dialog', {
+          title: 'Таксі · оплата',
+          text: `Поїздка до «${tx.dest.name}» коштує ${tx.cost} монет, але у вас тільки ${G.player.credits}. Заробіть на торгівлі/квестах — або скасуйте виклик у телефоні.`,
+          actions: [{ label: 'Гаразд', act: 'close' }],
+        });
+        return;
+      }
+      G.player.credits -= tx.cost;
+      // фаза 2: шлях від місця посадки до цілі
+      const fromT = this.nearestRoadTile(tx.car.x, tx.car.y, 4) || tx.destT;
+      tx.car.path = this.roadPath(fromT.x, fromT.y, tx.destT.x, tx.destT.y) || tx.car.path;
+      tx.car.pi = 0;
+      tx.st = 'riding';
+      tx.paid = true;
+      toast(`ТАКСІ: вирушили до «${tx.dest.name}» · −${tx.cost} монет. Можна розглядати місто з вікна`, 4200, 'good');
+      Bus.emit('state-changed');
+      save();
     } else if (near.type === 'turret') {
       const t = near.obj;
       if (invCount('metal') >= 2) {
@@ -2102,6 +2470,195 @@ export class IsoWorld {
       nd.amount -= got;
       addXp(3);
       if (got > 0) toast(`ЗІБРАНО: ${GOODS[nd.good].name} +${got}`, 2000, 'good');
+    }
+  }
+
+  // ================= v19: КАПІТАН (живе в місті — його треба знайти) =================
+  captainDialog(n) {
+    const p = this.planet;
+    if (!G.flags) G.flags = {};
+    const fk = 'cap_' + p.id;
+    const first = !G.flags[fk];
+    G.flags[fk] = true;
+    const gate = p.beacon || 'Штаб-термінал';
+    const stage = mainStage();
+    const storyText = `Капітан ${n.name.replace('Капітан ', '')} постукує по панелі сканера і всміхається:
+
+«Врата — це двері, які пам'ятають всіх, хто крізь них проходив. ${gate} на цій планеті живий: він гуде під ґрунтом, якщо прикласти долоню. Сканування [E] біля врат зніме відбиток — і Зоряний Ключ ваш.»
+
+«Шукайте ${gate} на плані міста — я позначив його у вашому телефоні. А якщо місто нове для вас — викличте таксі в розділі ТАКСІ, водії тут знають кожен кут.»` +
+      (stage && stage.target === p.id ? `\n\nПоточна глава: «${stage.title}» — ${stage.desc}` : '');
+    if (first) {
+      addXp(30);
+      gain({ coins: 120 });
+      toast(`КАПІТАНА ЗНАЙДЕНО · маяк ${gate} позначено в телефоні · +30 досвіду · +120 монет`, 5000, 'good');
+      this.hintOnce('cap_' + p.id, 'Капітан розповів про Врата. Відкрийте ТЕЛЕФОН [P] → МІСЦЯ і натисніть «МАРШРУТ» біля маяка — стрілка на екрані покаже дорогу.');
+      save(); Bus.emit('state-changed');
+    }
+    Bus.emit('dialog', {
+      title: `${n.name} · капітан далекого льоту`,
+      text: storyText,
+      actions: [{ label: 'Дякую, капітане', act: 'close' }],
+    });
+  }
+
+  // ================= v19: ПЕРЕХОЖИЙ (підказки, де ховається капітан) =================
+  walkerDialog(n) {
+    const p = this.planet;
+    if (!G.flags) G.flags = {};
+    const cap = this.captain;
+    // містяни знають район капітана: перша розмова дає район, друга — орієнтир
+    const asked = G.flags['capask_' + p.id] || 0;
+    const questActive = !!p.beacon && !G.flags['cap_' + p.id];
+    let hint = '';
+    if (questActive && cap) {
+      G.flags['capask_' + p.id] = asked + 1;
+      const dn = DISTRICT_NAMES[cap.district] || 'центрі';
+      if (asked === 0) {
+        hint = `\n\nРозпитати про капітана? О, його тут кожен знає. Капітан ${cap.name.replace('Капітан ', '')} живе в ${dn} — ходить там щодня, то в крамницю, то на прогулянку. Йдіть туди й розпитайте ще когось, якщо не впізнаєте в обличчя.`;
+      } else if (asked === 1) {
+        hint = `\n\nКапітан? Тільки що бачила його в ${dn}, десь біля ${cap.poiHint}. Зверніть увагу: у нього характерна капітанська форма — не сплутаєте. І бережіть гаманець у тих кварталах, там бувають півпідпільні банди.`;
+      } else {
+        hint = `\n\nКапітан ${cap.name.replace('Капітан ', '')} гуляє в ${dn}. Орієнтир — ${cap.poiHint}. Дальше самі — я на роботу спізнююсь. (Капітанів позначено у вашому телефоні → МІСТО.)`;
+      }
+    }
+    const line = SMALL_TALK[Math.floor(Math.random() * SMALL_TALK.length)];
+    Bus.emit('dialog', {
+      title: 'Перехожий · ' + (CITIZEN_ROLES.find(r => r.chars.includes(n.char))?.label || 'мешканець'),
+      text: `«${line}»${hint}`,
+      actions: [{ label: 'Дякую', act: 'close' }],
+    });
+  }
+
+  // ================= v19: ТАКСІ =================
+  // roadPath — пошук шляху по доріжках (BFS) від тайла до тайла
+  roadPath(sx, sy, tx, ty) {
+    const MAP2 = MAP;
+    const key = (x, y) => y * MAP2 + x;
+    if (this.tileAt(sx, sy) !== 3 || this.tileAt(tx, ty) !== 3) return null;
+    const prev = new Int32Array(MAP2 * MAP2).fill(-1);
+    const q = [key(sx, sy)];
+    prev[key(sx, sy)] = key(sx, sy);
+    let head = 0;
+    while (head < q.length) {
+      const cur = q[head++];
+      if (cur === key(tx, ty)) break;
+      const cx2 = cur % MAP2, cy2 = (cur / MAP2) | 0;
+      for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = cx2 + ox, ny = cy2 + oy;
+        if (nx < 0 || ny < 0 || nx >= MAP2 || ny >= MAP2) continue;
+        const k2 = key(nx, ny);
+        if (prev[k2] !== -1) continue;
+        if (this.tiles[k2] !== 3) continue;
+        prev[k2] = cur;
+        q.push(k2);
+      }
+    }
+    if (prev[key(tx, ty)] === -1) return null;
+    const path = [];
+    let cur = key(tx, ty);
+    while (cur !== key(sx, sy)) {
+      path.push({ x: (cur % MAP2) + 0.5, y: ((cur / MAP2) | 0) + 0.5 });
+      cur = prev[cur];
+    }
+    path.reverse();
+    return path;
+  }
+
+  // найближчий дорожній тайл до точки (спіраль до maxR тайлів)
+  nearestRoadTile(x, y, maxR = 14) {
+    const xi = Math.floor(x), yi = Math.floor(y);
+    for (let rr = 0; rr < maxR; rr++) {
+      for (let dx = -rr; dx <= rr; dx++) for (let dy = -rr; dy <= rr; dy++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== rr) continue;
+        const nx = xi + dx, ny = yi + dy;
+        if (nx < 1 || ny < 1 || nx >= MAP - 1 || ny >= MAP - 1) continue;
+        if (this.tiles[ny * MAP + nx] === 3) return { x: nx, y: ny };
+      }
+    }
+    return null;
+  }
+
+  callTaxi(dest) {
+    // dest = { x, y, name } — точка призначення (в тайлах)
+    if (this.taxi && this.taxi.st !== 'done') { toast('ТАКСІ вже в дорозі — дочекайтеся поїздки', 2600, 'warn'); return false; }
+    const dist = Math.hypot(this.player.x - dest.x, this.player.y - dest.y);
+    const cost = Math.max(20, Math.round(18 + dist * 1.35));
+    if (G.player.credits < cost) {
+      toast(`ТАКСІ до «${dest.name}» коштує ${cost} монет — не вистачає. Скасуйте або заробіть більше`, 3600, 'warn');
+      return false;
+    }
+    // Фаза 1: машина їде від спавну до НАЙБЛИЖЧОГО дорожнього тайла
+    // біля гравця (пункт посадки). Фаза 2 (після посадки) — до цілі.
+    const spawnT = this.nearestRoadTile(this.player.x, this.player.y);
+    const pickupT = this.nearestRoadTile(this.player.x, this.player.y, 3) || spawnT;
+    const destT = this.nearestRoadTile(dest.x, dest.y);
+    if (!spawnT || !destT) { toast('ТАКСІ: сюди не проїдете — немає дороги. Оберіть інше місце', 3200, 'warn'); return false; }
+    const path = this.roadPath(spawnT.x, spawnT.y, pickupT.x, pickupT.y) || [{ x: spawnT.x + 0.5, y: spawnT.y + 0.5 }];
+    const car = {
+      x: spawnT.x + 0.5, y: spawnT.y + 0.5,
+      dx: 0, dy: 0, speed: 4.2,
+      model: 'taxi', variant: 0, damaged: false, waitT: 0, parked: false,
+      path, pi: 0,
+    };
+    this.taxi = { st: 'arriving', car, dest, destT, cost, paid: false };
+    toast(`ТАКСИ ВИКЛИКАНО: «${dest.name}» · ${cost} монет · машина їде до вас`, 3600, 'good');
+    return true;
+  }
+
+  updateTaxi(dt, frozen) {
+    const tx = this.taxi;
+    if (!tx || !tx.car) return;
+    const car = tx.car;
+    if (tx.st === 'arriving' || tx.st === 'riding') {
+      // рух по шляху BFS
+      if (car.pi < car.path.length) {
+        const node = car.path[car.pi];
+        const ddx = node.x - car.x, ddy = node.y - car.y;
+        const dl = Math.hypot(ddx, ddy);
+        const step = car.speed * dt;
+        if (dl <= step) {
+          car.x = node.x; car.y = node.y;
+          car.pi++;
+          if (car.pi < car.path.length) {
+            const n2 = car.path[car.pi];
+            car.dx = Math.sign(n2.x - car.x); car.dy = Math.sign(n2.y - car.y);
+          }
+        } else {
+          car.x += (ddx / dl) * step;
+          car.y += (ddy / dl) * step;
+          car.dx = Math.sign(ddx) || car.dx; car.dy = Math.sign(ddy) || car.dy;
+        }
+      }
+      if (tx.st === 'riding') {
+        // гравець їде разом із машиною — камера слідкує
+        this.player.x = car.x; this.player.y = car.y;
+      }
+      if (car.pi >= car.path.length) {
+        if (tx.st === 'arriving') {
+          tx.st = 'waiting';
+          toast('ТАКСІ ПРИБУЛО НА МІСЦЕ — натисніть [E] біля машини', 3200, 'good');
+        } else {
+          // поїздка завершена — висадка біля цілі
+          let ex = tx.dest.x, ey = tx.dest.y;
+          for (let rr = 0; rr < 8; rr++) {
+            let ok = false;
+            for (let dx2 = -rr; dx2 <= rr && !ok; dx2++) for (let dy2 = -rr; dy2 <= rr && !ok; dy2++) {
+              const cxx = Math.floor(tx.dest.x) + dx2, cyy = Math.floor(tx.dest.y) + dy2;
+              if (cxx < 1 || cyy < 1 || cxx >= MAP - 1 || cyy >= MAP - 1) continue;
+              if (!this.blocked(cxx + 0.5, cyy + 0.5) && this.tileAt(cxx + 0.5, cyy + 0.5) !== 2) {
+                ex = cxx + 0.5; ey = cyy + 0.5; ok = true;
+              }
+            }
+            if (ok) break;
+          }
+          this.player.x = ex; this.player.y = ey;
+          toast(`ТАКСІ: ви на місці — «${tx.dest.name}». Гарної прогулянки!`, 4000, 'good');
+          this.taxi = null;
+          Bus.emit('state-changed');
+          save();
+        }
+      }
     }
   }
 
@@ -2247,6 +2804,10 @@ export class IsoWorld {
     for (const t of this.turrets) if (onScr(t.x, t.y)) objs.push({ z: t.x + t.y, kind: 't', o: t });
     for (const c of this.cars) if (onScr(c.x, c.y)) objs.push({ z: c.x + c.y, kind: 'c', o: c });
     for (const n of this.npcs) if (onScr(n.x, n.y)) objs.push({ z: n.x + n.y, kind: 'n', o: n });
+    // v19: банди, амбієнтні дрони і таксі — теж у глибинному сортуванні
+    for (const gm of this.gangs) if (!gm.dead && onScr(gm.x, gm.y)) objs.push({ z: gm.x + gm.y, kind: 'g', o: gm });
+    for (const d of this.drones) if (onScr(d.x, d.y)) objs.push({ z: d.x + d.y, kind: 'dr', o: d });
+    if (this.taxi && this.taxi.car && onScr(this.taxi.car.x, this.taxi.car.y)) objs.push({ z: this.taxi.car.x + this.taxi.car.y, kind: 'c', o: this.taxi.car });
     for (const nd of this.nodes) if (nd.amount > 0 && onScr(nd.x, nd.y)) objs.push({ z: nd.x + nd.y, kind: 'nd', o: nd });
     for (const e of this.enemies) if (!e.dead && onScr(e.x, e.y)) objs.push({ z: e.x + e.y, kind: 'e', o: e });
     objs.push({ z: this.player.x + this.player.y, kind: 'p', o: this.player });
@@ -2272,9 +2833,75 @@ export class IsoWorld {
       else if (it.kind === 'n') this.drawNpc(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'nd') this.drawNode(ctx, it.o, ox, oy, scale);
       else if (it.kind === 'e') this.drawEnemy(ctx, it.o, ox, oy, scale);
+      else if (it.kind === 'g') this.drawGang(ctx, it.o, ox, oy, scale);
+      else if (it.kind === 'dr') this.drawDroneAmbient(ctx, it.o, ox, oy, scale);
       else this.drawPlayer(ctx, it.o, ox, oy, scale);
     }
     this.heroBox = null;   // поза головним циклом глибини прозорість не застосовується
+
+    // v19: замах мечем — дуга світла перед героєм
+    if (this.swing > 0) {
+      this.swing = Math.max(0, this.swing - 0.016);
+      const a = this.swing / 0.22;
+      const { sx, sy } = this.tileScreen(this.player.x, this.player.y, ox, oy, scale);
+      const ang = { F: Math.PI * 0.25, B: -Math.PI * 0.75, L: Math.PI * 0.75, R: -Math.PI * 0.25 }[this.heroDir] ?? Math.PI * 0.25;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(190,240,255,${0.85 * a})`;
+      ctx.lineWidth = 4 * scale;
+      ctx.beginPath();
+      ctx.arc(sx, sy + TH * 0.25 * scale, 34 * scale, ang - 1.2 - a * 0.9, ang + 1.2 - a * 0.9);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255,255,255,${0.5 * a})`;
+      ctx.lineWidth = 1.5 * scale;
+      ctx.beginPath();
+      ctx.moveTo(sx + Math.cos(ang - a * 0.9) * 10 * scale, sy + TH * 0.25 * scale + Math.sin(ang - a * 0.9) * 10 * scale);
+      ctx.lineTo(sx + Math.cos(ang - a * 0.9) * 40 * scale, sy + TH * 0.25 * scale + Math.sin(ang - a * 0.9) * 40 * scale);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // v19: НАВІГАЦІЙНА СТРІЛКА (телефон → МІСЦЯ → МАРШРУТ): стрілка на краю
+    // екрана показує напрямок до цілі + відстань у тайлах
+    if (G.phoneNav && G.phoneNav.planet === (this.planet && this.planet.id)) {
+      const tgt = this.tileScreen(G.phoneNav.x, G.phoneNav.y, ox, oy, scale);
+      const pxs = W / 2, pys = H / 2;
+      const dx = tgt.sx - pxs, dy = tgt.sy - pys;
+      const dist = Math.hypot(this.player.x - G.phoneNav.x, this.player.y - G.phoneNav.y);
+      if (dist > 3) {
+        const ang = Math.atan2(dy, dx);
+        const R = Math.min(W, H) * 0.36;
+        const ax = pxs + Math.cos(ang) * R, ay = pys + Math.sin(ang) * R;
+        ctx.save();
+        ctx.translate(ax, ay);
+        ctx.rotate(ang);
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = '#7ce0ff';
+        ctx.beginPath();
+        ctx.moveTo(16, 0); ctx.lineTo(-8, 9); ctx.lineTo(-3, 0); ctx.lineTo(-8, -9);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+        ctx.font = `700 ${12 * scale}px "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(8,18,38,0.8)';
+        const t3 = `${G.phoneNav.name} · ${Math.round(dist)} т`;
+        const tw3 = ctx.measureText(t3).width;
+        ctx.fillRect(ax - tw3 / 2 - 6, ay + 16, tw3 + 12, 18);
+        ctx.fillStyle = '#9fe8ff';
+        ctx.fillText(t3, ax, ay + 30);
+      } else {
+        // прибули — підсвітити ціль кільцем на землі
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const pulse = 0.5 + Math.sin(this.t * 3) * 0.4;
+        ctx.strokeStyle = `rgba(124,224,255,${pulse})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(tgt.sx, tgt.sy + TH * 0.5 * scale, TW * scale * 0.5, TH * scale * 0.5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
 
     // ВОКСЕЛЬНІ ІЗОХМАРИ НАД МІСТОМ (legend_3_v1): пливуть поверх кварталів;
     // v9 — ПАРАЛАКС від камери (хмари в «світі», не клеєні до екрана:
@@ -2341,7 +2968,7 @@ export class IsoWorld {
         const w = h.win[i];
         if (!w) continue;
         const flick = 0.72 + Math.sin(this.t * 2.2 + h.x * 3.1 + i * 2.3) * 0.28;
-        ctx.fillStyle = `rgba(255,198,110,${0.36 * k * flick})`;
+        ctx.fillStyle = `rgba(255,198,110,${0.46 * k * flick})`;
         ctx.fillRect(sx + w[0] * TW * scale, sy + w[1] * TH * scale * 2.6, 6.4 * scale, 4.4 * scale);
       }
     }
@@ -2350,7 +2977,7 @@ export class IsoWorld {
       if (!near(l.x, l.y, 26)) continue;
       const { sx, sy } = this.tileScreen(l.x, l.y, ox, oy, scale);
       const gl = ctx.createRadialGradient(sx, sy - 26 * scale, 0, sx, sy - 26 * scale, 48 * scale);
-      gl.addColorStop(0, `rgba(255,214,140,${0.5 * k})`);
+      gl.addColorStop(0, `rgba(255,214,140,${0.62 * k})`);
       gl.addColorStop(1, 'rgba(255,190,110,0)');
       ctx.fillStyle = gl;
       ctx.beginPath(); ctx.arc(sx, sy - 26 * scale, 48 * scale, 0, Math.PI * 2); ctx.fill();
@@ -2380,7 +3007,82 @@ export class IsoWorld {
       ctx.closePath(); ctx.fill();
       ctx.restore();
     }
+    // v19: ФОНАРИК рейнджера — конус світла у бік руху (лишає темряву
+    // навколо, але висвітлює дорогу/двір попереду)
+    if (this.torch) {
+      const dirs = { F: [1, 1], B: [-1, -1], L: [-1, 1], R: [1, -1] };
+      const dv = dirs[this.heroDir] || [1, 1];
+      const ang = Math.atan2((dv[0] + dv[1]) * 0.5, dv[0] - dv[1]);
+      const { sx, sy } = this.tileScreen(this.player.x, this.player.y, ox, oy, scale);
+      ctx.save();
+      ctx.translate(sx, sy - 20 * scale);
+      ctx.rotate(ang);
+      const L = 150 * scale;
+      const cone = ctx.createLinearGradient(0, 0, L, 0);
+      cone.addColorStop(0, `rgba(255,244,200,${0.62 * k})`);
+      cone.addColorStop(0.55, `rgba(255,238,180,${0.34 * k})`);
+      cone.addColorStop(1, 'rgba(255,230,160,0)');
+      ctx.fillStyle = cone;
+      ctx.beginPath();
+      ctx.moveTo(0, -6 * scale);
+      ctx.lineTo(L, -44 * scale);
+      ctx.lineTo(L, 44 * scale);
+      ctx.lineTo(0, 6 * scale);
+      ctx.closePath();
+      ctx.fill();
+      // кругле «плямо» у місці променя
+      const spot = ctx.createRadialGradient(L * 0.8, 0, 0, L * 0.8, 0, 60 * scale);
+      spot.addColorStop(0, `rgba(255,246,210,${0.3 * k})`);
+      spot.addColorStop(1, 'rgba(255,240,190,0)');
+      ctx.fillStyle = spot;
+      ctx.beginPath();
+      ctx.arc(L * 0.8, 0, 60 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // маленьке світло навколо гравця (щоб себе видно)
+      const self = ctx.createRadialGradient(sx, sy - 16 * scale, 0, sx, sy - 16 * scale, 34 * scale);
+      self.addColorStop(0, `rgba(255,240,200,${0.4 * k})`);
+      self.addColorStop(1, 'rgba(255,235,180,0)');
+      ctx.fillStyle = self;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 16 * scale, 34 * scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
+  }
+
+  // ================= v19: ЛІХТАРИК + ДАНІ ДЛЯ ТЕЛЕФОНА =================
+  toggleTorch() {
+    this.torch = !this.torch;
+    toast(this.torch ? 'ФОНАРИК УВІМКНЕНО — промінь у бік руху' : 'ФОНАРИК ВИМКНЕНО', 2200);
+  }
+
+  // список місць міста для телефона (МІСЦЯ / ТАКСІ / МАРШРУТ)
+  cityPlaces() {
+    const p = this.planet;
+    const px = this.player.x, py = this.player.y;
+    const dOf = (x, y) => Math.round(Math.hypot(px - x, py - y));
+    const dirOf = (x, y) => {
+      const dx = x - px, dy = y - py;
+      // ізометричні напрямки → сторони світу для людини (N = x+y менше)
+      const a = Math.atan2(dy, dx);
+      const deg = ((a * 180 / Math.PI) + 360) % 360;
+      const names = ['пд-сх', 'пд', 'пд-зх', 'зх', 'пн-зх', 'пн', 'пн-сх', 'сх'];
+      return names[Math.round(deg / 45) % 8];
+    };
+    const places = [];
+    for (const b of this.buildings) {
+      if (b.kind === 'pad') places.push({ name: 'КОСМОДРОМ', x: b.x + 0.5, y: b.y + 0.5, kind: 'pad', desc: 'Стартова площина LEGEND-01. [E] — зліт у космос.' });
+      else if (b.kind === 'beacon') places.push({ name: p.beacon || 'ШТАБ-ТЕРМІНАЛ', x: b.x + 0.5, y: b.y + 0.5, kind: 'beacon', desc: (p.beacon ? 'Давні Врата — сканування [E] дає Зоряний Ключ.' : 'Штаб-термінал міста. Скануйте [E].') + ' Капітан міста знає більше — знайдіть його.' });
+      else if (b.kind === 'institution') places.push({ name: b.label, x: b.x + 1, y: b.y + 1, kind: 'inst', desc: (INSTITUTIONS[b.instId]?.enter || 'Заклад міста — заходьте [E].') });
+      else if (b.kind === 'poi') places.push({ name: b.label, x: b.x + 0.5, y: b.y + 0.5, kind: 'poi', desc: b.poiDesc || 'Визначне місце району.' });
+      else if (b.kind === 'shipyard') places.push({ name: "ШИП'ЯРД", x: b.x + 1, y: b.y + 0.5, kind: 'inst', desc: 'Магазин кораблів дев’яти націй + НАСА.' });
+      else if (b.kind === 'terminal') places.push({ name: 'ТОРГОВИЙ ТЕРМІНАЛ', x: b.x + 1, y: b.y + 0.5, kind: 'inst', desc: 'Купівля/продаж товарів за міськими цінами.' });
+      else if (b.kind === 'parts') places.push({ name: 'КРАМНИЦЯ ЗАПЧАСТИН', x: b.x + 1, y: b.y + 0.5, kind: 'inst', desc: 'Паливні блоки, апгрейди, боєзапас.' });
+    }
+    for (const pl of places) { pl.d = dOf(pl.x, pl.y); pl.dir = dirOf(pl.x, pl.y); }
+    places.sort((a, b2) => a.d - b2.d);
+    return places;
   }
 
   // ================= ІНТЕР'ЄРИ ІНСТИТУЦІЙ =================
@@ -2398,8 +3100,25 @@ export class IsoWorld {
   exitInterior() {
     if (!this.interior) return;
     const rp = this.interior.returnPos || { x: this.cx + 2, y: this.cy + 2 };
-    this.player.x = rp.x + 0.4;
-    this.player.y = rp.y + 0.4;
+    // v19: ФІКС «ЗАСТРЯВ У ТЕКСТУРАХ» після виходу з будівлі —
+    // перевіряємо точку виходу і спіраль шукаємо найближчий вільний тайл
+    let ex = rp.x + 0.4, ey = rp.y + 0.4;
+    const freeAt = (x, y) => !this.blocked(x, y) && this.tileAt(x, y) !== 2;
+    if (!freeAt(ex, ey)) {
+      const xi = Math.floor(rp.x), yi = Math.floor(rp.y);
+      let found = false;
+      for (let rr = 1; rr <= 10 && !found; rr++) {
+        for (let dx = -rr; dx <= rr && !found; dx++) for (let dy = -rr; dy <= rr && !found; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== rr) continue;
+          const cx2 = xi + dx, cy2 = yi + dy;
+          if (cx2 < 1 || cy2 < 1 || cx2 >= MAP - 1 || cy2 >= MAP - 1) continue;
+          if (freeAt(cx2 + 0.5, cy2 + 0.5)) { ex = cx2 + 0.5; ey = cy2 + 0.5; found = true; }
+        }
+      }
+      if (found) toast('Вийшли на вільний тайл поруч із входом', 2000);
+    }
+    this.player.x = ex;
+    this.player.y = ey;
     this.interior = null;
   }
 
@@ -2960,7 +3679,9 @@ export class IsoWorld {
       // v8: якір = центр футпринту 2×1, ангар стоїть на південному куті
       const { sx, sy } = this.tileScreen(bd.x + 1, bd.y + 0.5, ox, oy, scale);
       const gy = sy + 1.5 * (TH / 2) * scale;          // південний кут 2×1
-      const spr = tinted('bld_ind_hangar_0', this.planet) || tinted('bld_hangar_0', this.planet);
+      // v19: видалені користувачем ассети ind_hangar/hangar замінені на
+// об'ємний сталевий корпус із папки iso (solom_stal)
+      const spr = tinted('bld_solom_stal_0', this.planet) || tinted('bld_buscenter_0', this.planet);
       if (spr) {
         // v11: ангар шип'ярда — орієнтир: кап 11.5 TH, ширина ×3.0 тайли
         const fitW = 3.0 * TW * scale;
@@ -2991,6 +3712,38 @@ export class IsoWorld {
       ctx.ellipse(sx, gy - 44 * scale, 16 * scale, 7 * scale, 0, 0, Math.PI * 2);
       ctx.stroke();
       this.label(ctx, bd.label, sx, gy - 62 * scale, scale);
+      return;
+    }
+
+    // v19: ВИЗНАЧНЕ МІСЦЯ (POI) — табличка-вказівник з назвою і м'яким світлом
+    if (bd.kind === 'poi') {
+      const gy = sy + TH * 0.5 * scale;
+      this.footShadow(ctx, bd.x, bd.y, 1, 1, ox, oy, scale, 0.22);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const pulseP = 0.4 + Math.sin(this.t * 2 + bd.x) * 0.25;
+      const gl = ctx.createRadialGradient(sx, gy - 10 * scale, 0, sx, gy - 10 * scale, 34 * scale);
+      gl.addColorStop(0, `rgba(124,224,255,${0.24 * pulseP})`);
+      gl.addColorStop(1, 'rgba(124,224,255,0)');
+      ctx.fillStyle = gl;
+      ctx.beginPath();
+      ctx.arc(sx, gy - 10 * scale, 34 * scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      // стовпчик з табличкою
+      ctx.fillStyle = '#2a3a52';
+      ctx.fillRect(sx - 1.6 * scale, gy - 30 * scale, 3.2 * scale, 30 * scale);
+      ctx.fillStyle = 'rgba(8,18,38,0.86)';
+      ctx.beginPath();
+      ctx.roundRect(sx - 42 * scale, gy - 48 * scale, 84 * scale, 20 * scale, 4 * scale);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(124,224,255,0.8)';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      ctx.fillStyle = '#9fe8ff';
+      ctx.font = `700 ${9.5 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(bd.label || 'МІСЦЕ', sx, gy - 34 * scale);
       return;
     }
 
@@ -3052,7 +3805,15 @@ export class IsoWorld {
       const role = n.kind === 'chief' ? 'guard' : n.kind === 'quest' ? 'medic' : 'trader';
       const frames = FR[role] || FR.trader;
       const ph = Math.floor(this.t * 2 + n.x) % 2;
-      this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, null, false);
+      if (n.kind === 'captain') {
+        // v19: капітан — легендарний чоловічок у золотистих тонах + стрічка
+        this.drawLegendHuman(ctx, sx, sy, frames, n.dir || 'F', ph, scale, null, false);
+        const gy = sy + TH * 0.5 * scale;
+        ctx.fillStyle = 'rgba(255,215,110,0.85)';
+        ctx.fillRect(sx - 7 * scale, gy - 44 * scale, 14 * scale, 3 * scale);
+      } else {
+        this.drawLegendHuman(ctx, sx, sy, frames, 'F', ph, scale, null, false);
+      }
     }
     // ім'я/маркер
     // v12: маркер лише трохи вище голови (зріст NPC тепер = зріст героя ≈ 66px @scale1)
@@ -3066,9 +3827,72 @@ export class IsoWorld {
     if (n.kind === 'nasa') {
       this.label(ctx, 'НАСА', sx, sy - HEAD, scale);
     }
-    if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen')) {
+    if (n.kind === 'captain') {
+      // капітан — жовта табличка (він і є шукана людина)
+      ctx.font = `700 ${11 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      const nm = n.name;
+      const twC = ctx.measureText(nm).width;
+      ctx.fillStyle = 'rgba(40,30,8,0.82)';
+      ctx.beginPath();
+      ctx.roundRect(sx - twC / 2 - 6 * scale, sy - HEAD - 12 * scale, twC + 12 * scale, 17 * scale, 4 * scale);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,215,110,0.9)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.fillStyle = '#ffd76e';
+      ctx.fillText(nm, sx, sy - HEAD);
+    } else if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen')) {
       this.label(ctx, n.name, sx, sy - HEAD, scale);
     }
+  }
+
+  // v19: бандит — чоловічок legend у кольорі банди (типу герой, але інший колір)
+  drawGang(ctx, gm, ox, oy, scale) {
+    const { sx, sy } = this.tileScreen(gm.x, gm.y, ox, oy, scale);
+    const FR = npcFrames();
+    const frames = FR.guard || FR.trader;
+    const ph = Math.floor(gm.walkT) % 2;
+    this.drawLegendHuman(ctx, sx, sy, frames, gm.dir || 'F', ph, scale, null, false);
+    // кольорова стрічка банди на грудях + підсвітка при влучанні
+    const gy = sy + TH * 0.5 * scale;
+    ctx.fillStyle = gm.flash > 0 ? '#ffffff' : gm.color;
+    ctx.fillRect(sx - 7 * scale, gy - 44 * scale, 14 * scale, 4 * scale);
+    // смуга здоров'я над головою — видно тільки коли поранений
+    if (gm.hp < gm.hpMax) {
+      const w = 24 * scale;
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillRect(sx - w / 2, sy - 80 * scale, w, 3.4 * scale);
+      ctx.fillStyle = gm.color;
+      ctx.fillRect(sx - w / 2, sy - 80 * scale, w * Math.max(0, gm.hp / gm.hpMax), 3.4 * scale);
+    }
+  }
+
+  // v19: цивільний дрон міста (не ворог — просто живий трафік над дахами)
+  drawDroneAmbient(ctx, d, ox, oy, scale) {
+    const { sx, sy } = this.tileScreen(d.x, d.y, ox, oy, scale);
+    const bob = Math.sin(this.t * 3.4 + d.bob) * 4 * scale;
+    const cy = sy - 34 * scale + bob;
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.beginPath();
+    ctx.ellipse(sx, sy + TH * 0.3 * scale, 7 * scale, 3.4 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2e4457';
+    ctx.beginPath();
+    ctx.roundRect(sx - 7 * scale, cy - 3.4 * scale, 14 * scale, 7 * scale, 3 * scale);
+    ctx.fill();
+    ctx.fillStyle = '#7ce0ff';
+    ctx.beginPath();
+    ctx.arc(sx - 4.6 * scale, cy - 0.2 * scale, 1.8 * scale, 0, Math.PI * 2);
+    ctx.arc(sx + 4.6 * scale, cy - 0.2 * scale, 1.8 * scale, 0, Math.PI * 2);
+    ctx.fill();
+    const r1 = 5.5 * scale;
+    ctx.strokeStyle = 'rgba(180,220,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(sx - 7 * scale, cy - 5 * scale, r1, r1 * 0.28, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx + 7 * scale, cy - 5 * scale, r1, r1 * 0.28, 0, 0, Math.PI * 2);
+    ctx.stroke();
   }
 
   // Рендер кадру Quaternius у ЗРОСТІ ГЕРОЯ (1:1): стопи на землі, контактна тінь
@@ -3084,12 +3908,16 @@ export class IsoWorld {
     const H = TW * scale * (31 / 30);            // = ВИДИМА висота героя, px
     const D = H * (meta ? (W / meta.h) : 1.212);
     const feetK = meta ? (meta.feet / W) : 0.95;
+    // v19: ФІКС «NPC ПЛАВАЮТЬ НАД ЗЕМЛЕЮ» — стопи на РІВНІ ЗЕМЛІ ТАЙЛА
+    // (центр ромба: sy + TH/2·scale), як у пропсів/авто, а не на верхній
+    // вершині ромба з відступом 2px, через який NPC висіли в повітрі
+    const gy = sy + TH * 0.5 * scale;
     ctx.fillStyle = `rgba(0,0,0,${shadowA})`;
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 2 * scale, TW * scale * 0.2, TH * scale * 0.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, gy - 1.5 * scale, TW * scale * 0.2, TH * scale * 0.2, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(frame, sx - D / 2, sy - feetK * D + 2 * scale, D, D);
+    ctx.drawImage(frame, sx - D / 2, gy - feetK * D, D, D);
   }
 
   drawPlayer(ctx, pl, ox, oy, scale) {
@@ -3108,21 +3936,23 @@ export class IsoWorld {
     const arr = Array.isArray(frames) ? frames : (frames[dir] || frames.F);
     const c = arr[Math.max(0, Math.min(arr.length - 1, ph))];
     const D = TW * scale * (64 / 30);
+    // v19: стопи на рівні землі тайла (центр ромба), як у всіх інших об'єктів
+    const gy = sy + TH * 0.5 * scale;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
-    ctx.ellipse(sx, sy + 3 * scale, TW * scale * 0.2, TH * scale * 0.22, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx, gy - 2 * scale, TW * scale * 0.2, TH * scale * 0.22, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(c, sx - D / 2, sy - (58 / 64) * D, D, D);
+    ctx.drawImage(c, sx - D / 2, gy - (58 / 64) * D, D, D);
     if (isPlayer) {
       ctx.strokeStyle = 'rgba(63,214,238,0.55)';
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.ellipse(sx, sy + 3 * scale, TW * scale * 0.3, TH * scale * 0.32, 0, 0, Math.PI * 2);
+      ctx.ellipse(sx, gy - 2 * scale, TW * scale * 0.3, TH * scale * 0.32, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     if (name) {
-      this.label(ctx, name, sx, sy - (58 / 64) * D - 8 * scale, scale);
+      this.label(ctx, name, sx, gy - (58 / 64) * D - 8 * scale, scale);
     }
   }
 

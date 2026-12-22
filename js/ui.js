@@ -191,15 +191,28 @@ export function hudUpdate() {
     + (pas ? ` · ТАКСІ: ${pas.name} → ${planetById(pas.target)?.name ?? '???'}` : '');
   const keysHint = $('hud-keys');
   if (keysHint) keysHint.textContent = inSpace
-    ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · M — мапа · I — інвентар · Q — завдання · T — торгівля · K — кодекс · ESC — меню'
-    : 'WASD — рух · ПРОБІЛ — вогонь · E — дія · X — медпакет · M — мапа · T — торгівля · I — інвентар · ESC — меню';
+    ? 'W — тяга · МИШКА — курс · SHIFT — форсаж · E — дія · R — автопілот (вибір планети) · P — телефон · M — мапа · ESC — меню'
+    : 'WASD — рух · ПРОБІЛ — вогонь · G — меч · E — дія · L — ліхтарик · P — телефон · M — мапа · ESC — меню';
 
   const st = mainStage();
   const q = $('hud-quest');
   if (st && st.id !== 'm8' && G.loc.mode !== 'menu') {
     q.classList.remove('hidden');
     const extra = st.id === 'm2' ? ` — ${keysScanCount()}/${st.need}` : '';
-    q.innerHTML = `<div class="qtitle">${esc(st.chapter)} · ${esc(st.title)}${extra}</div>${esc(st.verb)}`;
+    // v19: ПІДКАЗКА ДЕ ЦІЛЬ — планета/галактика прямо в чипі завдання
+    let targetInfo = '';
+    const tps = st.target ? [st.target]
+      : st.id === 'm2' ? ['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].filter(pl => !G.quests.keysFound.includes(pl))
+      : [];
+    if (tps.length) {
+      const parts = tps.map(tp => {
+        const pl = planetById(tp);
+        const g2 = pl && pl.galaxy ? GALAXIES.find(g2 => g2.id === pl.galaxy) : null;
+        return pl ? `${pl.name} (${g2 ? g2.name : '?'})${pl.beacon ? ' · ' + pl.beacon : ''}` : '';
+      }).filter(Boolean);
+      if (parts.length) targetInfo = `<div class="q-target">ЦІЛЬ: ${esc(parts.join(' · '))}</div>`;
+    }
+    q.innerHTML = `<div class="qtitle">${esc(st.chapter)} · ${esc(st.title)}${extra}</div>${esc(st.verb)}${targetInfo}`;
   } else q.classList.add('hidden');
 }
 
@@ -286,6 +299,7 @@ function renderPanel() {
   else if (tab === 'ships') body.innerHTML = tplShips();
   else if (tab === 'profile') body.innerHTML = tplProfile();
   else if (tab === 'codex') body.innerHTML = tplCodex();
+  else if (tab === 'phone') body.innerHTML = tplPhone();
   bindPanel(body);
   if (tab === 'map' && $('map-chart')) drawMapChart($('map-chart'));
 }
@@ -366,6 +380,20 @@ function drawUniverseChart(ctx, W, H) {
         ctx.lineWidth = 1.1;
         ctx.arc(px, py, pr * 0.9, 0, Math.PI * 2); ctx.stroke();
       }
+      // v19: врата — золотий ромб і на карті всесвіту (сюжет видний одразу)
+      if (p.beacon) {
+        ctx.save();
+        ctx.translate(px + pr + 4, py - pr - 2);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = '#ffd76e';
+        ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
+        ctx.restore();
+      }
+      if (questTargetIds().includes(p.id)) {
+        ctx.strokeStyle = 'rgba(255,215,110,0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(px, py, pr + 6, 0, Math.PI * 2); ctx.stroke();
+      }
       if (cur) {
         ctx.strokeStyle = 'rgba(124,224,255,0.9)';
         ctx.lineWidth = 1.4;
@@ -418,9 +446,20 @@ function drawUniverseChart(ctx, W, H) {
   ctx.fillText('ВСЕСВІТ ЛЕГЕНДИ · 9 ГАЛАКТИК · ПРОЄКЦІЯ ПЛОЩИНИ X–Z', 12, 18);
 }
 
+// v19: сюжєтні цілі поточної глави (врата, які треба сканувати)
+function questTargetIds() {
+  const st = mainStage();
+  if (!st) return [];
+  if (st.target) return [st.target];
+  if (st.id === 'm2') return ['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].filter(pl => !G.quests.keysFound.includes(pl));
+  return [];
+}
+
 function drawSpaceChart(ctx, W, H) {
   const gal = GALAXIES.find(g => g.id === UI.mapGalaxy) || GALAXIES[0];
   const pts = PLANETS.filter(p => p.galaxy === gal.id && p.pos && !p.hidden);
+  // v19: список сюжетних цілей (поточна глава: врата, що лишилися)
+  UI._questTargets = questTargetIds();
   ctx.fillStyle = 'rgba(4,10,24,0.9)';
   ctx.fillRect(0, 0, W, H);
   // далекі зорі
@@ -502,7 +541,7 @@ function drawSpaceChart(ctx, W, H) {
       ctx.arc(x, y, pr + 5 + Math.sin(performance.now() / 400) * 1.5, 0, Math.PI * 2);
       ctx.stroke();
     }
-    // маяк — ромбик
+    // маяк — ромбик (v19: врата/маяки видно ЗАВЖДИ, не тільки після візиту)
     if (p.beacon) {
       ctx.save();
       ctx.translate(x + pr + 7, y - pr - 2);
@@ -510,6 +549,26 @@ function drawSpaceChart(ctx, W, H) {
       ctx.fillStyle = '#ffd76e';
       ctx.fillRect(-3, -3, 6, 6);
       ctx.restore();
+      ctx.fillStyle = 'rgba(255,215,110,0.85)';
+      ctx.font = '8.5px "Segoe UI", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('ВРАТА', x + pr + 13, y - pr + 1);
+    }
+    // v19: СЮЖЕТНА ЦІЛЬ — пульсуюче золоте кільце (де шукати врата)
+    const isQuestTarget = questTargetIds().includes(p.id);
+    if (isQuestTarget) {
+      const pulse = 0.5 + Math.sin(performance.now() / 320) * 0.4;
+      ctx.strokeStyle = `rgba(255,215,110,${0.5 + pulse * 0.45})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(x, y, pr + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = `rgba(255,215,110,${0.85 + pulse * 0.15})`;
+      ctx.font = '700 9.5px "Segoe UI", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('СЮЖЕТНА ЦІЛЬ — ВРАТА', x, y - pr - 20);
     }
     // підпис: назва + станція
     ctx.textAlign = 'center';
@@ -578,8 +637,16 @@ function drawCityChart(ctx, W, H, iw) {
   for (const b of iw.buildings || []) {
     const fw = b.kind === 'institution' ? 2 : 1;
     ctx.fillStyle = b.kind === 'pad' ? '#3fd6ee' : b.kind === 'beacon' ? '#ffd76e'
-      : b.kind === 'institution' ? (b.accent || '#c99aff') : '#8ef2a8';
+      : b.kind === 'institution' ? (b.accent || '#c99aff') : b.kind === 'poi' ? '#7ce0ff' : '#8ef2a8';
     ctx.fillRect(ox + b.x * s - 1, oy + b.y * s - 1, fw * s + 2, fw * s + 2);
+  }
+  // v19: позначки визначних місць (POI) — кружечки
+  for (const poi of iw.pois || []) {
+    ctx.strokeStyle = 'rgba(124,224,255,0.85)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(ox + poi.x * s, oy + poi.y * s, 3.2, 0, Math.PI * 2);
+    ctx.stroke();
   }
   // рейнджер
   const px = ox + iw.player.x * s, py = oy + iw.player.y * s;
@@ -592,10 +659,29 @@ function drawCityChart(ctx, W, H, iw) {
   ctx.beginPath();
   ctx.arc(px, py, 2.6, 0, Math.PI * 2);
   ctx.fill();
+  // v19: маршрут з телефона — пунктирна лінія від рейнджера до цілі
+  if (G.phoneNav && G.phoneNav.planet === G.loc.planet) {
+    const nx = ox + G.phoneNav.x * s, ny = oy + G.phoneNav.y * s;
+    ctx.strokeStyle = 'rgba(124,224,255,0.9)';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(nx, ny);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7ce0ff';
+    ctx.beginPath();
+    ctx.arc(nx, ny, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = '700 10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(G.phoneNav.name, nx + 7, ny + 3);
+  }
   ctx.fillStyle = 'rgba(214,230,247,0.75)';
   ctx.font = '10px "Segoe UI", sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText('ПЛАН МІСТА · ВИ — БІЛИЙ МАРКЕР', 14, 20);
+  ctx.fillText('ПЛАН МІСТА · ВИ — БІЛИЙ МАРКЕР · КОЛО — ВИЗНАЧНІ МІСЦЯ', 14, 20);
 }
 
 // ---------- МАПА (галактики чіпами) ----------
@@ -630,7 +716,7 @@ function tplMap() {
         ${visited ? 'відвідано' : 'невідомий сектор'} · ${Math.round(dist)} а.о.<br/>
         ${visited ? esc(p.desc) : '<i>дані поверхні шифруються до сканування</i>'}
       </div>
-      ${p.beacon && visited ? `<div class="mc-beacon">◱ ${esc(p.beacon)}</div>` : ''}
+      ${p.beacon ? `<div class="mc-beacon">◱ ${esc(p.beacon)}${visited ? '' : ' · координати відомі з сюжету'}</div>` : ''}
       ${here
         ? `<button class="btn mc-travel" disabled>ВИ ПРИСТИКУВАНІ</button>`
         : noFuel
@@ -701,11 +787,162 @@ function tplMap() {
   return `${modeRow}<canvas id="map-chart" width="720" height="${uni ? 480 : 420}"></canvas>
     ${legend}
     <div class="map-hint">${G.loc.mode === 'surface'
-      ? 'ПЛАН МІСТА: сірі смуги — вулиці, світлі квадрати — будинки, кольорові — космодром, інституції, маяк'
+      ? 'ПЛАН МІСТА: сірі смуги — вулиці, світлі квадрати — будинки, кольорові — космодром, інституції, маяк, визначні місця; стрілка — ваш маршрут з телефона'
       : uni
-        ? 'КАРТА ВСЕСВІТУ: дев\'ять галактик дев\'яти глав — натисніть СЕКТОР, щоб побачити планети галактики крупно'
-        : 'КАРТА СЕКТОРА: назви всіх світів галактики, станції відвіданих, небезпека і кристалічні поля'}</div>
-    <div class="gal-chips">${chips}</div>${cards}${emergency}`;
+        ? 'КАРТА ВСЕСВІТУ: дев\'ять галактик дев\'яти глав — натисніть СЕКТОР, щоб побачити планети галактики крупно. Золоті ромби — ВРАТА (сюжет)'
+        : 'КАРТА СЕКТОРА: назви всіх світів галактики, станції відвіданих, небезпека і кристалічні поля. Золотий ромб — Врата/маяк; пульсуюче кільце — СЮЖЕТНА ЦІЛЬ'}</div>
+    <div class="gal-chips">${chips}</div>${questBanner()}${cards}${emergency}`;
+}
+
+// v19: СЮЖЕТНИЙ БАНЕР НА КАРТІ — «де ті ворота?» тепер видно одразу
+function questBanner() {
+  const st = mainStage();
+  if (!st || st.id === 'm8') return '';
+  const rows = [];
+  if (st.id === 'm1') {
+    const pl = planetById(st.target);
+    if (pl) rows.push(`<b>${esc(st.verb)}</b>: летіть до галактики <b>ВЕСПЕР</b> → планета <b>${esc(pl.name)}</b> (${esc(pl.beacon || 'маяк')}).
+      Як дістатись: відкрийте цю карту → знайдіть ${esc(pl.name)} → кнопка «АВТОПІЛОТ». Або клавіша R у космосі → виберіть планету зі списку.
+      На поверхні відкрийте ТЕЛЕФОН → МІСЦЯ → «МАРШРУТ» біля маяка — стрілка покаже дорогу. У місті живе капітан — розпитайте перехожих, він розповість про Врата.`);
+  } else if (st.id === 'm2') {
+    for (const pid of ['celestia_elysium', 'obscura_vanta', 'celestia_seraph']) {
+      const pl = planetById(pid);
+      if (!pl) continue;
+      const gal = GALAXIES.find(g => g.id === pl.galaxy);
+      const done = G.quests.keysFound.includes(pid);
+      const cost = fuelCost(G.loc.planet, pid);
+      rows.push(`<div class="qb-row ${done ? 'done' : ''}">
+        <b>${done ? '✔' : '◇'} ${esc(pl.beacon || 'Врата')}</b> — планета <b>${esc(pl.name)}</b>, галактика <b>${esc(gal?.name || '?')}</b> · ${Math.round(distBetween(G.loc.planet, pid))} а.о. · політ ≈ ${cost} палива
+        <br/><i>Приземліться → ТЕЛЕФОН [P] → МІСЦЯ → МАРШРУТ до врат → скануйте [E]. У місті гуляє капітан — він підкаже деталі.</i>
+      </div>`);
+    }
+  } else if (st.target) {
+    const pl = planetById(st.target);
+    if (pl) rows.push(`<b>${esc(st.verb)}</b>: галактика <b>${esc(GALAXIES.find(g => g.id === pl.galaxy)?.name || '?')}</b> → планета <b>${esc(pl.name)}</b>${pl.beacon ? ` (${esc(pl.beacon)})` : ''}. Мапа → АВТОПІЛОТ.`);
+  }
+  if (!rows.length) return '';
+  return `<div class="map-quest-banner"><div class="mqb-title">СЮЖЕТ · ${esc(st.chapter)} · ${esc(st.title)}</div>${rows.join('')}</div>`;
+}
+
+// ================= v19: ТЕЛЕФОН (МІСТО · МІСЦЯ · ТАКСІ · СЮЖЕТ) =================
+// Один дзвенець інформації про поточне місто: все в одному місці,
+// з навігацією стрілкою і таксі за монети.
+function tplPhone() {
+  const iw = window.__isoWorld;
+  const p = planetById(G.loc.planet);
+  const gal = p && p.galaxy ? GALAXIES.find(g => g.id === p.galaxy) : null;
+  const st = mainStage();
+  let html = `<div class="phone-head">ТЕЛЕФОН · ${esc(p ? p.name : '?')}${gal ? ` · ${esc(gal.name)}` : ''}</div>`;
+
+  // ---------- МІСТО ----------
+  if (G.loc.mode === 'surface' && iw && iw.tiles) {
+    const atmos = iw.atmos;
+    const info = atmos ? atmos.hudInfo() : null;
+    const capKnown = G.flags && G.flags['cap_' + G.loc.planet];
+    const capHint = (G.flags && G.flags['capask_' + G.loc.planet]) || 0;
+    const districts = ['core', 'downtown', 'oldtown', 'market', 'industrial', 'suburb', 'farm'];
+    const dn = { core: 'Ядро-даунтаун — вежі, бульвари, штаб-термінал', downtown: 'Даунтаун — вежі й голографічні вітрини', oldtown: 'Старе місто — історичні квартали, первые колонії', market: 'Ринковий квартал — крамниці, базари, біржа', industrial: 'Промзона — сталеві корпуси, заводи; тут бувають банди', suburb: 'Садове передмістя — дачі, вілли, парки', farm: 'Околиці-сади — ферми й теплиці' };
+    html += `<div class="section-title">МІСТО · ${esc(p ? p.station : '')}</div>
+      <div class="phone-city-card">
+        ${info ? `<div class="pc-line">ГОДИННИК: <b>${esc(info.clock)}</b> · ПОГОДА: <b>${esc(info.name)}</b>${info.night ? ' · 🌙 НІЧ (увімкніть ліхтарик [L])' : ''}</div>` : ''}
+        <div class="pc-line">НАСЕЛЕННЯ: ~${iw.npcs.filter(n => n.kind === 'walker').length} перехожих на вулицях · банд: ${iw.gangs.filter(g => !g.dead).length ? iw.gangs.filter(g => !g.dead).length : 'нема в полі зору'}</div>
+        <div class="pc-line">КАПІТАН: ${capKnown ? iw.captain ? iw.captain.name : 'знайдений' : capHint ? 'шукайте — перехожі підказують район' : 'живе в місті — розпитайте перехожих [E]'}</div>
+        <div class="pc-districts">${districts.map(d => `<div class="pc-dist"><b>${d === 'core' ? 'ЦЕНТР' : d.toUpperCase()}</b> — ${dn[d]}</div>`).join('')}</div>
+        <div class="pc-tip">Підказка: будинки з підсвіченими дверима відчиняються [E]. Вночі темніє — ліхтарик [L]. Втомилися йти — ТАКСІ нижче.</div>
+      </div>`;
+  }
+
+  // ---------- МІСЦЯ (навігація) ----------
+  if (G.loc.mode === 'surface' && iw && iw.tiles) {
+    const places = iw.cityPlaces();
+    const nav = G.phoneNav;
+    html += `<div class="section-title">МІСЦЯ · НАВІГАЦІЯ ${nav ? `→ ${esc(nav.name)}` : '(оберіть напрямок)'}</div><div class="phone-places">`;
+    for (const pl of places) {
+      const isNav = nav && nav.name === pl.name;
+      html += `<div class="phone-place ${pl.kind === 'beacon' ? 'pl-beacon' : ''} ${isNav ? 'pl-nav' : ''}">
+        <div class="pp-name">${esc(pl.name)} <span class="pp-meta">${pl.d} тайлів · ${esc(pl.dir)}</span></div>
+        <div class="pp-desc">${esc(pl.desc)}</div>
+        <button class="sbtn ${isNav ? 'gold' : ''}" data-nav="${pl.x}|${pl.y}|${esc(pl.name)}">${isNav ? 'СКИНУТИ МАРШРУТ' : 'МАРШРУТ →'}</button>
+      </div>`;
+    }
+    html += `</div>`;
+  } else {
+    html += `<div class="inv-empty">Ви в космосі. МІСЦЯ і ТАКСІ доступні на поверхні планет.</div>`;
+  }
+
+  // ---------- ТАКСІ ----------
+  if (G.loc.mode === 'surface' && iw && iw.tiles) {
+    const tx = iw.taxi;
+    const status = tx ? (tx.st === 'arriving' ? 'машина їде до вас…' : tx.st === 'waiting' ? 'чекає поруч — натисніть [E] біля машини' : 'у поїздці…') : '';
+    const places = iw.cityPlaces();
+    html += `<div class="section-title">ТАКСІ · МІСЬКЕ ДЕПО ${status ? `· ${esc(status)}` : ''}</div>`;
+    if (tx) {
+      html += `<div class="inv-empty">Одна поїздка за раз: дочекайтеся, поки машина прибуде і завершить маршрут.</div>`;
+    } else {
+      html += `<div class="phone-places">`;
+      for (const pl of places.slice(0, 10)) {
+        const cost = Math.max(20, Math.round(18 + pl.d * 1.35));
+        html += `<div class="phone-place">
+          <div class="pp-name">${esc(pl.name)} <span class="pp-meta">${pl.d} тайлів · ${cost} монет</span></div>
+          <button class="sbtn" data-taxi="${pl.x}|${pl.y}|${esc(pl.name)}" ${G.player.credits < cost ? 'disabled' : ''}>ВИКЛИКАТИ · ${cost}</button>
+        </div>`;
+      }
+      html += `</div><div class="pc-tip">Таксі під'їде найближчою дорогою. Оплата — при посадці [E]. У поїздці можна розглядати місто.</div>`;
+    }
+  }
+
+  // ---------- СЮЖЕТ ----------
+  const gates = st.id === 'm2' ? ['celestia_elysium', 'obscura_vanta', 'celestia_seraph'] : (st.target ? [st.target] : []);
+  html += `<div class="section-title">СЮЖЕТ · ${esc(st.chapter)} · ${esc(st.title)}</div>
+    <div class="quest-card"><div class="q-desc">${esc(st.desc)}</div>
+    <div class="q-progress">${esc(st.verb)}${st.id === 'm2' ? ` · ${keysScanCount()}/${st.need}` : ''}</div>
+    ${gates.length ? `<div class="phone-gates">${gates.map(pid => {
+      const pl = planetById(pid);
+      if (!pl) return '';
+      const gal2 = GALAXIES.find(g => g.id === pl.galaxy);
+      const done = st.id === 'm2' ? G.quests.keysFound.includes(pid) : false;
+      return `<div class="pg-row ${done ? 'done' : ''}">
+        <b>${done ? '✔' : '◇'} ${esc(pl.beacon || 'Врата')}</b> · ${esc(pl.name)} · ${esc(gal2?.name || '?')} галактика
+        <br/><i>Мапа [M] → АВТОПІЛОТ до планети → у місті ТЕЛЕФОН → МІСЦЯ → МАРШРУТ до врат → скан [E]. Капітан у місті розповість історію.</i>
+      </div>`;
+    }).join('')}</div>` : ''}</div>
+    <div class="pc-tip">Всі врата: Херон (Веспер) · Елізіум і Сераф (Целестія) · Ванта (Обскура) · Арк і Терра Нова (Оріджин). Після шести ключів відкриється шлях до Землі.</div>`;
+  return html;
+}
+
+// ================= v19: ВИБІР ЦІЛІ АВТОПІЛОТА (список всіх планет) =================
+// Відкривається за R / кнопкою АВТОПІЛОТ: всі світи, відсортовані за
+// відстанню; вибір — корабель повільно летить до планети, камера вільна.
+export function openApPicker(cb) {
+  const old = document.getElementById('ap-picker');
+  if (old) old.remove();
+  const wrap = document.createElement('div');
+  wrap.id = 'ap-picker';
+  const list = PLANETS.filter(p => !p.hidden && p.pos)
+    .map(p => ({ p, d: Math.hypot((window.__space?.shipPos?.x ?? 0) - p.pos.x, (window.__space?.shipPos?.y ?? 0) - p.pos.y, (window.__space?.shipPos?.z ?? 0) - p.pos.z) - p.r }))
+    .sort((a, b) => a.d - b.d);
+  const rows = list.map(({ p, d }) => {
+    const gal = GALAXIES.find(g => g.id === p.galaxy);
+    const vis = G.loc.visited.includes(p.id);
+    const cost = fuelCost(G.loc.planet, p.id);
+    return `<button class="ap-item ${p.main ? 'ap-main' : ''}" data-ap="${p.id}">
+      <span class="ap-name">${vis ? '' : '<i class="ap-dot"></i>'}${esc(p.name)}${p.beacon ? ' ◱' : ''}</span>
+      <span class="ap-meta">${esc(gal?.name || '')} · ${Math.max(0, Math.round(d))} а.о.${p.beacon ? ' · ' + esc(p.beacon) : ''}${vis ? '' : ' · невідомий'}</span>
+      <span class="ap-cost">${cost} палива${(p.danger || 0) >= 4 ? ' · ⚠' : ''}</span>
+    </button>`;
+  }).join('');
+  wrap.innerHTML = `<div class="ap-box">
+    <div class="ap-title">АВТОПІЛОТ · ВИБЕРІТЬ ПЛАНЕТУ <span class="ap-sub">корабель летитиме повільно — камера лишиться вільною</span></div>
+    <div class="ap-list">${rows}</div>
+    <button class="btn ap-cancel" id="ap-cancel">СКАСУВАТИ</button>
+  </div>`;
+  document.body.appendChild(wrap);
+  wrap.querySelectorAll('[data-ap]').forEach(b => b.addEventListener('click', () => {
+    wrap.remove();
+    cb(b.dataset.ap);
+  }));
+  wrap.querySelector('#ap-cancel').addEventListener('click', () => wrap.remove());
+  wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
 }
 
 function factionColor(f) {
@@ -842,9 +1079,14 @@ function tplQuests() {
       <div class="q-chapter">${esc(st.chapter)}</div>
       <div class="q-name">${esc(st.title)}</div>
       <div class="q-desc">${esc(st.desc)}</div>
-      ${st.id === 'm2' ? `<div class="q-progress">Ключі II–IV: ${keysScanCount()}/${st.need} · ${['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].map(pl => {
-        const done = G.quests.keysFound.includes(pl); const nm = planetById(pl).name; return (done ? '✔ ' : '· ') + nm;
-      }).join('  ')}</div>` : ''}
+      ${st.id === 'm2' ? `<div class="q-progress">Ключі II–IV: ${keysScanCount()}/${st.need}</div>
+      <div class="phone-gates">${['celestia_elysium', 'obscura_vanta', 'celestia_seraph'].map(pl => {
+        const done = G.quests.keysFound.includes(pl);
+        const wp = planetById(pl);
+        const gal2 = GALAXIES.find(g => g.id === wp.galaxy);
+        return `<div class="pg-row ${done ? 'done' : ''}"><b>${done ? '✔' : '◇'} ${esc(wp.beacon || 'Врата')}</b> · ${esc(wp.name)} · ${esc(gal2?.name || '')} галактика</div>`;
+      }).join('')}</div>
+      <div class="q-desc" style="margin-top:6px">Як виконати: Мапа [M] → знайдіть планету → «АВТОПІЛОТ» (або R у космосі → список планет). Приземліться, відкрийте ТЕЛЕФОН [P] → МІСЦЯ → «МАРШРУТ» до врат — стрілка покаже дорогу. Скануйте врата [E]. У кожному такому місті гуляє капітан — перехожі підкажуть, де він.</div>` : ''}
       <div class="q-progress">Зібрано ключів: ${keysCount()}/6</div>
     </div>`;
   if (pas) {
@@ -1101,6 +1343,28 @@ function bindPanel(body) {
     closePanel();
     UI.cb.travel(b.dataset.travel);
   }));
+  // v19: телефон — прокласти маршрут до місця (стрілка на екрані)
+  body.querySelectorAll('[data-nav]').forEach(b => b.addEventListener('click', () => {
+    const [x, y, name] = b.dataset.nav.split('|');
+    const iw = window.__isoWorld;
+    if (G.phoneNav && G.phoneNav.name === name) {
+      G.phoneNav = null;
+      toast('Маршрут знято', 1800);
+    } else {
+      G.phoneNav = { x: parseFloat(x), y: parseFloat(y), name, planet: G.loc.planet };
+      toast(`МАРШРУТ: ${name} — стрілка на екрані покаже дорогу`, 3000, 'good');
+    }
+    renderPanel();
+  }));
+  // v19: телефон — виклик таксі
+  body.querySelectorAll('[data-taxi]').forEach(b => b.addEventListener('click', () => {
+    const iw = window.__isoWorld;
+    if (!iw || !iw.callTaxi) return;
+    const [x, y, name] = b.dataset.taxi.split('|');
+    const ok = iw.callTaxi({ x: parseFloat(x), y: parseFloat(y), name });
+    if (ok) closePanel();
+    else renderPanel();
+  }));
   const em = body.querySelector('#emergency-jump');
   if (em) em.addEventListener('click', () => { closePanel(); UI.cb.emergencyJump(); });
   body.querySelectorAll('[data-buy]').forEach(b => b.addEventListener('click', () => {
@@ -1161,7 +1425,7 @@ export function showDialog(d) {
 export function closeDialog() { $('dialog').classList.add('hidden'); }
 
 // ---------------- Мобільне керування ----------------
-export const TouchState = { move: { x: 0, y: 0 }, thrust: false, boost: false, fire: false, interact: false, ap: false };
+export const TouchState = { move: { x: 0, y: 0 }, thrust: false, boost: false, fire: false, interact: false, ap: false, sword: false };
 
 export function setupTouch(onPanel) {
   document.body.classList.add(IS_TOUCH ? 'is-touch' : 'is-desktop');
@@ -1215,6 +1479,8 @@ export function setupTouch(onPanel) {
       if (act === 'thrust') TouchState.thrust = true;
       if (act === 'fire') TouchState.fire = true;
       if (act === 'interact') TouchState.interact = true;
+      // v19: МЕЧ — одноразовий замах на натискання
+      if (act === 'sword') TouchState.sword = true;
     };
     const off = (e) => {
       if (e.cancelable) e.preventDefault();
@@ -1233,6 +1499,24 @@ export function setupTouch(onPanel) {
         e.stopPropagation();
         TouchState.ap = !TouchState.ap;
         b.classList.toggle('on', TouchState.ap);
+      }, { passive: false });
+    }
+    // v19: ФОНАРИК — перемикач ліхтарика (тільки поверхня)
+    if (act === 'torch') {
+      b.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const iw = window.__isoWorld;
+        if (iw && iw.toggleTorch) iw.toggleTorch();
+        b.classList.toggle('on', !!(iw && iw.torch));
+      }, { passive: false });
+    }
+    // v19: ТЕЛЕФОН — відкрити панель телефона (місто/місця/таксі/сюжет)
+    if (act === 'phone') {
+      b.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onPanel('phone');
       }, { passive: false });
     }
   });
@@ -1255,6 +1539,11 @@ export function touchMode(mode) {
   // ВОГОНЬ потрібен і в космосі (лазери), і на поверхні (бій)
   const fire = document.querySelector('.tbtn-fire');
   if (fire) fire.classList.remove('hidden');
+  // v19: МЕЧ і ФОНАРИК — тільки на поверхні; ТЕЛЕФОН — всюди
+  const sword = document.querySelector('.tbtn-sword');
+  const torch = document.querySelector('.tbtn-torch');
+  if (sword) sword.classList.toggle('hidden', !onSurface);
+  if (torch) torch.classList.toggle('hidden', !onSurface);
 }
 
 // ---------------- Ініціалізація UI ----------------

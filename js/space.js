@@ -128,6 +128,10 @@ export class SpaceWorld {
     this.apTarget = null;       // планета-ціль {id, name, r, ...}
     this.apPhase = 'course';    // course → orbit
     this.apWarnCd = 0;          // cooldown попередження про перешкоду
+    // v19: ВІЛЬНИЙ ОГЛЯД під час автопілота — кермо обертає КАМЕРУ навколо
+    // корабля, а не сам корабель (корабель веде автопілот)
+    this.apLookYaw = 0;         // горизонтальний огляд (рад)
+    this.apLookPitch = 0;       // вертикальний огляд (рад)
   }
 
   // ---------------- побудова світу ----------------
@@ -850,6 +854,11 @@ export class SpaceWorld {
     this.camera.position.copy(eye);
     // обертання м'яке: кабіна слідкує за курсом з відчутною мікрозатримкою — без ривків
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.pitch, this.yaw, this.roll, 'YXZ'));
+    // v19: ВІЛЬНИЙ ОГЛЯД автопілота — камера довертає кут огляду гравця
+    if (Math.abs(this.apLookYaw) > 0.002 || Math.abs(this.apLookPitch) > 0.002) {
+      const lookQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(this.apLookPitch, this.apLookYaw, 0, 'YXZ'));
+      q.multiply(lookQ);
+    }
     this.camera.quaternion.slerp(q, 1 - Math.exp(-dt * 6.5));
     // легке розширення кута огляду на форсажі — відчуття прискорення
     const targetFov = CONFIG.camera.fov + (this.boosting ? 5 : 0);
@@ -976,8 +985,12 @@ export class SpaceWorld {
       if (this.keys['ArrowUp']) steerY -= 0.45;
       if (this.keys['ArrowDown']) steerY += 0.45;
     }
+    // v19: СИРИЙ вхід гравця — потрібен для вільного огляду під час АП
+    const rawX = steerX, rawY = steerY;
     // АВТОПІЛОТ веде корабель сам (працює навіть із відкритою панеллю
     // карти — курс тримається, поки гравець дивиться на мапу)
+    // v19: ВІЛЬНИЙ ОГЛЯД — під час автопілота кермо (мишка/джойстик/стрілки)
+    // обертає КАМЕРУ навколо корабля, а корабель свій курс тримає.
     let apThrust = 0;
     if (this.autopilot && this.apTarget && !this.frozen) {
       this.apWarnCd -= dt;
@@ -987,7 +1000,16 @@ export class SpaceWorld {
       }
       const ap = this.autopilotSteer();
       steerX = ap.steerX; steerY = ap.steerY; apThrust = ap.thrust;
+      // вхід гравця → вільний огляд камери (корабель НЕ повертаємо)
+      this.apLookYaw += THREE.MathUtils.clamp(rawX, -1.2, 1.2) * dt * 1.25;
+      this.apLookPitch += THREE.MathUtils.clamp(rawY, -1.0, 1.0) * dt * 0.9;
+      this.apLookYaw = THREE.MathUtils.clamp(this.apLookYaw, -Math.PI * 1.45, Math.PI * 1.45);
+      this.apLookPitch = THREE.MathUtils.clamp(this.apLookPitch, -1.05, 1.05);
     } else {
+      // без автопілота огляд м'яко повертається до курсу корабля
+      const backK = 1 - Math.exp(-dt * 3.2);
+      this.apLookYaw += (0 - this.apLookYaw) * backK;
+      this.apLookPitch += (0 - this.apLookPitch) * backK;
       steerX = THREE.MathUtils.clamp(steerX, -1.05, 1.05);
       steerY = THREE.MathUtils.clamp(steerY, -0.95, 0.95);
     }
@@ -1142,27 +1164,19 @@ export class SpaceWorld {
 
   // ================= АВТОПІЛОТ =================
   // Основна ідея гри — МАНДРУВАТИ І НАСОЛОДЖУВАТИСЬ КОСМОСОМ: натискаєш
-  // АВТОПІЛОТ — корабель сам іде по маршруту (повільно, нікуди не
-  // спішимо), а ти з кабіни дивишся космос. Долетів — повільна орбіта
-  // навколо планети. Перешкода (пірати) — підказка: стріляй або бери
-  // кермо вручну.
+  // АВТОПІЛОТ — відкривається СПИСОК УСІХ ПЛАНЕТ (v19), вибираєш ціль —
+  // корабель сам повільно йде курсом, а ти МОЖЕШ КРУТИТИ КАМЕРУ
+  // вліво/вправо/вгору/вниз і розглядати космос — корабель свій курс
+  // тримає. Долетів — повільна орбіта навколо планети.
   toggleAutopilot(force) {
     const want = force !== undefined ? force : !this.autopilot;
     if (want && (!this.autopilot || !this.apTarget)) {
-      let best = null, bd = Infinity;
-      for (const p of PLANETS) {
-        if (p.hidden) continue;
-        const pos = planetPos(p.id);
-        if (!pos) continue;
-        const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z) - p.r;
-        if (d < bd) { bd = d; best = p; }
-      }
-      if (!best) { toast('АВТОПІЛОТ: у цьому секторі немає цілей', 2600, 'warn'); return; }
-      this.apTarget = best;
-      this.autopilot = true;
-      this.apPhase = 'course';
-      this.apWarnCd = 4;
-      toast(`АВТОПІЛОТ: КУРС НА ${best.name.toUpperCase()} — сидіть рівно, космос попереду`, 4200, 'good');
+      // v19: список УСІХ планет — гравець обирає ціль сам
+      Bus.emit('ap-select');
+      TouchState.ap = this.autopilot;   // кнопка лишається у попередньому стані
+      const b = document.querySelector('.tbtn-ap');
+      if (b) b.classList.toggle('on', this.autopilot);
+      return;
     } else if (!want && this.autopilot) {
       this.autopilot = false;
       this.apTarget = null;
@@ -1171,6 +1185,21 @@ export class SpaceWorld {
     TouchState.ap = this.autopilot;
     const b = document.querySelector('.tbtn-ap');
     if (b) b.classList.toggle('on', this.autopilot);
+  }
+
+  // v19: запуск автопілота на ВИБРАНУ планету (зі списку)
+  startAutopilotTo(id) {
+    const p = planetById(id);
+    if (!p || p.hidden) return;
+    if (G.loc.mode !== 'space') { toast('Автопілот працює тільки в космосі', 2400, 'warn'); return; }
+    this.apTarget = p;
+    this.autopilot = true;
+    this.apPhase = 'course';
+    this.apWarnCd = 4;
+    TouchState.ap = true;
+    const b = document.querySelector('.tbtn-ap');
+    if (b) b.classList.add('on');
+    toast(`АВТОПІЛОТ: КУРС НА ${p.name.toUpperCase()} — корабель летить сам, камера вільна: крутіть і розглядайте космос`, 5200, 'good');
   }
 
   // м'яке ведення курсу: пропорційне кермування до бажаного напряму
@@ -1219,9 +1248,11 @@ export class SpaceWorld {
       if (!el.classList.contains('hidden')) el.classList.add('hidden');
       return;
     }
+    const pos = planetPos(this.apTarget.id);
+    const dist = pos ? Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z) - this.apTarget.r : 0;
     const txt = this.apPhase === 'orbit'
-      ? `АВТОПІЛОТ · ОРБІТА: ${this.apTarget.name.toUpperCase()}`
-      : `АВТОПІЛОТ · КУРС: ${this.apTarget.name.toUpperCase()}`;
+      ? `АВТОПІЛОТ · ОРБІТА: ${this.apTarget.name.toUpperCase()} · [E] ПОСАДКА · КАМЕРА ВІЛЬНА`
+      : `АВТОПІЛОТ · КУРС: ${this.apTarget.name.toUpperCase()} · ${Math.max(0, Math.round(dist))} а.о. · КАМЕРА ВІЛЬНА`;
     if (el.textContent !== txt) el.textContent = txt;
     el.classList.remove('hidden');
     el.classList.toggle('warn', !!(this.extras.enemies && this.extras.enemies.length > 0));
@@ -1306,10 +1337,14 @@ export class SpaceWorld {
   }
 
   updateCamera(dt) {
+    // v19: у виді ззовні теж враховуємо вільний огляд автопілота —
+    // камера оглядає корабель з боку, куди дивиться гравець
+    const lookYaw = this.yaw + this.apLookYaw;
+    const lookPitch = THREE.MathUtils.clamp(this.pitch + this.apLookPitch, -1.35, 1.35);
     const fwd = new V3(
-      -Math.sin(this.yaw) * Math.cos(this.pitch),
-      Math.sin(this.pitch),
-      -Math.cos(this.yaw) * Math.cos(this.pitch)
+      -Math.sin(lookYaw) * Math.cos(lookPitch),
+      Math.sin(lookPitch),
+      -Math.cos(lookYaw) * Math.cos(lookPitch)
     );
     const back = this.jump ? 30 : 17;   // корабель менший — камера ближча
     const up = this.jump ? 9 : 5.4;

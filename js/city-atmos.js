@@ -377,13 +377,22 @@ export class CityAtmos {
   }
 
   // ---------- нічне затемнення світу ----------
+  // v19: НІЧ — СПРАВДІ ТЕМНА (зауваження гравця: «ніч — не темно»). Тепер
+  // затемнення глибше і з холодним синім відтінком; фонарі/вікна/фари/
+  // ліхтарик малюються поверх (lighter), тому місто читається, але темне.
   drawNightTint(ctx, W, H) {
     if (this.nightK > 0.02) {
       ctx.save();
       ctx.globalCompositeOperation = 'multiply';
       const k = this.nightK;
-      ctx.fillStyle = `rgba(${Math.round(lerp(255, 84, k))},${Math.round(lerp(255, 104, k))},${Math.round(lerp(255, 158, k))},1)`;
-      ctx.globalAlpha = 0.85 * k + 0.0;
+      ctx.fillStyle = `rgba(${Math.round(lerp(255, 52, k))},${Math.round(lerp(255, 66, k))},${Math.round(lerp(255, 116, k))},1)`;
+      ctx.globalAlpha = 0.94 * k + 0.0;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+      // додатковий «синій «шар» ночі — відчуття глибини (не чіпає вогні,
+      // бо малюється ДО lighter-шару night lights)
+      ctx.save();
+      ctx.fillStyle = `rgba(6,10,30,${0.16 * k})`;
       ctx.fillRect(0, 0, W, H);
       ctx.restore();
     }

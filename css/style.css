@@ -254,7 +254,7 @@ body { user-select: none; -webkit-user-select: none; }
 .icon-crystal { width: 11px; height: 13px; display: inline-block; background: linear-gradient(160deg, #c9f6ff, #37c8e8 60%, #1483a8); clip-path: polygon(50% 0, 100% 38%, 78% 100%, 22% 100%, 0 38%); box-shadow: 0 0 10px rgba(110,242,255,0.8); }
 .hud-mode { font-size: 10px; letter-spacing: 0.3em; color: var(--text-dim); border: 1px solid var(--line); padding: 4px 10px; border-radius: 12px; background: var(--panel-soft); }
 .hud-menu-btn { font-size: 10px; letter-spacing: 0.22em; color: var(--text); background: var(--panel-soft); border: 1px solid var(--line); padding: 5px 12px; border-radius: 12px; }
-.hud-prompt { position: absolute; right: 14px; left: auto; bottom: 62px; transform: none; background: rgba(8,18,38,0.82); border: 1px solid var(--line-strong); border-radius: 8px; padding: 7px 13px; font-size: 12px; letter-spacing: 0.08em; color: #fff; box-shadow: 0 0 18px rgba(63,214,238,0.22); text-align: left; max-width: min(46vw, 380px); }
+.hud-prompt { position: absolute; right: 14px; left: auto; bottom: 62px; transform: none; background: rgba(8,18,38,0.82); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 14px; font-size: 13.5px; line-height: 1.45; letter-spacing: 0.06em; color: #fff; box-shadow: 0 0 18px rgba(63,214,238,0.22); text-align: left; max-width: min(46vw, 400px); }
 .hud-prompt .pk { color: var(--cyan); font-weight: 800; margin-right: 8px; }
 /* v16: завдання — КОМПАКТНИЙ блок праворуч, у flex-колонці під кнопками
    ЕКРАН/МЕНЮ. Малий шрифт і вузька ширина — не вилазить за межі монітора
@@ -264,8 +264,9 @@ body { user-select: none; -webkit-user-select: none; }
   max-width: min(30vw, 288px);
   display: flex; flex-direction: column; gap: 6px; align-items: flex-end;
 }
-.hud-quest { position: static; max-width: 100%; background: rgba(6,12,26,0.78); border-left: 2px solid var(--cyan); border-radius: 4px; padding: 5px 9px; font-size: 10px; color: var(--cyan-soft); line-height: 1.4; text-align: left; }
-.hud-quest .qtitle { color: #fff; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 2px; font-size: 10.5px; }
+.hud-quest { position: static; max-width: 100%; background: rgba(6,12,26,0.78); border-left: 2px solid var(--cyan); border-radius: 4px; padding: 6px 10px; font-size: 11.5px; color: var(--cyan-soft); line-height: 1.45; text-align: left; }
+.hud-quest .qtitle { color: #fff; font-weight: 700; letter-spacing: 0.06em; margin-bottom: 3px; font-size: 12px; }
+.hud-quest .q-target { color: #ffd76e; font-size: 11px; margin-top: 4px; line-height: 1.4; }
 .hud-keys { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); font-size: 10px; letter-spacing: 0.14em; color: rgba(126,147,180,0.75); white-space: nowrap; max-width: 96vw; overflow: hidden; text-overflow: ellipsis; }
 body.is-touch .hud-keys { display: none; }
 /* ВИД ВІД ПЕРШОЇ ОСОБИ: чисте скло — вся телеметрія на приборному
@@ -466,17 +467,19 @@ body.is-touch .pi-meta b { min-width: 66px; }
    внизу на всю ширину і затемнював екран). Оверлей прозорий і прозорий
    для кліків — обзор міста/планети нічого не перекриває */
 #dialog { position: fixed; inset: 0; z-index: 45; pointer-events: none; background: transparent; }
-.dialog-box { position: absolute; right: 12px; top: 218px; width: min(336px, 42vw); max-height: 44vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 11px 13px; box-shadow: 0 6px 26px rgba(2,6,16,0.55); pointer-events: auto; }
-.dialog-name { font-size: 11px; letter-spacing: 0.18em; color: var(--cyan); font-weight: 700; margin-bottom: 6px; }
-.dialog-text { font-size: 12px; line-height: 1.55; color: var(--text); white-space: pre-line; }
-.dialog-actions { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
-.dialog-actions .btn { padding: 6px 12px; font-size: 11px; }
+/* v19: ДІАЛОГИ ЧИТАЙНІШІ — зауваження «дуже цікаво читати, але дрібно»:
+   більший шрифт, ширший блок, більше місця під довгі розповіді NPC */
+.dialog-box { position: absolute; right: 12px; top: 172px; width: min(440px, 46vw); max-height: 56vh; overflow-y: auto; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 14px 16px; box-shadow: 0 6px 26px rgba(2,6,16,0.55); pointer-events: auto; }
+.dialog-name { font-size: 12.5px; letter-spacing: 0.16em; color: var(--cyan); font-weight: 700; margin-bottom: 8px; }
+.dialog-text { font-size: 14.5px; line-height: 1.62; color: var(--text); white-space: pre-line; }
+.dialog-actions { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.dialog-actions .btn { padding: 7px 14px; font-size: 12.5px; }
 
 /* ==================== ТОСТИ ==================== */
 /* v10: на десктопі — стрічка повідомлень ПРАВОРУЧНИЙ (компактні блоки),
    над бейджем погоди; центр екрана завжди чистий */
 #toasts { position: fixed; bottom: 148px; right: 12px; z-index: 58; display: flex; flex-direction: column-reverse; gap: 6px; align-items: flex-end; pointer-events: none; }
-.toast { background: rgba(8,18,38,0.88); border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 12px; font-size: 11.5px; letter-spacing: 0.05em; color: #fff; box-shadow: 0 0 18px rgba(63,214,238,0.22); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; max-width: min(44vw, 340px); text-align: left; border-left: 2px solid var(--cyan); }
+.toast { background: rgba(8,18,38,0.88); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 14px; font-size: 13px; line-height: 1.5; letter-spacing: 0.04em; color: #fff; box-shadow: 0 0 18px rgba(63,214,238,0.22); opacity: 0; transform: translateY(8px); transition: opacity 0.3s, transform 0.3s; max-width: min(46vw, 400px); text-align: left; border-left: 2px solid var(--cyan); }
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.warn { border-color: rgba(255,177,78,0.7); }
 .toast.bad { border-color: rgba(255,90,78,0.7); }
@@ -494,14 +497,18 @@ body.is-touch .pi-meta b { min-width: 66px; }
 body:not(.is-touch) #touch-ui { display: none !important; }
 #joystick { position: absolute; left: 16px; bottom: 16px; width: 112px; height: 112px; border-radius: 50%; border: 1px solid var(--line); background: rgba(8,18,38,0.4); pointer-events: auto; touch-action: none; }
 #joy-knob { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; border-radius: 50%; background: rgba(63,214,238,0.32); border: 1px solid var(--line-strong); transform: translate(-50%, -50%); }
-.touch-cluster { position: absolute; right: 14px; bottom: 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; pointer-events: auto; }
+.touch-cluster { position: absolute; right: 14px; bottom: 16px; display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: dense; gap: 8px; pointer-events: auto; }
 .tbtn { width: 66px; height: 50px; border-radius: 10px; border: 1px solid var(--line-strong); background: rgba(8,18,38,0.55); color: #fff; font-size: 10px; letter-spacing: 0.1em; font-weight: 700; }
 .tbtn:active { background: rgba(63,214,238,0.3); }
 .tbtn-thrust { grid-column: 1 / 2; }
 .tbtn-fire { grid-column: 2 / 3; }
 .tbtn-act { grid-column: 1 / 2; }
 .tbtn-ap { grid-column: 2 / 3; }
-.tbtn-ap.on { background: rgba(63,214,238,0.34); border-color: var(--cyan); color: #dffbff; box-shadow: 0 0 14px rgba(63,214,238,0.4); }
+.tbtn-sword { grid-column: 1 / 2; }
+.tbtn-torch { grid-column: 2 / 3; }
+.tbtn-phone { grid-column: 1 / 3; width: 100%; }
+.tbtn-ap.on, .tbtn-torch.on { background: rgba(63,214,238,0.34); border-color: var(--cyan); color: #dffbff; box-shadow: 0 0 14px rgba(63,214,238,0.4); }
+.tbtn-sword:active { background: rgba(255,120,90,0.35); }
 .touch-panels { position: absolute; top: 54px; right: 12px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
 #touch-ui > .tbtn-sm { position: absolute; top: 54px; right: 12px; padding: 7px 11px; font-size: 9px; letter-spacing: 0.14em; border-radius: 8px; border: 1px solid var(--line); background: rgba(8,18,38,0.55); color: var(--text); font-weight: 600; pointer-events: auto; }
 /* музика на телефоні — маленька пігулка внизу по центру, край екрана */
@@ -536,10 +543,33 @@ body.is-touch .hud-info-col {
   display: flex; flex-direction: column; gap: 6px;
   align-items: stretch;
 }
-/* у кабіні бари приховані — завдання стає на саму рамку фрейма */
-body.in-cockpit.is-touch .hud-info-col { top: 10px; max-width: min(44vw, 258px); }
-body.is-touch .hud-quest { position: static; transform: none; max-width: 100%; text-align: left; font-size: 9.5px; padding: 4px 8px; }
-body.is-touch .hud-quest .qtitle { font-size: 10px; }
+/* v19: КАБІНА НА ТЕЛЕФОНІ — ВСЯ ІНФА В ЧОРНІ ПОЯСИ ФРЕЙМА.
+   Верхній пояс (0–13.2% висоти) — суцільна чорнота: завдання+тости
+   ліворуч у пояс, підказка праворуч у пояс. НА СКЛІ (13.2–86.4%)
+   НІЧОГО НЕ ВИСИТЬ — жоден текст не налізає на космос */
+body.in-cockpit.is-touch .hud-info-col {
+  position: absolute; top: 4px; left: 10px; right: auto;
+  max-width: min(38vw, 230px);
+  max-height: 11.6vh; overflow: hidden;
+}
+body.in-cockpit.is-touch .hud-quest { font-size: 9.5px; padding: 3px 7px; }
+body.in-cockpit.is-touch .hud-quest .qtitle { font-size: 10px; }
+body.in-cockpit.is-touch .toast { font-size: 9.5px; padding: 4px 8px; }
+body.in-cockpit.is-touch .hud-hint {
+  /* v19: у кабіні на телефоні правий пояс зайнятий кнопками ЕКРАН/МЕНЮ/
+     ПАНЕЛЬ — обертові загальні підказки там НЕ поміщаються, ховаємо їх
+     повністю (підказки лишаються на поверхні планет і на десктопі) */
+  display: none;
+}
+body.in-cockpit.is-touch .hud-prompt {
+  /* промпт [E] — у НИЖНІЙ чорний пояс рамки (86.4–100%), по центру */
+  bottom: 1.2vh; top: auto; left: 50%; right: auto; transform: translateX(-50%);
+  font-size: 10.5px; padding: 4px 12px; max-width: min(64vw, 340px); text-align: center;
+  background: rgba(8,18,38,0.7); border-color: rgba(63,214,238,0.4);
+}
+body.is-touch .hud-quest { position: static; transform: none; max-width: 100%; text-align: left; font-size: 10.5px; padding: 4px 8px; }
+body.is-touch .hud-quest .qtitle { font-size: 11px; }
+body.is-touch .hud-quest .q-target { font-size: 10.5px; }
 /* v16: ПІДКАЗКИ НА ТЕЛЕФОНІ — праворуч ВГОРУ в рамку, під кнопкою
    ПАНЕЛЬ (ЕКРАН 14 → МЕНЮ 44 → ПАНЕЛЬ 84 → ПІДКАЗКА 120). Текст
    праворуч, компактний — центр і низ екрана повністю чисті */
@@ -548,17 +578,16 @@ body.is-touch .hud-hint {
   max-width: min(48vw, 300px); font-size: 9px; text-align: right; padding: 4px 9px;
 }
 body.is-touch #toasts { position: static; transform: none; align-items: flex-start; max-width: 100%; }
-body.is-touch .toast { font-size: 10px; padding: 5px 10px; max-width: 100%; text-align: left; border-left: 2px solid var(--cyan); }
+body.is-touch .toast { font-size: 11px; padding: 5px 10px; max-width: 100%; text-align: left; border-left: 2px solid var(--cyan); }
 /* погода — ПІД підказкою в правому стеку */
 body.is-touch .hud-atmos { right: 10px; bottom: auto; top: 158px; font-size: 10px; padding: 4px 10px; }
-/* промпт дії [E] — компактний, по центру між джойстиком і кнопками
-   (праворуч унизу на телефоні — кластер кнопок, ліворуч — джойстик) */
-body.is-touch .hud-prompt { bottom: 13.5vh; font-size: 10.5px; padding: 5px 10px; max-width: 56vw; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
-/* v10: діалог НА ТЕЛЕФОНІ — праворуч ПІД стеком кнопок (ЕКРАН 14 → МЕНЮ 44
-   → ПАНЕЛЬ 84 → підказка 120 → погода 158), компактний — обзор міста лишается вільним */
-body.is-touch .dialog-box { top: 192px; right: 10px; width: min(288px, 58vw); max-height: 44vh; padding: 10px 12px; }
-body.is-touch .dialog-name { font-size: 10px; }
-body.is-touch .dialog-text { font-size: 11px; }
+/* промпт дії [E] — компактний, по центру НАД кластером кнопок
+   (кластер на поверхні: 3 ряди ≈ 23vh — промпт лишається вище) */
+body.is-touch .hud-prompt { bottom: 27vh; font-size: 11.5px; padding: 5px 10px; max-width: 62vw; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }
+/* v19: діалог НА ТЕЛЕФОНІ — більший шрифт, ширший блок (читабельні довгі розповіді) */
+body.is-touch .dialog-box { top: 130px; right: 10px; width: min(340px, 64vw); max-height: 52vh; padding: 12px 14px; }
+body.is-touch .dialog-name { font-size: 11px; }
+body.is-touch .dialog-text { font-size: 12.5px; line-height: 1.55; }
 /* кнопка ПАНЕЛЬ у топ-правому стеку ПІД МЕНЮ — більше не налізає
    на кнопки ЕКРАН/МЕНЮ (була на 54px — прямо на МЕНЮ) */
 #touch-ui > .tbtn-sm { top: 84px; right: 12px; }
@@ -567,7 +596,7 @@ body.in-cockpit.is-touch #joystick { left: 14px; bottom: 15.5vh; width: 98px; he
 body.in-cockpit.is-touch #joy-knob { width: 40px; height: 40px; }
 body.in-cockpit.is-touch .touch-cluster { right: 14px; bottom: 15.5vh; gap: 6px; }
 body.in-cockpit.is-touch .tbtn { width: 62px; height: 44px; font-size: 9.5px; }
-body.in-cockpit.is-touch .hud-prompt { bottom: calc(15.5vh + 104px); }
+/* v19: промпт [E] у нижньому поясі фрейма — правило вище (bottom:1.2vh) */
 
 /* ==================== МАПА ГАЛАКТИК ==================== */
 #map-chart { width: 100%; max-width: 720px; border: 1px solid var(--line); border-radius: 10px; display: block; margin-bottom: 8px; background: #060c1a; }
@@ -671,3 +700,48 @@ body.in-cockpit.is-touch .hud-prompt { bottom: calc(15.5vh + 104px); }
 .hud-atmos:empty { display: none; }
 /* v16: стару стрічку підказок знизу по центру ВИДАЛЕНО — підказки
    тепер праворуч вгору, у рамку (див. .hud-hint у розділі HUD) */
+
+/* ================= v19: ТЕЛЕФОН (місто/місця/таксі/сюжет) ================= */
+.phone-head { font-family: var(--font-display); font-size: 16px; letter-spacing: 0.14em; color: #fff; text-shadow: 0 0 14px rgba(63,214,238,0.5); margin-bottom: 12px; }
+.phone-city-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(64,210,255,0.16); border-radius: 8px; padding: 12px 14px; margin-bottom: 8px; }
+.pc-line { font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.pc-line b { color: #fff; }
+.pc-districts { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.pc-dist { font-size: 11.5px; line-height: 1.5; color: var(--text-dim); }
+.pc-dist b { color: var(--cyan-soft); letter-spacing: 0.08em; }
+.pc-tip { font-size: 11px; color: var(--text-dim); line-height: 1.5; margin-top: 8px; font-style: italic; }
+.phone-places { display: flex; flex-direction: column; gap: 8px; margin-bottom: 8px; }
+.phone-place { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.phone-place.pl-beacon { border-color: rgba(255,207,110,0.45); }
+.phone-place.pl-nav { border-color: var(--cyan); box-shadow: 0 0 12px rgba(63,214,238,0.25); }
+.pp-name { font-size: 12.5px; font-weight: 700; color: #fff; letter-spacing: 0.04em; }
+.pp-meta { font-size: 10.5px; color: var(--text-dim); font-weight: 400; margin-left: 6px; }
+.pp-desc { font-size: 11.5px; line-height: 1.55; color: var(--text-dim); }
+.phone-gates { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.pg-row { background: rgba(255,207,110,0.06); border-left: 2px solid rgba(255,207,110,0.55); border-radius: 4px; padding: 7px 10px; font-size: 12px; line-height: 1.55; color: var(--text); }
+.pg-row b { color: #ffd76e; }
+.pg-row i { color: var(--text-dim); font-size: 11px; }
+.pg-row.done { opacity: 0.72; }
+/* сюжетний банер на карті — «де ті врата?» */
+.map-quest-banner { background: rgba(255,207,110,0.07); border: 1px solid rgba(255,207,110,0.4); border-radius: 10px; padding: 12px 16px; margin-bottom: 14px; font-size: 12.5px; line-height: 1.6; color: var(--text); }
+.map-quest-banner b { color: #ffd76e; }
+.map-quest-banner i { color: var(--text-dim); }
+.mqb-title { font-weight: 800; letter-spacing: 0.1em; color: #ffd76e; margin-bottom: 8px; font-size: 12px; }
+.qb-row { padding: 6px 0; border-top: 1px solid rgba(255,207,110,0.18); }
+.qb-row:first-of-type { border-top: none; }
+.qb-row.done { opacity: 0.68; }
+
+/* ================= v19: вибір цілі автопілота (список планет) ================= */
+#ap-picker { position: fixed; inset: 0; z-index: 62; background: rgba(4,8,18,0.72); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; }
+.ap-box { width: min(560px, 92vw); max-height: 84vh; display: flex; flex-direction: column; background: var(--panel, #0a1428); border: 1px solid var(--line-strong, rgba(64,210,255,0.35)); border-radius: 12px; padding: 16px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); }
+.ap-title { font-family: var(--font-display, "Russo One", sans-serif); font-size: 15px; letter-spacing: 0.12em; color: #fff; margin-bottom: 4px; }
+.ap-sub { display: block; font-family: "Segoe UI", sans-serif; font-size: 11px; letter-spacing: 0.06em; color: var(--text-dim, #8ea3c4); font-weight: 400; margin-top: 3px; }
+.ap-list { overflow-y: auto; margin: 12px 0; display: flex; flex-direction: column; gap: 5px; }
+.ap-item { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); border-radius: 8px; color: var(--text, #cfe0f2); cursor: pointer; transition: all .12s; }
+.ap-item:hover { border-color: var(--cyan, #3fd6ee); background: rgba(63,214,238,0.1); }
+.ap-item.ap-main { border-color: rgba(255,207,110,0.4); }
+.ap-name { font-weight: 700; font-size: 13px; color: #fff; min-width: 30%; }
+.ap-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--cyan, #3fd6ee); margin-right: 6px; box-shadow: 0 0 8px rgba(63,214,238,0.8); }
+.ap-meta { font-size: 11px; color: var(--text-dim, #8ea3c4); flex: 1; }
+.ap-cost { font-size: 11px; color: var(--gold, #ffcf8e); white-space: nowrap; }
+.ap-cancel { width: 100%; }

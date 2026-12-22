@@ -1,6 +1,11 @@
 // ============================================================
 // LEGENDA SPACE — маніфест ізометричних спрайтів (Kenney CC0,
 // репозиторій lavandaaudit/legend). Згенеровано автоматично.
+// v19: СИНХРОНІЗОВАНО З ПАПКОЮ assets/iso — видалені користувачем
+// будівлі (cottage2_b, dacha2, dacha3, depo_m, factory, factory2,
+// garage, hangar, hist4, ind_hangar, magazin, tec_hall, villa_r,
+// warehouse_b) ЗНЯТО з маніфесту: гра будує міста ТІЛЬКИ з ассетів,
+// які реально є в папці. Кількість = кількість файлів bld_<cat>_<i>.
 // ============================================================
 export const BLD_POOLS = {
   "admin3": 3,
@@ -8,30 +13,19 @@ export const BLD_POOLS = {
   "attic": 2,
   "buscenter": 2,
   "clinic": 2,
-  "cottage2_b": 1,
   "dacha1": 2,
-  "dacha2": 2,
-  "dacha3": 1,
-  "depo_m": 1,
-  "factory": 3,
-  "factory2": 4,
-  "garage": 4,
   "glass": 2,
   "gym": 2,
-  "hangar": 1,
   "hist2": 6,
   "hist2b": 4,
   "hist3": 4,
-  "hist4": 1,
   "holos_tower": 2,
-  "ind_hangar": 2,
   "kdg": 2,
   "khres_grand": 2,
   "khrus": 6,
   "khrus3": 2,
   "kpi_block": 2,
   "left_panel": 2,
-  "magazin": 1,
   "mall": 2,
   "market": 2,
   "moderna": 2,
@@ -49,10 +43,7 @@ export const BLD_POOLS = {
   "shop2": 4,
   "solom_stal": 2,
   "stalin": 2,
-  "tec_hall": 1,
   "tower16": 2,
-  "villa_r": 1,
-  "warehouse_b": 1,
   "zhek": 2
 };
 
