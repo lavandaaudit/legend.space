@@ -1539,11 +1539,20 @@ export function touchMode(mode) {
   // ВОГОНЬ потрібен і в космосі (лазери), і на поверхні (бій)
   const fire = document.querySelector('.tbtn-fire');
   if (fire) fire.classList.remove('hidden');
-  // v19: МЕЧ і ФОНАРИК — тільки на поверхні; ТЕЛЕФОН — всюди
+  // v19: МЕЧ і ФОНАРИК — тільки на поверхні
   const sword = document.querySelector('.tbtn-sword');
   const torch = document.querySelector('.tbtn-torch');
   if (sword) sword.classList.toggle('hidden', !onSurface);
   if (torch) torch.classList.toggle('hidden', !onSurface);
+  // v20: ТЕЛЕФОН — тільки на поверхні міста (у космосі кнопка не потрібна:
+  // місто/місця/таксі є лише там). Клавіша P у космосі працює як і була.
+  const phone = document.querySelector('.tbtn-phone');
+  if (phone) phone.classList.toggle('hidden', !onSurface);
+  // v20: висота кластера кнопок → CSS-змінна: альбом і чип погоди
+  // стають ПІД кластером праворуч (ніколи не налізають на промпт [E])
+  const vis = [...document.querySelectorAll('.tbtn')].filter(b => !b.classList.contains('hidden')).length;
+  const rows = Math.max(1, Math.ceil(vis / 2));
+  document.documentElement.style.setProperty('--tui-h', (rows * 50 + (rows - 1) * 8) + 'px');
 }
 
 // ---------------- Ініціалізація UI ----------------

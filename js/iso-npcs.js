@@ -3,6 +3,8 @@
 // «Ultimate Animated Character» (CC0), офлайн-рендер у спрайти.
 // 4 напрямки × 4 фази ходьби на персонажа.
 // ============================================================
+import { snapInto } from './sprite-safe.js';
+
 export const Q_CHARS = [
   'Worker_Male', 'Worker_Female', 'Suit_Male', 'Suit_Female',
   'Soldier_Male', 'Soldier_Female', 'BlueSoldier_Male', 'BlueSoldier_Female',
@@ -69,6 +71,7 @@ export function tintedNpcFrame(char, dir, i, tintHex) {
   x.globalCompositeOperation = 'destination-in';
   x.drawImage(im, 0, 0);
   TINTED[key] = c;
+  snapInto(TINTED, key);   // v20: знімок — NPC не деградують у «білі квадрати»
   return c;
 }
 

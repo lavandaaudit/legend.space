@@ -511,8 +511,15 @@ body:not(.is-touch) #touch-ui { display: none !important; }
 .tbtn-sword:active { background: rgba(255,120,90,0.35); }
 .touch-panels { position: absolute; top: 54px; right: 12px; display: flex; flex-direction: column; gap: 8px; pointer-events: auto; }
 #touch-ui > .tbtn-sm { position: absolute; top: 54px; right: 12px; padding: 7px 11px; font-size: 9px; letter-spacing: 0.14em; border-radius: 8px; border: 1px solid var(--line); background: rgba(8,18,38,0.55); color: var(--text); font-weight: 600; pointer-events: auto; }
-/* музика на телефоні — маленька пігулка внизу по центру, край екрана */
-body.is-touch #music-widget { left: 50%; right: auto; bottom: 8px; transform: translateX(-50%); padding: 5px 10px; font-size: 9px; gap: 6px; }
+/* v20: музика на телефоні — ПРАВОРУЧ, НАД кластером кнопок. Раніше
+   пігулка висіла по центру знизу і налізала на промпт [E] та діалоги
+   (зауваження гравця: «альбом і меню перекривають один одного»).
+   Висота кластера --tui-h оновлює touchMode() при зміні режиму */
+body.is-touch #music-widget {
+  left: auto; right: 10px; bottom: calc(16px + var(--tui-h, 116px) + 10px);
+  transform: none; padding: 5px 10px; font-size: 9px; gap: 6px;
+}
+body.in-cockpit.is-touch #music-widget { bottom: calc(15.5vh + var(--tui-h, 108px) + 12px); }
 
 /* ==================== ВАРП ==================== */
 #warp { position: fixed; inset: 0; z-index: 44; background: radial-gradient(circle at 50% 50%, rgba(180,240,255,0.9), rgba(20,60,120,0.4) 40%, transparent 70%); opacity: 0; pointer-events: none; transition: opacity 0.5s; }
@@ -543,14 +550,14 @@ body.is-touch .hud-info-col {
   display: flex; flex-direction: column; gap: 6px;
   align-items: stretch;
 }
-/* v19: КАБІНА НА ТЕЛЕФОНІ — ВСЯ ІНФА В ЧОРНІ ПОЯСИ ФРЕЙМА.
-   Верхній пояс (0–13.2% висоти) — суцільна чорнота: завдання+тости
-   ліворуч у пояс, підказка праворуч у пояс. НА СКЛІ (13.2–86.4%)
-   НІЧОГО НЕ ВИСИТЬ — жоден текст не налізає на космос */
+/* v20: КАБІНА НА ТЕЛЕФОНІ — панель завдань БІЛЬШЕ НЕ ОБРІЗАЄТЬСЯ.
+   Раніше max-height: 11.6vh + overflow: hidden різали текст посередині
+   рядка (зауваження гравця: «зліва вверху панель закрита на моб тел»).
+   Тепер блок росте вільно вниз: завдання і тости видно повністю,
+   фон блоків напівпрозорий — космос лишається читабельним */
 body.in-cockpit.is-touch .hud-info-col {
   position: absolute; top: 4px; left: 10px; right: auto;
   max-width: min(38vw, 230px);
-  max-height: 11.6vh; overflow: hidden;
 }
 body.in-cockpit.is-touch .hud-quest { font-size: 9.5px; padding: 3px 7px; }
 body.in-cockpit.is-touch .hud-quest .qtitle { font-size: 10px; }
@@ -579,8 +586,10 @@ body.is-touch .hud-hint {
 }
 body.is-touch #toasts { position: static; transform: none; align-items: flex-start; max-width: 100%; }
 body.is-touch .toast { font-size: 11px; padding: 5px 10px; max-width: 100%; text-align: left; border-left: 2px solid var(--cyan); }
-/* погода — ПІД підказкою в правому стеку */
-body.is-touch .hud-atmos { right: 10px; bottom: auto; top: 158px; font-size: 10px; padding: 4px 10px; }
+/* v20: погода — ліворуч НАД джойстиком: правий бік тепер зайнятий
+   кластером кнопок і альбомом (чип більше не перетинається з ними
+   на низьких ландшафтних екранах) */
+body.is-touch .hud-atmos { left: 10px; right: auto; bottom: 142px; top: auto; font-size: 10px; padding: 4px 10px; }
 /* промпт дії [E] — компактний, по центру НАД кластером кнопок
    (кластер на поверхні: 3 ряди ≈ 23vh — промпт лишається вище) */
 body.is-touch .hud-prompt { bottom: 27vh; font-size: 11.5px; padding: 5px 10px; max-width: 62vw; left: 50%; right: auto; transform: translateX(-50%); text-align: center; }

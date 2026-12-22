@@ -21,6 +21,7 @@ import { carSprite, pickCarModel } from './iso-cars.js';
 import { CityAtmos, CITY_WEATHERS } from './city-atmos.js';
 import { shipGLTF } from './shipfiles.js';
 import { INSTITUTIONS, pickInstitutions, buildInteriorRoom, instAction, ROOM_W, ROOM_H } from './interiors.js';
+import { snapInto } from './sprite-safe.js';
 
 const TW = 64, TH = 32;
 const SPR = 1.5;               // базовий масштаб спрайтів (тайл 64px, сет Kenney — 32px)
@@ -243,6 +244,7 @@ function tinted(name, planet) {
   x.drawImage(im, 0, 0);
   x.globalCompositeOperation = 'source-over';
   TINTED[key] = c;
+  snapInto(TINTED, key);   // v20: знімок — будівлі/пропси не деградують у «білі квадрати»
   return c;
 }
 function neoImage(name) {
@@ -264,6 +266,7 @@ function turretSprite(name, planet) {
   x.globalCompositeOperation = 'destination-in';
   x.drawImage(im, 0, 0);
   TINTED[key] = c;
+  snapInto(TINTED, key);   // v20: турелі — та сама защита від «білих квадратів»
   return c;
 }
 
@@ -1646,7 +1649,9 @@ export class IsoWorld {
       c.height = Math.min(cH, GH - cj * cH);
       const g = c.getContext('2d');
       g.translate(-ci * cW, -cj * cH);
-      chunks.push({ c, gx: ci * cW, gy: cj * cH, g, w: c.width, h: c.height });
+      const chunk = { c, gx: ci * cW, gy: cj * cH, g, w: c.width, h: c.height };
+      snapInto(chunk, 'c');   // v20: знімок куска землі — без «блідих дірок»
+      chunks.push(chunk);
     }
     const PADX = GW / 2, PADY = 210;
     const b = this.planet.biome;
@@ -2631,8 +2636,11 @@ export class IsoWorld {
         }
       }
       if (tx.st === 'riding') {
-        // гравець їде разом із машиною — камера слідкує
+        // гравець їде разом із машиною — камера слідкує; герой дивиться
+        // в бік руху (сидить на даху — drawPlayer піднімає його над кузовом)
         this.player.x = car.x; this.player.y = car.y;
+        const vert = car.dx + car.dy, horiz = car.dx - car.dy;
+        if (vert || horiz) this.heroDir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
       }
       if (car.pi >= car.path.length) {
         if (tx.st === 'arriving') {
@@ -2817,9 +2825,12 @@ export class IsoWorld {
     // спрайт накриває цей bbox — малюємо з HOUSE_FADE, героя видно крізь будівлю
     const hpx = ox + (this.player.x - this.player.y) * (TW / 2) * scale;
     const hpy = oy + (this.player.x + this.player.y) * (TH / 2) * scale;
+    // v20b: у поїздці героя в салоні не видно — гаснути за будівлями має
+    // САМЕ ТАКСІ (бокс по висоті машини), щоб воно не зникало за кварталами
+    const riding = !!(this.taxi && this.taxi.st === 'riding');
     this.heroBox = {
       x0: hpx - TW * scale * 0.35, x1: hpx + TW * scale * 0.35,
-      y0: hpy - 72 * scale, y1: hpy + 10 * scale,
+      y0: hpy - (riding ? 48 : 72) * scale, y1: hpy + 10 * scale,
     };
     const pz = this.player.x + this.player.y;
     for (const it of objs) {
@@ -2953,13 +2964,87 @@ export class IsoWorld {
   }
 
   // ================= НІЧНЕ МІСТО: вікна, фонарі, фари =================
+  // v20: НІЧ І ЛІХТАРИК — ПОРТ ІЗ ПЕРШОЇ ЧАСТИНИ (legend/js/gfx.js):
+  // темрява — це МАСКА (темно-синій шар), з якої destination-out
+  // «вирізаються» світлові плями: фонарі, фари авто, конус ліхтарика
+  // рейнджера (серія круглих «вирізів» уздовж напрямку руху + бічні
+  // промені, як ФАРА в legend). Ніч стає справді темною, а світло —
+  // яскравими плямами. Теплі ореоли (lighter) малюються поверх — колір.
   drawNightLights(ctx, ox, oy, scale) {
     const k = this.atmos ? this.atmos.nightK : 0;
     if (k < 0.22) return;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
+    const W = this.canvas.width, H = this.canvas.height;
     const vpX = (this.player.x + this.player.y) / 2;
     const near = (x, y, r) => Math.abs((x + y) / 2 - vpX) + Math.abs((x - y) / 2) * 0.6 < r;
+
+    // ---------- 1. МАСКА ТЕМРЯВИ З ВИРІЗАНИМ СВІТЛІМ ----------
+    if (!this._lightC || this._lightC.width !== W || this._lightC.height !== H) {
+      this._lightC = document.createElement('canvas');
+      this._lightC.width = W; this._lightC.height = H;
+      this._lightG = this._lightC.getContext('2d');
+    }
+    const lg = this._lightG;
+    lg.globalCompositeOperation = 'source-over';
+    lg.clearRect(0, 0, W, H);
+    lg.fillStyle = `rgba(4,7,18,${(0.74 * k).toFixed(3)})`;
+    lg.fillRect(0, 0, W, H);
+    lg.globalCompositeOperation = 'destination-out';
+    const hole = (x, y, r, str = 0.9) => {
+      if (r <= 0 || x < -r || x > W + r || y < -r || y > H + r) return;
+      const gr = lg.createRadialGradient(x, y, 1, x, y, r);
+      gr.addColorStop(0, `rgba(0,0,0,${str})`);
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      lg.fillStyle = gr;
+      lg.beginPath(); lg.arc(x, y, r, 0, Math.PI * 2); lg.fill();
+    };
+    // фонарі вулиць — великі теплі плями
+    for (const l of this.lamps) {
+      if (!near(l.x, l.y, 26)) continue;
+      const { sx, sy } = this.tileScreen(l.x, l.y, ox, oy, scale);
+      hole(sx, sy - 26 * scale, 84 * scale, 0.9);
+      hole(sx, sy - 2 * scale, 56 * scale, 0.7);
+    }
+    // фари авто — пляма попереду машини
+    for (const c of this.cars) {
+      if (c.parked) continue;
+      if (!near(c.x, c.y, 24)) continue;
+      const { sx, sy } = this.tileScreen(c.x, c.y, ox, oy, scale);
+      const vx = (c.dx - c.dy), vy = (c.dx + c.dy) * 0.5;
+      const len = Math.hypot(vx, vy) || 1;
+      hole(sx + (vx / len) * 30 * scale, sy + (vy / len) * 24 * scale, 44 * scale, 0.75);
+    }
+    // вікна будинків — м'які прозорі «проколи», фасади читаються
+    for (const h of this.houses) {
+      if (!near(h.ax ?? h.x, h.ay ?? h.y, 24)) continue;
+      const { sx, sy } = this.tileScreen(h.ax ?? h.x, h.ay ?? h.y, ox, oy, scale);
+      for (let i = 0; i < 3; i++) {
+        const w = h.win[i];
+        if (!w) continue;
+        hole(sx + w[0] * TW * scale + 3 * scale, sy + w[1] * TH * scale * 2.6 + 2 * scale, 26 * scale, 0.34);
+      }
+    }
+    // фонарик рейнджера (L): конус із «вирізів» у бік руху + бічні промені
+    if (this.torch) {
+      const dirs = { F: [1, 1], B: [-1, -1], L: [-1, 1], R: [1, -1] };
+      const dv = dirs[this.heroDir] || [1, 1];
+      const vx = dv[0] - dv[1], vy = (dv[0] + dv[1]) * 0.5;
+      const len = Math.hypot(vx, vy) || 1;
+      const ux = vx / len, uy = vy / len;
+      const { sx, sy } = this.tileScreen(this.player.x, this.player.y, ox, oy, scale);
+      const py = sy - 20 * scale;
+      for (let i = 1; i <= 5; i++) hole(sx + ux * i * 36 * scale, py + uy * i * 36 * scale, (56 + i * 6) * scale, 0.78);
+      const px2 = -uy, py2 = ux;
+      hole(sx + ux * 44 * scale + px2 * 48 * scale, py + uy * 44 * scale + py2 * 48 * scale, 50 * scale, 0.5);
+      hole(sx + ux * 44 * scale - px2 * 48 * scale, py + uy * 44 * scale - py2 * 48 * scale, 50 * scale, 0.5);
+      hole(sx, py, 46 * scale, 0.72);
+    }
+    // таксі/машини з героєм усередині не потрібні — герой на даху і так видно
+    lg.globalCompositeOperation = 'source-over';
+    ctx.drawImage(this._lightC, 0, 0);
+
+    // ---------- 2. ТЕПЛІ ОРЕОЛИ (кольорове світло) ----------
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     // вікна будинків
     for (const h of this.houses) {
       if (!near(h.ax ?? h.x, h.ay ?? h.y, 24)) continue;
@@ -3921,10 +4006,15 @@ export class IsoWorld {
   }
 
   drawPlayer(ctx, pl, ox, oy, scale) {
+    // v20b: У ПОЇЗДЦІ ГЕРОЯ НЕ ВИДНО — він у салоні таксі. Позиція гравця
+    // їде разом із машиною (камера слідкує за таксі), і коли таксі приїде —
+    // герой з'являється біля місця призначення
+    if (this.taxi && this.taxi.st === 'riding') return;
     const { sx, sy } = this.tileScreen(pl.x, pl.y, ox, oy, scale);
     const FR = heroFrames();
     const firing = this.fireCd > 0.32;
-    const idx = firing ? 5 : (Math.floor(this.walkPhase) % 4);
+    // v20: кадр ЗАМАХУ МЕЧЕМ (з першої частини LEGEND) — видима зброя в руці
+    const idx = firing ? 5 : (this.swing > 0 ? 4 : (Math.floor(this.walkPhase) % 4));
     this.drawLegendHuman(ctx, sx, sy, FR, this.heroDir, idx, scale, null, true);
   }
 
@@ -3932,12 +4022,13 @@ export class IsoWorld {
      v11: РОЗМІР ПОВЕРНЕНО «ЯК БУЛО» — видима висота 58/30 × TW ≈ 3.9 TH
      (v10 помилково зменшив героя замість того, щоб збільшити будівлі;
      тепер будівлі/дерева вищі за героя, а зріст героя оригінальний). */
-  drawLegendHuman(ctx, sx, sy, frames, dir, ph, scale, name, isPlayer = false) {
+  drawLegendHuman(ctx, sx, sy, frames, dir, ph, scale, name, isPlayer = false, dyOff = 0) {
     const arr = Array.isArray(frames) ? frames : (frames[dir] || frames.F);
     const c = arr[Math.max(0, Math.min(arr.length - 1, ph))];
     const D = TW * scale * (64 / 30);
     // v19: стопи на рівні землі тайла (центр ромба), як у всіх інших об'єктів
-    const gy = sy + TH * 0.5 * scale;
+    // v20: dyOff — підйом героя (дах таксі в поїздці)
+    const gy = sy + TH * 0.5 * scale + dyOff;
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(sx, gy - 2 * scale, TW * scale * 0.2, TH * scale * 0.22, 0, 0, Math.PI * 2);

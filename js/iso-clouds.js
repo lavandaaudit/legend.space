@@ -10,7 +10,14 @@
 // ТІНІ ХМАР НА ЗЕМЛІ — м'які ромби-плями їдуть за хмарами.
 // Хмари малюються в окремий шар-канвас: тонування ночі/золотої
 // години через source-atop не чіпає світ.
+// v20: ХМАРИ ЖИВУТЬ У СВІТОВИХ КООРДИНАТАХ — камера (герой) їх
+// НЕ рухає: хмари самі пливуть за вітром і стоять на місці, коли
+// герой ходить містом (загортання навколо камери у draw()).
 // ============================================================
+
+import { snapInto } from './sprite-safe.js';
+
+const mod = (a, b) => ((a % b) + b) % b;
 
 // ---------- 1. ГЕНЕРАЦІЯ СПРАЙТІВ ХМАР (ізо-куби) ----------
 const TONES = [
@@ -92,7 +99,10 @@ function buildCloud(seed, arch, tone) {
 const SPR = [];
 function rebuild() {
   SPR.length = 0;
-  for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) SPR.push(buildCloud(3 + tone * 4 + arch, arch, tone));
+  for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) {
+    const spr = buildCloud(3 + tone * 4 + arch, arch, tone);
+    snapInto(SPR, SPR.push(spr) - 1);   // v20: знімок у ImageBitmap
+  }
 }
 rebuild();
 // ПЕРЕЗБІРКА на кожну посадку: під тривалими сесіями canvas-бекінг-стори
@@ -106,17 +116,19 @@ const IDX = (tone, arch) => tone * 4 + arch;
 // spd — базова швидкість вітру; al — щільність (альфа); shadow — тінь на землі;
 // gust — поривчастий вітер; lightning — блискавки.
 // v14: щільніше небо мегамістат (хмари-асети по всіх світах)
+// v20: хмари у СВІТОВИХ координатах — поле розтягнуто вздовж світу, тому
+// кількість підвищена ×~2.5, щоб над містом завжди було кілька хмар
 const WX_CFG = {
-  clear:   { n: 6,  tone: 0, spd: 6,  al: 0.85, shadow: 0.14 },
-  cloudy:  { n: 11, tone: 0, spd: 8,  al: 0.85, shadow: 0.18 },
-  overcast:{ n: 15, tone: 1, spd: 9,  al: 0.92, shadow: 0.24 },
-  rain:    { n: 16, tone: 1, spd: 12, al: 0.85, shadow: 0.26 },
-  storm:   { n: 18, tone: 2, spd: 11, al: 0.94, shadow: 0.32, gust: 1, lightning: 1 },
-  snow:    { n: 12, tone: 1, spd: 7,  al: 0.80, shadow: 0.20 },
-  fog:     { n: 8,  tone: 1, spd: 4,  al: 0.50, shadow: 0.12 },
-  sand:    { n: 7,  tone: 2, spd: 16, al: 0.55, shadow: 0.10, gust: 1 },
-  aurora:  { n: 3,  tone: 0, spd: 5,  al: 0.50, shadow: 0.10 },
-  meteor:  { n: 3,  tone: 0, spd: 5,  al: 0.55, shadow: 0.10 },
+  clear:   { n: 16, tone: 0, spd: 6,  al: 0.85, shadow: 0.14 },
+  cloudy:  { n: 28, tone: 0, spd: 8,  al: 0.85, shadow: 0.18 },
+  overcast:{ n: 38, tone: 1, spd: 9,  al: 0.92, shadow: 0.24 },
+  rain:    { n: 40, tone: 1, spd: 12, al: 0.85, shadow: 0.26 },
+  storm:   { n: 46, tone: 2, spd: 11, al: 0.94, shadow: 0.32, gust: 1, lightning: 1 },
+  snow:    { n: 30, tone: 1, spd: 7,  al: 0.80, shadow: 0.20 },
+  fog:     { n: 20, tone: 1, spd: 4,  al: 0.50, shadow: 0.12 },
+  sand:    { n: 18, tone: 2, spd: 16, al: 0.55, shadow: 0.10, gust: 1 },
+  aurora:  { n: 9,  tone: 0, spd: 5,  al: 0.50, shadow: 0.10 },
+  meteor:  { n: 9,  tone: 0, spd: 5,  al: 0.55, shadow: 0.10 },
 };
 
 export class IsoSky {
@@ -147,7 +159,8 @@ export class IsoSky {
     const spr = SPR[IDX(tone, arch)];
     // v19: спавн по всій площі екрана (обидві осі — вітер двовимірний)
     const c = {
-      x: rnd(-160, 1500), y: rnd(-60, 900), ly, spr, sc,
+      x: rnd(-160, 1500), y: rnd(-60, 1100), ly, spr, sc,
+      tone, arch,   // v20: тон/архетип — draw() перечитує свіжий спрайт з SPR
       // смуга хмар широка — пливуть і над містом (не тільки над краєм мапи),
       // близький шар — нижче і більший (динаміка на весь екран)
       tyN: [0.24, 0.42, 0.61][ly] + rnd(-0.05, 0.05),
@@ -187,8 +200,10 @@ export class IsoSky {
       const cand = this.clouds.filter(cl => !cl.dead);
       if (cand.length) cand[(Math.random() * cand.length) | 0].dead = true;
     }
-    // дрейф — v19: ВІТЕР ДВОВИМІРНИЙ (власний напрямок міста), ніякої
-    // прив'язки до руху гравця/камери: хмари пливуть туди, куди дме вітер
+    // дрейф — v20: ВІТЕР ДВОВИМІРНИЙ (власний напрямок міста), ніякої
+    // прив'язки до руху гравця/камери: хмари пливуть туди, куди дме вітер.
+    // Координати хмар — СВІТОВІ (екранні позиції рахує draw()
+    // з урахуванням камери), тому екранна обгортка тут не потрібна
     const wdx = this.windDir.x, wdy = this.windDir.y;
     for (let i = this.clouds.length - 1; i >= 0; i--) {
       const cl = this.clouds[i];
@@ -199,11 +214,6 @@ export class IsoSky {
       cl.dy += wdy * vspd * dt * 0.45;
       if (cl.al < c.al && !cl.dead) cl.al = Math.min(c.al, cl.al + dt * 0.35);
       if (cl.dead) { cl.al -= dt * 0.3; if (cl.al <= 0) { this.clouds.splice(i, 1); continue; } }
-      // обгортка по обох осях — вийшов за край, зайшов з протилежного боку
-      if (cl.x > W + 160) cl.x = -cl.spr.width * cl.sc - rnd(30, 160);
-      if (cl.x < -cl.spr.width * cl.sc - 200) cl.x = W + rnd(30, 160);
-      if (cl.y > H + 120) cl.y = -cl.spr.height * cl.sc - rnd(30, 120);
-      if (cl.y < -cl.spr.height * cl.sc - 140) cl.y = H + rnd(30, 120);
     }
     // БЛИСКАВКИ (гроза)
     const litOn = !!cfg.lightning;
@@ -236,9 +246,10 @@ export class IsoSky {
   }
 
   // ---------- 4. ШАР ХМАР (окремий канвас → бліт) ----------
-  // v19: ХМАРИ НЕ ЗАЛЕЖАТЬ ВІД КАМЕРИ — паралакс від руху гравця ПРИБРАНО.
-  // Вітер сам несе їх у своєму напрямку (tick): гравець може йти куди завгодно,
-  // хмари від цього не змінюють курс (тільки легкий бобінг).
+  // v20: ХМАРИ У СВІТОВИХ КООРДИНАТАХ — прив'язані до СВІТУ (землі), як і
+  // тіні хмар: камера/герой їх НЕ рухає. Гравець може йти куди завгодно —
+  // хмари лишаються на своїх місцях над містом і пливуть тільки за вітром
+  // (позиція екрана = світ − камера, з безшовним загортанням навколо камери).
   draw(g, W, H, nightK, goldenK, camX = 0, camY = 0) {
     const cfg = this.cfgOf(this._lastWx || 'clear');
     if (!this._layer || this._layer.width !== W || this._layer.height !== H) {
@@ -248,20 +259,29 @@ export class IsoSky {
     const L = this._layer, lg = L.g;
     lg.clearRect(0, 0, W, H);
     const K = Math.max(1.1, Math.min(2.7, W / 640));   // масштаб під розмір екрана
+    // період загортання: екран + поля з ОБох боків, щоб хмари заходили
+    // з кожного краю і покривали весь екран (діапазон [-MX, W+MX))
+    const MX = 260;
+    const PW = W + MX * 2, PH = H * 1.3, MY = PH * 0.12;
     let any = false;
     for (const cl of this.clouds) {
       if (cl.al <= 0.01) continue;
       any = true;
-      const spr = cl.spr, dw = spr.width * cl.sc * K, dh = spr.height * cl.sc * K;
+      // v20: спрайт перечитується з реєстру ЩОРАЗУ — після snapInto у SPR
+      // лежить ImageBitmap-знімок; старі посилання на канвас (cl.spr з
+      // моменту спавну) деградували у «бліді прямокутники»
+      const spr = (cl.tone !== undefined && cl.arch !== undefined)
+        ? (SPR[IDX(cl.tone, cl.arch)] || cl.spr) : cl.spr;
+      const dw = spr.width * cl.sc * K, dh = spr.height * cl.sc * K;
       if (!isFinite(dw) || !isFinite(dh) || dw <= 0 || dh <= 0) continue;
-      // v19: власні координати (вітер) + бобінг; камера НЕ зміщує хмари
+      // v20: світ − камера + бобінг; хмари НЕ зміщуються разом із героєм
       const bobY = Math.sin(performance.now() * 0.0006 * cl.bobA + cl.bob) * 5
                  + Math.sin(performance.now() * 0.0016 + cl.bob * 2) * 2;
-      let cy = (cl.tyN * H + cl.y * 0.35 + bobY);
-      cy = ((cy % (H * 1.12)) + H * 1.12) % (H * 1.12) - H * 0.08;
-      cl._x = cl.x; cl._y = cy;
+      const sx = mod(cl.x - camX + MX, PW) - MX;
+      const sy = mod(cl.tyN * H + cl.y - camY + MY, PH) - MY + bobY;
+      cl._x = sx; cl._y = sy;
       lg.globalAlpha = clamp(cl.al, 0, 1);
-      lg.drawImage(spr, cl.x, cy, dw, dh);
+      lg.drawImage(spr, sx, sy, dw, dh);
     }
     lg.globalAlpha = 1;
     lg.globalCompositeOperation = 'source-over';

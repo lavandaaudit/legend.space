@@ -7,6 +7,8 @@
 // ============================================================
 
 /* ---- хелпери IB (дослівно з legend/palette.js) ---- */
+import { snapInto } from './sprite-safe.js';
+
 const IB = {};
 IB.clamp=(v,a,b)=>v<a?a:(v>b?b:v);
 IB.lerp=(a,b,t)=>a+(b-a)*t;
@@ -166,6 +168,9 @@ function framesFor(pal, modes) {
       if (flip) c = flipC(c);
       f.push(c);
     }
+    // v20: знімки кадрів у ImageBitmap — спрайти героя не деградують
+    // у «білі квадрати» за довгих сесій
+    f.forEach((c, i) => snapInto(f, i));
     out[d] = f;
   }
   return out;
@@ -187,6 +192,8 @@ export function buildNpcFrames() {
   for (const role in NPCPAL) {
     const f = [];
     for (let ph = 0; ph < 2; ph++) f.push(mkPlayerFrame('front', ph, 'walk', NPCPAL[role]));
+    // v20: знімки в ImageBitmap (та сама защита від «білих квадратів»)
+    f.forEach((c, i) => snapInto(f, i));
     out[role] = f;
   }
   return out;

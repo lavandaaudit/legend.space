@@ -8,6 +8,8 @@
 // саме на неї (sy - 46*S). НЕ змінювати розміри канви.
 // ============================================================
 
+import { snapAll } from './sprite-safe.js';
+
 const CAR_ASH = '#54503f', CAR_RU = '#9c5234';
 
 const CARS = {
@@ -314,6 +316,9 @@ for (const mdl in CARS) {
     SPRITES[key + '_ne_d'] = neD; SPRITES[key + '_nw_d'] = mirrorC(neD);
   });
 }
+
+// v20: знімки в ImageBitmap — спрайти машин не деградують у «білі квадрати»
+snapAll(SPRITES);
 
 /** Спрайт машини: model ('vaz'…'taxi'), variant (0..3), dir ('se'|'sw'|'ne'|'nw'), damaged. */
 export function carSprite(model, variant = 0, dir = 'se', damaged = false) {
