@@ -15,7 +15,7 @@
 // герой ходить містом (загортання навколо камери у draw()).
 // ============================================================
 
-import { snapInto } from './sprite-safe.js';
+import { snapInto, closeSnap } from './sprite-safe.js';
 
 const mod = (a, b) => ((a % b) + b) % b;
 
@@ -98,6 +98,11 @@ function buildCloud(seed, arch, tone) {
 }
 const SPR = [];
 function rebuild() {
+  // v20d: старі бітмапи-спрайти хмар ЗАКРИВАЄМО перед перезбіркою —
+  // за будь-якого стану (готовий бітмап / ще створюється). Без close()
+  // вони тримають нативну пам'ять до фіналізації GC, і за довгими
+  // сесіями з багатьма посадками Skia починає трешити
+  for (const s of SPR) closeSnap(s);
   SPR.length = 0;
   for (let tone = 0; tone < 3; tone++) for (let arch = 0; arch < 4; arch++) {
     const spr = buildCloud(3 + tone * 4 + arch, arch, tone);

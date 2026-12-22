@@ -21,7 +21,7 @@ import { carSprite, pickCarModel } from './iso-cars.js';
 import { CityAtmos, CITY_WEATHERS } from './city-atmos.js';
 import { shipGLTF } from './shipfiles.js';
 import { INSTITUTIONS, pickInstitutions, buildInteriorRoom, instAction, ROOM_W, ROOM_H } from './interiors.js';
-import { snapInto } from './sprite-safe.js';
+import { snapInto, closeSnap } from './sprite-safe.js';
 
 const TW = 64, TH = 32;
 const SPR = 1.5;               // базовий масштаб спрайтів (тайл 64px, сет Kenney — 32px)
@@ -318,6 +318,9 @@ export class IsoWorld {
   enter(planetId) {
     const p = planetById(planetId);
     if (!p) return;
+    // v20d: захист від подвійного входу — якщо місто вже активне (наприклад,
+    // швидкий повторний land після відновлення сейву), спершу коректно гасимо
+    if (this.active) this.exit();
     this.planet = p;
     ensureAssets(p);
     preloadNpcSprites();
@@ -1632,6 +1635,12 @@ export class IsoWorld {
   // весь світ існує одразу, нічого не «відкривається» під час ходьби
   // ============================================================
   bakeGround() {
+    // v20d: куски землі попереднього міста — ЗАКРИТИ їхні ImageBitmap
+    // (за будь-якого стану: канвас/готовий бітмап/бітмап ще створюється).
+    // Кожен вхід у місто створює нові куски (~16МБ пікселів кожен);
+    // без close() вони тримають нативну пам'ять до фіналізації GC —
+    // за довгими сесіями це давало деградацію і «зависання» вкладки
+    for (const ch of (this.groundChunks || [])) closeSnap(ch.c);
     const GR = BAKE;
     const GW = Math.ceil(MAP * TW * GR) + 260;
     const GH = Math.ceil(MAP * TH * GR) + 440;
