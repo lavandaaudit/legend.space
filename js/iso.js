@@ -2966,10 +2966,10 @@ export class IsoWorld {
   // ================= НІЧНЕ МІСТО: вікна, фонарі, фари =================
   // v20: НІЧ І ЛІХТАРИК — ПОРТ ІЗ ПЕРШОЇ ЧАСТИНИ (legend/js/gfx.js):
   // темрява — це МАСКА (темно-синій шар), з якої destination-out
-  // «вирізаються» світлові плями: фонарі, фари авто, конус ліхтарика
-  // рейнджера (серія круглих «вирізів» уздовж напрямку руху + бічні
-  // промені, як ФАРА в legend). Ніч стає справді темною, а світло —
-  // яскравими плямами. Теплі ореоли (lighter) малюються поверх — колір.
+  // «вирізаються» світлові плями: фонарі, фари авто, розсіяний конус
+  // ліхтарика рейнджера. v20c: конус лише ПРИОТКРИВАє темряву (часткові
+  // альфи, м'які краї) — промінь підсвічує те, на що свічеш, без
+  // засвічування; additive поверх дає тільки теплий відтінок променя.
   drawNightLights(ctx, ox, oy, scale) {
     const k = this.atmos ? this.atmos.nightK : 0;
     if (k < 0.22) return;
@@ -3024,19 +3024,49 @@ export class IsoWorld {
       }
     }
     // фонарик рейнджера (L): конус із «вирізів» у бік руху + бічні промені
+    // v20c: ФОНАРИК — м'який РОЗСІЯНИЙ конус у масці темряви. Світло
+    // тільки «приоткриває» темряву (сцена під променем видна, але трохи
+    // приглушена), без наскрізних протикань і без білого additive —
+    // так промінь ПІДСВІЧУЄ те, на що свічеш, а не ЗАСВІЧУЄ його.
     if (this.torch) {
       const dirs = { F: [1, 1], B: [-1, -1], L: [-1, 1], R: [1, -1] };
       const dv = dirs[this.heroDir] || [1, 1];
-      const vx = dv[0] - dv[1], vy = (dv[0] + dv[1]) * 0.5;
-      const len = Math.hypot(vx, vy) || 1;
-      const ux = vx / len, uy = vy / len;
+      const ang = Math.atan2((dv[0] + dv[1]) * 0.5, dv[0] - dv[1]);
       const { sx, sy } = this.tileScreen(this.player.x, this.player.y, ox, oy, scale);
       const py = sy - 20 * scale;
-      for (let i = 1; i <= 5; i++) hole(sx + ux * i * 36 * scale, py + uy * i * 36 * scale, (56 + i * 6) * scale, 0.78);
-      const px2 = -uy, py2 = ux;
-      hole(sx + ux * 44 * scale + px2 * 48 * scale, py + uy * 44 * scale + py2 * 48 * scale, 50 * scale, 0.5);
-      hole(sx + ux * 44 * scale - px2 * 48 * scale, py + uy * 44 * scale - py2 * 48 * scale, 50 * scale, 0.5);
-      hole(sx, py, 46 * scale, 0.72);
+      const L = 200 * scale, HALF = 64 * scale;
+      lg.save();
+      lg.translate(sx, py);
+      lg.rotate(ang);
+      // широка слабка «спідниця» — розмиті краї конуса (без різких меж)
+      const skirt = lg.createRadialGradient(0, 0, 12 * scale, 0, 0, L);
+      skirt.addColorStop(0, `rgba(0,0,0,${(0.26 * k).toFixed(3)})`);
+      skirt.addColorStop(0.55, `rgba(0,0,0,${(0.18 * k).toFixed(3)})`);
+      skirt.addColorStop(1, 'rgba(0,0,0,0)');
+      lg.fillStyle = skirt;
+      lg.beginPath();
+      lg.moveTo(0, -8 * scale);
+      lg.lineTo(L, -HALF * 2.1);
+      lg.lineTo(L, HALF * 2.1);
+      lg.lineTo(0, 8 * scale);
+      lg.closePath();
+      lg.fill();
+      // вужче ядро променя — тут видно найкраще, далі плавно зникає
+      const core = lg.createRadialGradient(0, 0, 12 * scale, 0, 0, L * 0.92);
+      core.addColorStop(0, `rgba(0,0,0,${(0.46 * k).toFixed(3)})`);
+      core.addColorStop(0.6, `rgba(0,0,0,${(0.38 * k).toFixed(3)})`);
+      core.addColorStop(1, 'rgba(0,0,0,0)');
+      lg.fillStyle = core;
+      lg.beginPath();
+      lg.moveTo(0, -8 * scale);
+      lg.lineTo(L, -HALF);
+      lg.lineTo(L, HALF);
+      lg.lineTo(0, 8 * scale);
+      lg.closePath();
+      lg.fill();
+      lg.restore();
+      // трохи розсіяного світла просто навколо героя, щоб себе видно
+      hole(sx, py, 50 * scale, 0.36);
     }
     // таксі/машини з героєм усередині не потрібні — герой на даху і так видно
     lg.globalCompositeOperation = 'source-over';
@@ -3092,8 +3122,9 @@ export class IsoWorld {
       ctx.closePath(); ctx.fill();
       ctx.restore();
     }
-    // v19: ФОНАРИК рейнджера — конус світла у бік руху (лишає темряву
-    // навколо, але висвітлює дорогу/двір попереду)
+    // v20c: ФОНАРИК — поверх маски лише ЛЕДЬ помітний теплий відтінок
+    // (колір променя). Основне «освітлення» дає виріз у масці темряви;
+    // additive більше не засвічує сцену білим.
     if (this.torch) {
       const dirs = { F: [1, 1], B: [-1, -1], L: [-1, 1], R: [1, -1] };
       const dv = dirs[this.heroDir] || [1, 1];
@@ -3102,35 +3133,27 @@ export class IsoWorld {
       ctx.save();
       ctx.translate(sx, sy - 20 * scale);
       ctx.rotate(ang);
-      const L = 150 * scale;
+      const L = 200 * scale;
       const cone = ctx.createLinearGradient(0, 0, L, 0);
-      cone.addColorStop(0, `rgba(255,244,200,${0.62 * k})`);
-      cone.addColorStop(0.55, `rgba(255,238,180,${0.34 * k})`);
-      cone.addColorStop(1, 'rgba(255,230,160,0)');
+      cone.addColorStop(0, `rgba(255,214,140,${0.1 * k})`);
+      cone.addColorStop(0.55, `rgba(255,206,130,${0.06 * k})`);
+      cone.addColorStop(1, 'rgba(255,200,120,0)');
       ctx.fillStyle = cone;
       ctx.beginPath();
-      ctx.moveTo(0, -6 * scale);
-      ctx.lineTo(L, -44 * scale);
-      ctx.lineTo(L, 44 * scale);
-      ctx.lineTo(0, 6 * scale);
+      ctx.moveTo(0, -8 * scale);
+      ctx.lineTo(L, -60 * scale);
+      ctx.lineTo(L, 60 * scale);
+      ctx.lineTo(0, 8 * scale);
       ctx.closePath();
       ctx.fill();
-      // кругле «плямо» у місці променя
-      const spot = ctx.createRadialGradient(L * 0.8, 0, 0, L * 0.8, 0, 60 * scale);
-      spot.addColorStop(0, `rgba(255,246,210,${0.3 * k})`);
-      spot.addColorStop(1, 'rgba(255,240,190,0)');
-      ctx.fillStyle = spot;
-      ctx.beginPath();
-      ctx.arc(L * 0.8, 0, 60 * scale, 0, Math.PI * 2);
-      ctx.fill();
       ctx.restore();
-      // маленьке світло навколо гравця (щоб себе видно)
-      const self = ctx.createRadialGradient(sx, sy - 16 * scale, 0, sx, sy - 16 * scale, 34 * scale);
-      self.addColorStop(0, `rgba(255,240,200,${0.4 * k})`);
-      self.addColorStop(1, 'rgba(255,235,180,0)');
+      // м'яке світло навколо гравця (щоб себе видно вночі)
+      const self = ctx.createRadialGradient(sx, sy - 16 * scale, 0, sx, sy - 16 * scale, 36 * scale);
+      self.addColorStop(0, `rgba(255,226,170,${0.16 * k})`);
+      self.addColorStop(1, 'rgba(255,220,160,0)');
       ctx.fillStyle = self;
       ctx.beginPath();
-      ctx.arc(sx, sy - 16 * scale, 34 * scale, 0, Math.PI * 2);
+      ctx.arc(sx, sy - 16 * scale, 36 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
