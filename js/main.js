@@ -1,5 +1,5 @@
 // ============================================================
-// LEGENDA SPACE — головний модуль: запуск, режими, цикл
+// LEGEND.SPACE — головний модуль: заставка, запуск, режими, цикл
 // ============================================================
 import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, pay, invCount,
          activateSide, tryCompleteSide, mainStage, suitMax, chooseEnding,
@@ -7,7 +7,8 @@ import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, pay, invCou
          nasaAccept, nasaComplete, onLanded, shipFuelMax, shipHullMax } from './systems.js';
 import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
-         closeDialog, showDialog, hideModal, touchMode, IS_TOUCH } from './ui.js';
+         closeDialog, showDialog, hideModal, touchMode, IS_TOUCH,
+         showPlanetInfo, hidePlanetInfo, planetInfoOpen } from './ui.js';
 import { SpaceWorld } from './space.js';
 import { IsoWorld } from './iso.js';
 import { PLANETS } from './data.js';
@@ -25,7 +26,7 @@ function webglAvailable() {
 
 if (!webglAvailable()) {
   document.getElementById('loading').innerHTML =
-    '<div class="load-brand">LEGENDA<span class="load-accent">SPACE</span></div>' +
+    '<div class="load-brand">LEGEND<span class="load-accent">.SPACE</span></div>' +
     '<div class="load-status">WEBGL НЕДОСТУПНИЙ — ГРА ПОТРЕБУЄ СУЧАСНИЙ БРАУЗЕР</div>';
   throw new Error('WebGL unavailable');
 }
@@ -45,6 +46,50 @@ const $ = (id) => document.getElementById(id);
 
 let paused = false;
 let elapsed = 0;
+
+// ---------------- СТАРТОВА ЗАСТАВКА (IBONARIUM GAMEWORKS) ----------------
+// Логотип студії + назва гри LEGEND.SPACE. Світ будується ПАРалельно
+// (за заставкою вже крутиться живий космос), перший клік/клавіша
+// відкриває меню. Якщо світ ще не готовий — показуємо екран завантаження.
+let splashDone = false;
+let bootDone = false;
+
+function finishSplashToMenu() {
+  hideLoading();
+  showMenu(false);
+}
+
+function dismissSplash() {
+  if (splashDone) return;
+  splashDone = true;
+  const sp = $('splash');
+  if (!sp) { if (bootDone) finishSplashToMenu(); return; }
+  sp.classList.add('splash-out');
+  setTimeout(() => {
+    sp.classList.add('hidden');
+    if (!bootDone) { showLoading(); return; }   // світ ще збираємо
+    // v17: якщо гравець уже стартував гру — не піднімаємо меню поверх;
+    // тільки прибираємо екрани. Меню — лише якщо гра ще не починалась.
+    hideLoading();
+    if (G.loc.mode === 'menu') showMenu(false);
+  }, 520);
+}
+
+function initSplash() {
+  const sp = $('splash');
+  if (!sp) return;
+  sp.addEventListener('click', dismissSplash);
+  window.addEventListener('keydown', dismissSplash);
+  const btn = document.getElementById('splash-start');
+  if (btn) btn.addEventListener('click', (e) => { e.stopPropagation(); dismissSplash(); });
+}
+
+// ---------------- клас режиму поверхні (захист рамки кабіни) ----------------
+// v16: body.mode-surface — головний вимикач фрейма кабіни. У режимі
+// Землі рамка НІКОЛИ не показується (перевіряється у Cockpit.setVisible)
+function setModeSurfaceClass(on) {
+  document.body.classList.toggle('mode-surface', !!on);
+}
 
 // ---------------- діалогові дії ----------------
 Bus.on('dialog', (d) => showDialog(d));
@@ -113,6 +158,10 @@ Bus.on('dialog-action', (a) => {
 Bus.on('open-menu', () => openMenu(true));
 Bus.on('state-changed', () => hudUpdate());
 
+// ---------------- v17: КОМП — досьє планети (клік/тап по планеті) ----------------
+Bus.on('planet-info', (d) => showPlanetInfo(d));
+Bus.on('planet-info-close', () => hidePlanetInfo());
+
 // ----------------_callbacks UI----------------
 UI.cb = {
   newGame: () => { startNewGame(); },
@@ -146,7 +195,7 @@ function startNewGame() {
   G.loc.planet = 'vesper_nova';
   G.player.hpMax = suitMax();
   G.player.hp = G.player.hpMax;
-  audio.startWorld();
+  try { audio.startWorld(); } catch (e) { /* музика підхопиться після жесту */ }
   paused = false;
   enterSpaceMode(true);
   hideMenu();
@@ -157,7 +206,7 @@ function startNewGame() {
 
 function continueGame() {
   if (!loadGame()) return;
-  audio.startWorld();
+  try { audio.startWorld(); } catch (e) { /* музика підхопиться після жесту */ }
   paused = false;
   if (G.loc.mode === 'surface') {
     enterSurfaceModeFromSave();
@@ -170,6 +219,7 @@ function continueGame() {
 
 function enterSpaceMode(fresh) {
   paused = false;
+  setModeSurfaceClass(false);   // v16: повернулись у космос — рамку можна
   document.getElementById('iso-canvas').classList.add('hidden');
   document.getElementById('space-canvas').classList.remove('hidden');
   if (fresh) space.spawnDefault();
@@ -182,6 +232,8 @@ function enterSpaceMode(fresh) {
 function enterSurface(planetId) {
   G.loc.mode = 'surface';
   G.loc.planet = planetId;
+  hidePlanetInfo();   // v17: досьє не висить над містом
+  setModeSurfaceClass(true);   // v16: блокуємо фрейм кабіни на рівні cockpit.js
   document.body.classList.remove('in-cockpit');   // на поверхні кабіни немає
   if (space.cockpit) space.cockpit.setVisible(false);   // фрейм кабіни не висить над містом
   if (!G.loc.visited.includes(planetId)) G.loc.visited.push(planetId);
@@ -197,6 +249,7 @@ function enterSurface(planetId) {
 }
 
 function enterSurfaceModeFromSave() {
+  setModeSurfaceClass(true);   // v16: блокуємо фрейм кабіни на рівні cockpit.js
   if (space.cockpit) space.cockpit.setVisible(false);   // фрейм кабіни не висить над містом
   iso.enter(G.loc.planet);
   document.getElementById('space-canvas').classList.add('hidden');
@@ -209,6 +262,7 @@ function enterSurfaceModeFromSave() {
 function leaveSurface() {
   iso.exit();
   G.loc.mode = 'space';
+  setModeSurfaceClass(false);   // v16: космос — рамка знову доступна
   document.getElementById('iso-canvas').classList.add('hidden');
   document.getElementById('space-canvas').classList.remove('hidden');
   space.placeNearPlanet(G.loc.planet, 3.2);
@@ -247,6 +301,7 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
+    if (planetInfoOpen()) { hidePlanetInfo(); return; }   // v17: спершу ховаємо досьє
     if (dialogOpen()) { closeDialog(); Bus.emit('dialog-action', { act: 'close' }); }
     else if (!$('modal').classList.contains('hidden')) hideModal();
     else if (panelOpen()) closePanel();
@@ -280,19 +335,26 @@ async function boot() {
   showLoading();
   setLoading(0.06, 'ПРОБУДЖЕННЯ ВСЕСВІТУ');
   initUI();
+  initSplash();   // v16: заставка IBONARIUM GAMEWORKS → LEGEND.SPACE
 
   setLoading(0.1, 'ЗБИРАЄМО КОРАБЕЛЬ');
   await new Promise(r => setTimeout(r, 60));
 
   space.init(document.getElementById('space-canvas'), (p, s) => setLoading(p, s));
   setLoading(1, 'ГОТОВО');
-  await new Promise(r => setTimeout(r, 300));
-  hideLoading();
-  showMenu(false);
-  hudUpdate();
 
-  // перший рендер — красивий фон меню
+  // перший рендер — живий космос уже за заставкою
   space.spawnDefault();
+
+  bootDone = true;
+  // v17: якщо гравець уже встиг стартувати гру (СТАРТ → НОВА ГРА до
+  // завершення збірки) — не піднімаємо меню поверх гри, лише прибираємо
+  // екран завантаження. Меню — тільки коли гра ще й не починалась.
+  if (splashDone) {
+    hideLoading();
+    if (G.loc.mode === 'menu') showMenu(false);
+  }
+  // інакше: заставка чекає кліку — меню відкриється з dismissSplash()
 
   // автозбереження
   setInterval(() => { if (G.ready && G.loc.mode !== 'menu') save(); }, 30000);

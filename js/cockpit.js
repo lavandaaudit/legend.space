@@ -129,7 +129,7 @@ export class Cockpit {
     img.onload = () => {
       this.frameMode = true;
       if (this.group) this.group.visible = false;
-      if (this.visible) wrap.style.display = 'block';
+      this.setVisible(this.visible);   // v16: через guard — рамка не з'явиться на поверхні
       this.drawTag();
       this.drawLamps();
     };
@@ -194,10 +194,16 @@ export class Cockpit {
 
   setVisible(v) {
     this.visible = !!v;
+    // v16: РАМКА КАБІНИ НІКОЛИ не показується на поверхні планети (режим
+    // Землі) — головний тіло-захист: головний.js ставить body.mode-surface,
+    // тому навіть пізній img.onload чи сторонній setVisible(true) не зможе
+    // накласти фрейм на місто
+    const onSurface = document.body.classList.contains('mode-surface');
+    const show = this.visible && !onSurface;
     if (this.overlay) {
-      this.overlay.style.display = (this.frameMode && this.visible) ? 'block' : 'none';
+      this.overlay.style.display = (this.frameMode && show) ? 'block' : 'none';
     }
-    if (this.group) this.group.visible = (!this.frameMode) && this.visible;
+    if (this.group) this.group.visible = (!this.frameMode) && show;
   }
 
   update(dt, data) {
@@ -216,19 +222,21 @@ export class Cockpit {
   }
 
   // ================= БІЧНІ ЛАМПИ (72×480, ~10 Гц) =================
-  // Сигнальні вогні на бічних планках фрейма. Стан приходить з космосу:
-  //   calm   — СПОКІЙ: м'яке зелене дихання, усі системи в нормі
-  //   storm  — БУРЯ: янтарний погон (вогні бігають по колу)
-  //   attack — АТАКА: червона тривога, швидке миготіння всім бортом
+  // v16 «КІНЕМАТОГРАФІЧНІ»: маленькі ЯСКРАВІ сигнальні вогні на бічних
+  // планках фрейма — гаряче біле ядро + багатошарове сяйво + відблиск на
+  // планці. Стан приходить з космосу:
+  //   calm   — СПОКІЙ: яскраве зелене дихання, рідкі іскри
+  //   storm  — БУРЯ: янтарний погон з хвостом (вогні бігають по колу)
+  //   attack — АТАКА: червона тривога, різке стробування всім бортом
   drawLamps() {
     if (!this.scLampsL) return;
     const d = this.data;
     const st = d.state || 'calm';
     const t = this.t, blink = this.blink;
     const THEMES = {
-      calm:   { col: '70, 232, 156', label: 'СПОКІЙ' },
-      storm:  { col: '255, 177, 78', label: 'ШТОРМ' },
-      attack: { col: '255, 64, 48',  label: 'ТРИВОГА' },
+      calm:   { col: '70, 232, 156',  hot: '224, 255, 240', label: 'СПОКІЙ' },
+      storm:  { col: '255, 177, 78',  hot: '255, 238, 204', label: 'ШТОРМ' },
+      attack: { col: '255, 64, 48',   hot: '255, 226, 214', label: 'ТРИВОГА' },
     };
     const th = THEMES[st] || THEMES.calm;
 
@@ -239,56 +247,76 @@ export class Cockpit {
 
       // вузька напрямна планка
       x.fillStyle = 'rgba(255,120,90,0.16)';
-      x.fillRect(cx - 2, 26, 4, 386);
+      x.fillRect(cx - 1.5, 26, 3, 386);
 
-      // 4 лампи
+      // 4 маленькі яскраві лампи
       for (let i = 0; i < 4; i++) {
         const y = 58 + i * 104;
-        let a = 0.18, flash = 0;
+        let a = 0.7, flash = 0;
         if (st === 'attack') {
-          // швидке миготіння зсунутими фазами (весь борт блимає хвилею)
-          a = Math.sin(blink * 8 + i * 1.1) > 0 ? 1 : 0.12;
+          // різке стробування зі зсунутими фазами (борт блимає хвилею)
+          a = Math.sin(blink * 9 + i * 1.1) > 0.15 ? 1 : 0.08;
           flash = a > 0.9 ? 1 : 0;
         } else if (st === 'storm') {
-          // погон: світло бігає по колу ламп
+          // погон з хвостом: головний вогонь + приглушений слід позаду
           const chase = (blink * 2.4) % 4;
-          a = Math.abs(chase - i) < 0.7 ? 1 : 0.16;
-          flash = a > 0.9 ? 0.5 : 0;
+          const dch = Math.abs(chase - i);
+          a = dch < 0.8 ? 1 : (dch < 1.7 ? 0.42 : 0.14);
+          flash = dch < 0.8 ? 0.55 : 0;
         } else {
-          // спокій: повільне дихання, кожна лампа зі своєю фазою
-          a = 0.3 + 0.24 * Math.sin(t * 1.3 + i * 1.6);
+          // спокій: впевнене яскраве дихання + рідка іскра-блимання
+          a = 0.62 + 0.30 * Math.sin(t * 1.35 + i * 1.6);
+          if (Math.sin(t * 0.23 + i * 2.7) > 0.985) a = 1;
         }
-        const r = 15;
-        // ореол
-        if (a > 0.25) {
-          const g = x.createRadialGradient(cx, y, 2, cx, y, r * 2.6);
-          g.addColorStop(0, `rgba(${th.col},${(0.55 * a).toFixed(2)})`);
-          g.addColorStop(1, `rgba(${th.col},0)`);
-          x.fillStyle = g;
-          x.beginPath(); x.arc(cx, y, r * 2.6, 0, Math.PI * 2); x.fill();
+        const r = 8.5;   // v16: менші лампи (були 15)
+
+        // 1) широке м'яке кінематографічне сяйво
+        if (a > 0.2) {
+          const glow = x.createRadialGradient(cx, y, 0, cx, y, r * 5.2);
+          glow.addColorStop(0, `rgba(${th.col},${(0.50 * a).toFixed(2)})`);
+          glow.addColorStop(0.45, `rgba(${th.col},${(0.16 * a).toFixed(2)})`);
+          glow.addColorStop(1, `rgba(${th.col},0)`);
+          x.fillStyle = glow;
+          x.beginPath(); x.arc(cx, y, r * 5.2, 0, Math.PI * 2); x.fill();
         }
-        // корпус лампи
-        x.fillStyle = `rgba(20,10,10,0.9)`;
-        x.beginPath(); x.arc(cx, y, r + 3, 0, Math.PI * 2); x.fill();
-        x.fillStyle = `rgba(${th.col},${a.toFixed(2)})`;
+        // 2) вертикальний відблиск на планці — світло відбивається від металу
+        if (a > 0.35) {
+          const rail = x.createLinearGradient(0, y - r * 4, 0, y + r * 4);
+          rail.addColorStop(0, `rgba(${th.col},0)`);
+          rail.addColorStop(0.5, `rgba(${th.col},${(0.30 * a).toFixed(2)})`);
+          rail.addColorStop(1, `rgba(${th.col},0)`);
+          x.fillStyle = rail;
+          x.fillRect(cx - 1.5, y - r * 4, 3, r * 8);
+        }
+        // 3) темне гніздо лампи
+        x.fillStyle = 'rgba(12,8,8,0.92)';
+        x.beginPath(); x.arc(cx, y, r + 2.5, 0, Math.PI * 2); x.fill();
+        // 4) гаряче ядро: білий центр → колір стану
+        const core = x.createRadialGradient(cx, y, 0, cx, y, r);
+        core.addColorStop(0, `rgba(${th.hot},${Math.min(1, a + 0.15).toFixed(2)})`);
+        core.addColorStop(0.55, `rgba(${th.col},${a.toFixed(2)})`);
+        core.addColorStop(1, `rgba(${th.col},${(a * 0.25).toFixed(2)})`);
+        x.fillStyle = core;
         x.beginPath(); x.arc(cx, y, r, 0, Math.PI * 2); x.fill();
-        // спалах
+        // 5) білий спалах (строб/погон)
         if (flash > 0) {
-          x.fillStyle = `rgba(255,255,255,${(0.75 * flash).toFixed(2)})`;
-          x.beginPath(); x.arc(cx - 4, y - 4, 4.5, 0, Math.PI * 2); x.fill();
+          x.fillStyle = `rgba(255,255,255,${(0.85 * flash).toFixed(2)})`;
+          x.beginPath(); x.arc(cx - 2, y - 2, 3.2, 0, Math.PI * 2); x.fill();
         }
-        // обід
-        x.strokeStyle = `rgba(${th.col},${(0.3 + a * 0.5).toFixed(2)})`;
-        x.lineWidth = 1.4;
-        x.beginPath(); x.arc(cx, y, r + 3.5, 0, Math.PI * 2); x.stroke();
+        // 6) тонкий обід гнізда
+        x.strokeStyle = `rgba(${th.col},${(0.35 + a * 0.55).toFixed(2)})`;
+        x.lineWidth = 1;
+        x.beginPath(); x.arc(cx, y, r + 2.5, 0, Math.PI * 2); x.stroke();
       }
 
       // підпис стану внизу планки
       x.textAlign = 'center';
-      const la = st === 'attack' ? (Math.sin(blink * 8) > 0 ? 1 : 0.25) : (st === 'storm' ? 0.85 : 0.6);
+      const la = st === 'attack' ? (Math.sin(blink * 9) > 0 ? 1 : 0.2) : (st === 'storm' ? 0.9 : 0.7);
       x.fillStyle = `rgba(${th.col},${la.toFixed(2)})`;
-      x.font = '700 13px "Segoe UI", system-ui, sans-serif';
+      try { x.letterSpacing = '3px'; } catch (e) {}
+      x.font = '400 12px "Russo One", "Segoe UI", system-ui, sans-serif';
       x.fillText(th.label, cx, 470);
+      try { x.letterSpacing = '0px'; } catch (e) {}
       x.textAlign = 'left';
     }
   }

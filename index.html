@@ -7,8 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<title>LEGENDA SPACE — космічна сага рейнджера</title>
-<meta name="description" content="LEGENDA SPACE (COSMIC LEGEND) — браузерна космічна сага: 9 галактик, 54 світи, 6 Зоряних Ключів, загублена Земля. Процедурні ізометричні поселення, торгівля, квести. Музика — альбом LAVANDA SPACE MUSIC." />
+<title>LEGEND.SPACE — космічна сага рейнджера</title>
+<meta name="description" content="LEGEND.SPACE (COSMIC LEGEND) від IBONARIUM GAMEWORKS — браузерна космічна сага: 9 галактик, 54 світи, 6 Зоряних Ключів, загублена Земля. Процедурні ізометричні поселення, торгівля, квести. Музика — альбом LAVANDA SPACE MUSIC." />
 <script type="importmap">
 {
   "imports": {
@@ -23,9 +23,27 @@
 <canvas id="space-canvas"></canvas>
 <canvas id="iso-canvas" class="hidden"></canvas>
 
+<!-- ==================== СТАРТОВА ЗАСТАВКА (IBONARIUM GAMEWORKS) ==================== -->
+<div id="splash">
+  <div class="splash-bg"></div>
+  <div class="splash-vignette"></div>
+  <div class="splash-stars" aria-hidden="true"></div>
+  <div class="splash-inner">
+    <img class="splash-logo" src="assets/ui/ibonarium-logo.png" alt="IBONARIUM GAMEWORKS" draggable="false" />
+    <div class="splash-presents">PRESENTS</div>
+    <h1 class="splash-title">LEGEND<span class="splash-accent">.SPACE</span></h1>
+    <div class="splash-tagline">КОСМІЧНА САГА РЕЙНДЖЕРА · 9 ГАЛАКТИК · 54 СВІТИ · 6 ЗОРЯНИХ КЛЮЧІВ</div>
+    <div class="splash-actions">
+      <button class="splash-btn" id="splash-start">СТАРТ ГРИ<span class="splash-key">ENTER</span></button>
+    </div>
+    <div class="splash-hint">натисніть кнопку — або будь-де на екрані</div>
+  </div>
+  <div class="splash-foot">IBONARIUM GAMEWORKS · PLAY · EXPLORE · SURVIVE · 2026</div>
+</div>
+
 <!-- ==================== ЗАВАНТАЖЕННЯ ==================== -->
 <div id="loading">
-  <div class="load-brand">LEGENDA<span class="load-accent">SPACE</span></div>
+  <div class="load-brand">LEGEND<span class="load-accent">.SPACE</span></div>
   <div class="load-sub">КОСМІЧНИЙ РЕЙНДЖЕР · СЕКТОР ЛЕГЕНДА</div>
   <div class="load-bar"><div class="load-fill" id="load-fill"></div></div>
   <div class="load-status" id="load-status">ПРОБУДЖЕННЯ ВСЕСВІТУ</div>
@@ -37,8 +55,8 @@
 <div id="menu" class="hidden">
   <div class="menu-stars" aria-hidden="true"></div>
   <div class="menu-inner">
-    <div class="menu-eyebrow">LAVANDA SPACE MUSIC · АЛЬБОМ У КОСМОСІ · 2026</div>
-    <h1 class="menu-title">LEGENDA<span class="menu-accent">SPACE</span></h1>
+    <div class="menu-eyebrow">IBONARIUM GAMEWORKS · LAVANDA SPACE MUSIC · 2026</div>
+    <h1 class="menu-title">LEGEND<span class="menu-accent">.SPACE</span></h1>
     <div class="menu-divider"></div>
     <div class="menu-tagline">9 галактик · 54 світи · 6 Зоряних Ключів · Загублена Земля</div>
     <nav class="menu-nav" id="menu-nav">
@@ -48,7 +66,7 @@
       <button class="menu-btn" id="btn-settings">НАЛАШТУВАННЯ<span class="menu-key">S</span></button>
       <button class="menu-btn" id="btn-help">ДОВІДКА · КЕРУВАННЯ<span class="menu-key">H</span></button>
     </nav>
-    <div class="menu-foot" id="menu-foot">COSMIC LEGEND · IBONARIUM GAMEWORK · GALACTIC REGISTRY</div>
+    <div class="menu-foot" id="menu-foot">IBONARIUM GAMEWORKS · COSMIC LEGEND · GALACTIC REGISTRY</div>
     <!-- v14: панель інфи меню — запис рейнджера, керування, порада. Дрібний шрифт -->
     <div class="menu-info" id="menu-info"></div>
   </div>
@@ -88,11 +106,13 @@
   <!-- v14: вся ігрова інфа (квест · підказки · місійні тости) — ОДНА колонка
        у верхньому лівому куті. Елементи шикуються у потік і ніколи не
        налізають один на одного, центр екрана лишається чистим -->
+  <!-- v16: підказки — ПРАВОРУЧ ВГОРУ, у рамку інтерфейсу, щоб не
+       перекривати космос; завдання — компактний блок -->
   <div class="hud-info-col">
     <div class="hud-quest hidden" id="hud-quest"></div>
-    <div class="hud-hint" id="hud-hint"></div>
     <div id="toasts"></div>
   </div>
+  <div class="hud-hint" id="hud-hint"></div>
   <div class="hud-atmos" id="hud-atmos"></div>
   <div class="hud-keys" id="hud-keys">W — тяга · МИШКА — курс · SHIFT — форсаж · ПРОБІЛ — вогонь · E — дія · R — автопілот · V — кабіна/зовні · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · Y — шип'ярд · ESC — меню</div>
 </div>
@@ -128,8 +148,21 @@
   </div>
 </div>
 
-<!-- ==================== ТОСТИ ==================== -->
-<div id="toasts"></div>
+<!-- ==================== КОМП: ДОСЬЄ ПЛАНЕТИ (v17) ==================== -->
+<!-- вискакує при кліку/тапі по планеті в космосі: назва, опис, відстань -->
+<div id="planet-info" class="hidden">
+  <div class="pi-head">
+    <span class="pi-name" id="pi-name"></span>
+    <span class="pi-tag" id="pi-tag"></span>
+    <button class="pi-close" id="pi-close" title="Закрити">✕</button>
+  </div>
+  <div class="pi-sub" id="pi-sub"></div>
+  <div class="pi-desc" id="pi-desc"></div>
+  <div class="pi-meta" id="pi-meta"></div>
+  <div class="pi-foot">E біля планети — посадка · R / АВТОПІЛОТ — маршрут · тап по порожнечі — закрити</div>
+</div>
+
+<!-- ТОСТИ: живуть усередині .hud-info-col (єдиний #toasts у DOM) -->
 
 <!-- ==================== МУЗИКА (прихований радіо-гравець) ==================== -->
 <div id="music-widget" title="Альбом: AMBIENTWORK — LAVANDA SPACE MUSIC">

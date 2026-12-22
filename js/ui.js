@@ -75,6 +75,7 @@ export function showMenu(paused = false) {
   $('hud').classList.add('hidden');
   $('panel').classList.add('hidden');
   $('dialog').classList.add('hidden');
+  hidePlanetInfo();   // v17: досьє планети не висить над меню
   $('touch-ui').classList.add('hidden');
   $('btn-resume').classList.toggle('hidden', !paused);
   $('btn-continue').disabled = !hasSave();
@@ -97,7 +98,7 @@ export function hideModal() { $('modal').classList.add('hidden'); }
 export function showSettings() {
   const vol = G.settings.vol ?? 0.7;
   showModal('НАЛАШТУВАННЯ', `
-    <h3>МУЗИКА (єдиний звук LEGENDA)</h3>
+    <h3>МУЗИКА (єдиний звук LEGEND.SPACE)</h3>
     <div class="vol-row">
       <span>Гучність</span>
       <input type="range" id="set-vol" min="0" max="100" value="${Math.round(vol * 100)}" />
@@ -151,7 +152,7 @@ export function showHelp() {
     <h3>КОСМОС</h3>
     <p>Політ повільний і кінематографічний. Автопілот триває довго — вмикайте музику. На маршруті бувають піратські засідки, астероїдні потоки, кислотні шторми і чорні діри. Орбітальні станції: стикування [E] — торгівля, заправка, ремонт, шип'ярд. ПРОБІЛ/F у космосі — вогонь по піратах.</p>
     <h3>МУЗИКА</h3>
-    <p>У грі є тільки музика — альбом LAVANDA SPACE MUSIC з YouTube. Кнопка АЛЬБОМ знизу праворуч вмикає/вимикає відтворення. Звукових ефектів у LEGENDA немає.</p>
+    <p>У грі є тільки музика — альбом LAVANDA SPACE MUSIC з YouTube. Кнопка АЛЬБОМ знизу праворуч вмикає/вимикає відтворення. Звукових ефектів у LEGEND.SPACE немає.</p>
   `);
 }
 
@@ -209,6 +210,54 @@ export function prompt(text) {
   if (!text) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
   el.innerHTML = text;
+}
+
+// ---------------- v17: КОМП — досьє планети ----------------
+// Клік/тап по планеті в космосі відкриває компактне вікно: назва,
+// короткий опис, відстань і службова інфа. Хрестик / тап по порожнечі /
+// ESC — закривають.
+const TYPE_LABELS = {
+  terran: 'ТЕРРАНСЬКИЙ СВІТ', desert: 'ПУСТЕЛЬНИЙ СВІТ', ocean: 'ОКЕАНІЧНИЙ СВІТ',
+  jungle: 'СВІТ ДЖУНГЛІВ', ice: 'КРИЖАНИЙ СВІТ', volcanic: 'ВУЛКАНІЧНИЙ СВІТ',
+  toxic: 'ТОКСИЧНИЙ СВІТ', gas: 'ГАЗОВИЙ ГІГАНТ', rocky: 'СКЕЛИСТИЙ СВІТ',
+  crystal: 'КРИСТАЛІЧНИЙ СВІТ', ancient: 'ДАВНІ РУЇНИ', artificial: 'ШТУЧНИЙ СВІТ',
+  anomaly: 'АНОМАЛІЯ', trade: 'ТОРГОВИЙ ВУЗОЛ', military: 'ВІЙСЬКОВА БАЗА',
+};
+
+export function planetInfoOpen() {
+  const el = $('planet-info');
+  return !!el && !el.classList.contains('hidden');
+}
+
+export function hidePlanetInfo() {
+  const el = $('planet-info');
+  if (el) el.classList.add('hidden');
+}
+
+export function showPlanetInfo(data) {
+  const p = planetById(data && data.id);
+  if (!p) return;
+  const gal = GALAXIES.find(g => g.id === p.galaxy);
+  const tLabel = TYPE_LABELS[p.type] || 'СВІТ ЛЕГЕНДИ';
+  const visited = Array.isArray(G.loc.visited) && G.loc.visited.includes(p.id);
+  let desc = p.desc || '';
+  if (p.hidden && !G.quests.earthUnlocked) {
+    desc = 'Сигнал заглох — координати приховані. Завершіть шлях Зоряних Ключів, щоб розбудити цей світ.';
+  }
+  $('pi-name').textContent = p.name;
+  $('pi-tag').textContent = p.id === EARTH_ID ? '' : (p.main ? 'ГОЛОВНИЙ СВІТ' : '');
+  $('pi-sub').textContent = `${gal ? gal.name.toUpperCase() : 'ЗА ГАЛАКТИЧНИМ КОРДОНОМ'} · ${tLabel}`;
+  $('pi-desc').textContent = desc;
+  const dist = data.dist != null ? Math.max(0, Math.round(data.dist)) : null;
+  const rows = [];
+  if (dist != null) rows.push(`<b>ВІДСТАНЬ</b> ~${dist}`);
+  if (dist != null && p.id !== G.loc.planet) rows.push(`<b>СТРИБОК</b> ~${fuelCost(G.loc.planet, p.id)} палива`);
+  if (p.station) rows.push(`<b>СТАНЦІЯ</b> ${esc(p.station)}`);
+  if (p.chief) rows.push(`<b>КЕРІВНИК</b> ${esc(p.chief)}`);
+  if (p.beacon) rows.push(`<b>МАЯК</b> ${esc(p.beacon)}`);
+  if (visited) rows.push('<b>СТАТУС</b> ви тут уже були');
+  $('pi-meta').innerHTML = rows.join('<br/>');
+  $('planet-info').classList.remove('hidden');
 }
 
 // ---------------- Панелі ----------------
@@ -926,7 +975,7 @@ function tplShips() {
   }
   return `<div class="trade-head">
       <div><div class="th-planet">ШИП'ЯРД · ${current.name}</div>
-      <div style="font-size:11px;color:var(--text-dim);margin-top:3px">${esc(current.nation)} · кораблі різних націй всесвіту LEGENDA</div></div>
+      <div style="font-size:11px;color:var(--text-dim);margin-top:3px">${esc(current.nation)} · кораблі різних націй всесвіту LEGEND.SPACE</div></div>
       <div class="hud-wallet">
         <span class="coin-badge"><i class="icon-coin"></i><b>${Math.floor(G.player.credits)}</b></span>
       </div>
@@ -1196,6 +1245,13 @@ export function touchMode(mode) {
   if (!IS_TOUCH) return;
   const ui = $('touch-ui');
   ui.classList.toggle('hidden', mode === 'menu');
+  // v16: ТЯГА і АВТОПІЛОТ — тільки в космосі. У режимі Землі (поверхня)
+  // вони не мають сенсу — ховаємо, лишаються ВОГОНЬ і ДІЯ
+  const onSurface = mode === 'surface';
+  const thrust = document.querySelector('.tbtn-thrust');
+  const ap = document.querySelector('.tbtn-ap');
+  if (thrust) thrust.classList.toggle('hidden', onSurface);
+  if (ap) ap.classList.toggle('hidden', onSurface);
   // ВОГОНЬ потрібен і в космосі (лазери), і на поверхні (бій)
   const fire = document.querySelector('.tbtn-fire');
   if (fire) fire.classList.remove('hidden');
@@ -1225,6 +1281,9 @@ export function initUI() {
 
   $('panel-close').addEventListener('click', closePanel);
   $('modal-close').addEventListener('click', hideModal);
+  // v17: хрестик на досьє планети
+  const piClose = $('pi-close');
+  if (piClose) piClose.addEventListener('click', hidePlanetInfo);
   document.querySelectorAll('.ptab').forEach(b => b.addEventListener('click', () => {
     UI.currentTab = b.dataset.tab;
     openPanel(UI.currentTab);

@@ -553,6 +553,50 @@ export class SpaceWorld {
       this.mouseNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.mouseNdc.y = (e.clientY / window.innerHeight) * 2 - 1;
     });
+
+    // ---- v17: КОМП — клік/тап по планеті відкриває досьє ----
+    // Працює і мишкою, і пальцем (pointer events). Тап = короткий
+    // дотик без руху — рухи керма/джойстика не спрацьовують.
+    const raycaster = new THREE.Raycaster();
+    const tapNdc = new THREE.Vector2();
+    let downX = 0, downY = 0, downT = 0;
+    const isUiTarget = (t) => t && t.closest &&
+      t.closest('button, #joystick, #panel, #dialog, #menu, #modal, #music-widget, #planet-info, #touch-ui .tbtn, #touch-ui .tbtn-sm');
+    window.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      if (isUiTarget(e.target)) return;
+      downX = e.clientX; downY = e.clientY; downT = performance.now();
+    }, { passive: true });
+    window.addEventListener('pointerup', (e) => {
+      if (e.button !== 0 || !e.isPrimary || !this.built) return;
+      if (isUiTarget(e.target)) return;
+      if (G.loc.mode !== 'space') return;
+      // тап: коротко і без перетягування
+      const dt = performance.now() - downT;
+      const dd = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dt > 600 || dd > 14) return;
+      tapNdc.x = (e.clientX / window.innerWidth) * 2 - 1;
+      tapNdc.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(tapNdc, this.camera);
+      // найближча планета під пальцем/курсором
+      let bestId = null, bestD = Infinity;
+      for (const [id, mesh] of this.planetMeshes) {
+        if (!mesh.visible) continue;
+        const hits = raycaster.intersectObject(mesh, false);
+        if (hits.length && hits[0].distance < bestD) { bestD = hits[0].distance; bestId = id; }
+      }
+      if (bestId) {
+        const p = planetById(bestId);
+        if (p) {
+          const dist = Math.hypot(
+            this.shipPos.x - p.pos.x, this.shipPos.y - p.pos.y, this.shipPos.z - p.pos.z
+          );
+          Bus.emit('planet-info', { id: bestId, dist });
+        }
+      } else {
+        Bus.emit('planet-info-close');   // тап по порожнечі — ховаємо досьє
+      }
+    }, { passive: true });
   }
 
   // ---------------- розміщення корабля ----------------
