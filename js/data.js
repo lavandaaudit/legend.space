@@ -239,11 +239,13 @@ export const TYPE_DEF = {
     mult: { crystal: 0.95, metal: 0.95, medkit: 0.95, fuel: 0.85, chip: 0.85, battery: 0.9 },
   },
   // v21: альпійський біом — Карпатія: смереки, хребти, села в долинах
+  // v22: гущавня й сільський антураж — паркан, гойдалка, паркова брама,
+  // дерева-символи Карпат; місто будує iso.js як ГІРСЬКЕ СЕЛО (village)
   alpine: {
     tint: '#d2ecdd', emissive: 0.12, rMin: 26, rMax: 34,
     biome: { groundA: '#3e6e42', groundB: '#31592f', rock: '#5e6e72', decor: '#8ece7e', hazard: '#2e6e8e', hazardName: 'гірська річка' },
     set: ['dacha1', 'pech_villa', 'old_manor', 'shop2', 'stalin', 'khrus'],
-    props: ['pine', 'tree_o', 'tree_o2', 'tree_willow', 'bush', 'mtn_rock', 'mtn_rock2', 'lamp_b', 'fence_park', 'bench_r'],
+    props: ['pine', 'tree_o', 'tree_o2', 'tree_willow', 'tree_lime', 'tree_park', 'bush', 'mtn_rock', 'mtn_rock2', 'lamp_b', 'fence_park', 'fence', 'playground', 'park_gate', 'bench_r'],
     mult: { crystal: 0.9, metal: 0.9, medkit: 1.2, fuel: 1.0, chip: 1.0, battery: 1.1 },
   },
 };

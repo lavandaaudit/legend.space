@@ -26,6 +26,7 @@ import { G, Bus, planetById, planetPos, fuelCost, shipFuelMax, shipEngineBonus, 
 import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui.js';
 import { SpaceExtras } from './space-extras.js';
 import { loadGLTF, tintObject } from './space-extras.js';
+import { addNavLights, updateNavLights } from './space-extras.js';
 import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS } from './fleet3d.js';
 import { Cockpit } from './cockpit.js';
 import { SHIPS, NATION_TINT } from './data.js';
@@ -490,6 +491,9 @@ export class SpaceWorld {
     this.ship = ship;
     // візуал: процедурний флот (легкий стартовий або куплений корабель)
     this.setShipVisual(G.ship.model || 'legend01');
+    // v22: бортові мигаючі вогні LEGEND-01 (червоний/зелений/строб) —
+    // живуть на ship, а не на modelGroup — переживають підміну моделі
+    this.heroNav = addNavLights(this.ship, this.glow, { inv: 1, beacon: true, beaconColor: '#57d0ff' });
     // справжні GLB-моделі (Sketchfab) — підхоплюються, якщо файли на місці
     shipGLTF.preload();
   }
@@ -829,6 +833,8 @@ export class SpaceWorld {
       this.ship.visible = !cockpitOn;
       this.ship.position.copy(this.shipPos);
       this.ship.rotation.set(this.pitch, this.yaw, this.roll, 'YXZ');
+      // v22: мигаючі бортові вогні LEGEND-01
+      updateNavLights(this.heroNav, elapsed);
       if (this.engineGlow) {
         this.engineGlow.visible = !cockpitOn;
         this.engineGlow.material.opacity = active

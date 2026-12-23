@@ -337,7 +337,7 @@ export class IsoWorld {
     this.planet = p;
     ensureAssets(p);
     preloadNpcSprites();
-    const rnd = mulberry(hashStr(planetId) ^ 0x7C3A9E1D);   // v14: нова сіль — ВСІ світи перегенеровано у нових розмірах
+    const rnd = mulberry(hashStr(planetId) ^ 0x4E9B2C71);   // v23: нова сіль — ВСІ світи перегенеровано: квартали різних розмірів, парки, гори
 
     const tiles = new Uint8Array(MAP * MAP);       // 0 ґрунт, 1 гора, 2 hazard, 3 дорога, 4 тротуар
     const roadDir = new Uint8Array(MAP * MAP);     // 1 гориз (W-E), 2 верт (N-S), 3 обидва
@@ -347,8 +347,61 @@ export class IsoWorld {
     const cx = MAP / 2, cy = MAP / 2;
     this.cx = cx; this.cy = cy;
 
-    // гори — лише по краях великого світу
-    const blobCount = 34;
+    // ---------- v22: ПРОФІЛЬ МІСТА — кожен світ має ВЛАСНИЙ план ----------
+    // 4 архітектури мегаполісів: «квартальна сітка», «радіальний» (щільний
+    // центр + широкі проспекти), «двійне місто» (два ядра-даунтауни),
+    // «стрічкове» (гігантський бульвар крізь усе місто). Космодром — свій
+    // напрямок (8 сторін) і свій радіус у кожному місті. Карпатія та
+    // альпійські світи — ГІРСЬКЕ СЕЛО: хати-садиби, гщі смерек, річки й хребти.
+    const isVillage = p.galaxy === 'carpatia' || p.type === 'alpine';
+    this.cityVillage = isVillage;
+    // v24: КАРПАТІЯ/альпійські світи — НЕ місто, а ДИКИЙ СВІТ у стилі
+    // legend2_v2 (другої частини): хребти гір, щільні хащі смерек, річки,
+    // полонини і МАЛО сіл. Міську сітку (дороги/квартали/вежі) не будуємо
+    // взагалі — села стоять у долинах, космодром ґрунтовий на околиці.
+    if (isVillage) {
+      this.enterVillage(p, rnd, planetId);
+      return;
+    }
+    // v23: 6 АРХІТЕКТУР мегаполісів (+метрополіс і садове місто) —
+    // більше варіантів міста: кожен архетип = свій крок сітки, свої радіуси,
+    // свій баланс забудови/зелені
+    const ARCHS = ['quarters', 'radial', 'twin', 'ribbon', 'metropolis', 'garden'];
+    this.archetype = isVillage ? 'village' : ARCHS[hashStr(planetId + '#arch') % ARCHS.length];
+    // поворот секторів районів — у кожного міста своя орієнтація кварталів
+    this.quadRot = isVillage ? Math.PI / 4 : Math.floor(rnd() * 4) * (Math.PI / 2);
+    const STEPSETS = {
+      quarters: [[13, 14, 16], [13, 14, 16]],
+      radial:   [[10, 11, 12], [17, 19, 21]],
+      twin:     [[12, 13], [12, 13]],
+      ribbon:   [[15, 17], [12, 13]],
+      metropolis: [[9, 10, 11], [9, 10, 11]],
+      garden:   [[15, 17, 19], [15, 17, 19]],
+      village:  [[10, 11, 12], [10, 11, 12]],
+    };
+    const stset = STEPSETS[this.archetype] || STEPSETS.quarters;
+    this.stepX = stset[0][Math.floor(rnd() * stset[0].length)];
+    this.stepY = stset[1][Math.floor(rnd() * stset[1].length)];
+    this.step = this.stepX;
+    const CORESET = { quarters: [30, 38], radial: [46, 56], twin: [24, 30], ribbon: [26, 34], metropolis: [58, 72], garden: [24, 32], village: [0, 0] };
+    const cr = CORESET[this.archetype] || CORESET.quarters;
+    this.coreR = cr[0] + rnd() * (cr[1] - cr[0]);
+    this.midR = (this.archetype === 'radial' ? 66 : 58) + rnd() * 24;
+    this.farmR = 118 + rnd() * 36;
+    this.mainW = this.archetype === 'ribbon' ? 6 : this.archetype === 'radial' ? 5 : 4;
+    // «двійне місто»: друге ядро зміщене від першого
+    if (this.archetype === 'twin') {
+      const ta = rnd() * Math.PI * 2;
+      this.twinC = { x: cx + Math.cos(ta) * 30, y: cy + Math.sin(ta) * 30 };
+    }
+
+    // ---------- v22: гори — кільце по краях + хребти в передгір'ях ----------
+    // щільність за біомом: Карпатія/альпійські — гірські краї, пустелі —
+    // поодинокі останці, кристали/аномалії — майже плоскі
+    // v23: ГОР БІЛЬШЕ — видимі з міста, а не тільки десь на обрії
+    const MT_BY_TYPE = { alpine: 2.0, jungle: 1.1, rocky: 1.0, ice: 1.1, volcanic: 0.9, desert: 0.8, military: 0.8, ancient: 0.7, ocean: 0.7, terran: 0.95 };
+    const mtK = isVillage ? 2.0 : (MT_BY_TYPE[p.type] || 0.6);
+    const blobCount = 44 + Math.round(34 * mtK);
     for (let b = 0; b < blobCount; b++) {
       const edge = Math.floor(rnd() * 4);
       let bx, by;
@@ -359,6 +412,28 @@ export class IsoWorld {
       const br = 4 + rnd() * 7;
       for (let x = 0; x < MAP; x++) for (let y = 0; y < MAP; y++) {
         if (Math.hypot(x - bx, y - by) < br) tiles[y * MAP + x] = 1;
+      }
+    }
+    // v22: гірські хребти в передгір'ях — гребені, що тягнуться через околиці
+    // (Карпатія: хащі між хребтами; мегаполіси: околиця упирається в гори)
+    if (mtK >= 0.6) {
+      const nRidge = isVillage ? 3 + Math.floor(rnd() * 3) : 2 + Math.floor(rnd() * 3);
+      for (let rg = 0; rg < nRidge; rg++) {
+        const a0 = rnd() * Math.PI * 2;
+        const r0 = 118 + rnd() * 104;   // v23: хребти ближче до міста — видно з кварталів
+        let bx = cx + Math.cos(a0) * r0, by = cy + Math.sin(a0) * r0;
+        const da = a0 + (rnd() < 0.5 ? Math.PI / 2 : -Math.PI / 2) + (rnd() - 0.5) * 0.55;
+        const n = 4 + Math.floor(rnd() * 6);
+        for (let s = 0; s < n; s++) {
+          bx += Math.cos(da) * (9 + rnd() * 7); by += Math.sin(da) * (9 + rnd() * 7);
+          if (bx < 24 || by < 24 || bx > MAP - 24 || by > MAP - 24) break;
+          const br2 = 3 + rnd() * 5;
+          for (let x = Math.max(0, Math.floor(bx - br2)); x <= Math.min(MAP - 1, Math.ceil(bx + br2)); x++) {
+            for (let y = Math.max(0, Math.floor(by - br2)); y <= Math.min(MAP - 1, Math.ceil(by + br2)); y++) {
+              if (Math.hypot(x - bx, y - by) < br2) tiles[y * MAP + x] = 1;
+            }
+          }
+        }
       }
     }
     // небезпечні ділянки — подалі від центру
@@ -399,17 +474,15 @@ export class IsoWorld {
       }
     };
 
-    // ---------- АРХІТЕКТУРА ПЛАНУВАННЯ v14 — КЛАСИЧНА СІТКА + ЗОНОВІ БУЛЬВАРИ ----------
-    // Комбінація варіантів 1+2+6 з прев’ю: рівна ортогональна сітка вулиць
-    // крок 13-16 тайлів = КВАРТАЛ. Ширина вулиці залежить від зони:
-    //   центр (варіант 2) — бульвари 4 тайли; середина (варіант 1) —
-    //   проспекти 3, вулиці 2; передмістя (варіант 6) — вулиці 2.
-    this.archetype = 'quarters';
-    this.step = [13, 14, 16][Math.floor(rnd() * 3)];
+    // ---------- АРХІТЕКТУРА ПЛАНУВАННЯ v22 — профіль обрано вище ----------
+    // крок сітки, радіуси й ширина головної алеї — свій для кожного міста.
+    // Ширина вулиць залежить від зони: головна алея MAIN_W (4-6 тайлів),
+    // бульвари ядра 4, проспекти 3, звичайні вулиці 2 по передмістю.
     this.avEvery = 2 + Math.floor(rnd() * 2);      // кожен 2-й/3-й ряд — проспект
     this.avAxis = rnd() < 0.5 ? 'x' : 'y';        // проспекти тримають одну вісь
-    const CORE_R = 34;                            // радіус ядра-даунтауна (варіант 2)
-    const MID_R = 70;                             // радіус кільця класичної сітки (варіант 1)
+    const CORE_R = Math.round(this.coreR);        // радіус ядра-даунтауна (своїй для архетипу)
+    const MID_R = Math.round(this.midR);          // радіус кільця класичної сітки
+    const MAIN_W = this.mainW;
     const roadTiles = [];
     const layRoad = (x, y) => {
       if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
@@ -419,27 +492,61 @@ export class IsoWorld {
       roadTiles.push({ x, y });
     };
     // лінії сітки: головна алея завжди проходить крізь центр (cx-1..cx+1)
-    const lineStart = (c) => {
-      let g = c - 1;
-      while (g - this.step >= 8) g -= this.step;
-      return Math.max(8, g);
+    // ---------- v23: КВАРТАЛИ РІЗНИХ РОЗМІРІВ ----------
+    // Раніше крок сітки був ОДНИМ числом по осі → усі квартали однакові.
+    // Тепер кожен проміжок між вулицями тягнеться з набору архетипу:
+    // вузькі стрічки 8-10 тайлів, стандартні 12-16 і МАКРО-квартали 20-32
+    // (під парк/маєток/завод). Послідовності X і Y НЕЗАЛЕЖНІ → квартали
+    // виходять і широкі (горизонтальні), і витягнуті (вертикальні),
+    // і жодних однакових квадратів.
+    const GAPSETS = {
+      quarters:   [9, 11, 13, 14, 16, 18, 21, 26],
+      radial:     [9, 10, 11, 13, 15, 17, 20, 25],
+      twin:       [8, 10, 12, 13, 15, 18, 22],
+      ribbon:     [10, 12, 14, 16, 19, 23, 28],
+      metropolis: [8, 9, 10, 11, 12, 14, 17],
+      garden:     [11, 13, 15, 17, 20, 25, 31],
+      village:    [9, 10, 11, 12, 14, 17],
     };
     const mkLines = (center, axis) => {
-      const g0 = lineStart(center);
+      const gaps = GAPSETS[this.archetype] || GAPSETS.quarters;
+      const pickGap = () => gaps[Math.floor(rnd() * gaps.length)];
+      // кожен 4-й проміжок — МАКРО (великий квартал), кожен 3-й — МІКРО
+      // (вузька стрічка): чергування і дає «горизонтальні 2 вертикальні»
+      const nextGap = (i) => {
+        let g = pickGap();
+        const r = rnd();
+        if (i % 4 === 2 && r < 0.8) g = Math.round(g * 1.8 + 5);
+        else if (i % 3 === 1 && r < 0.5) g = Math.max(8, Math.round(g * 0.62));
+        return g;
+      };
       const arr = [];
-      for (let g = g0; g <= MAP - 10; g += this.step) {
-        const idx = Math.round((g - g0) / this.step);
+      let idx = 0;
+      const pushLine = (g) => {
+        if (g < 8 || g > MAP - 10) return false;
         const d = Math.abs(g + 1 - center);       // відстань лінії від центру міста
         const main = d <= 2;
         const av = !main && (idx % this.avEvery === 0) === (this.avAxis === axis);
-        // v14: ширина за зоною — бульвари 4 у ядрі, проспекти 3 в середині,
-        // звичайні вулиці 2 по передмістю
         let w;
-        if (main || d < CORE_R) w = 4;
+        if (main) w = MAIN_W;
+        else if (d < CORE_R) w = 4;
         else if (d < MID_R) w = av ? 3 : 2;
         else w = 2;
         arr.push({ p: g, w });
+        idx++;
+        return true;
+      };
+      // головна алея крізь центр (як і було), далі — проміжки змінної ширини
+      pushLine(center - 1);
+      let up = center - 1 + MAIN_W + nextGap(idx), dn = center - 1 - nextGap(idx + 1);
+      let iu = idx + 2, idd = idx + 3, guard = 260;
+      while (guard-- > 0) {
+        let moved = false;
+        if (up <= MAP - 10) { const g = up; up += nextGap(iu); iu++; if (pushLine(g)) moved = true; }
+        if (dn >= 8)        { const g = dn; dn -= nextGap(idd); idd++; if (pushLine(g)) moved = true; }
+        if (!moved) break;
       }
+      arr.sort((a, b) => a.p - b.p);
       return arr;
     };
     const linesX = mkLines(cx, 'x');
@@ -447,12 +554,14 @@ export class IsoWorld {
     for (const L of linesX) for (let y = 6; y < MAP - 6; y++) for (let k = 0; k < L.w; k++) layRoad(L.p + k, y);
     for (const L of linesY) for (let x = 6; x < MAP - 6; x++) for (let k = 0; k < L.w; k++) layRoad(x, L.p + k);
     // КВАРТАЛИ — прямокутники між сусідніми лініями вулиць
+    // v23: мін 4 тайли — вузькі стрічки теж стають кварталами (зелені),
+    // а не пустим ґрунтом між дорогами
     const blocks = [];
     for (let i = 0; i < linesX.length - 1; i++) {
       for (let j = 0; j < linesY.length - 1; j++) {
         const x0 = linesX[i].p + linesX[i].w, x1 = linesX[i + 1].p - 1;
         const y0 = linesY[j].p + linesY[j].w, y1 = linesY[j + 1].p - 1;
-        if (x1 - x0 + 1 >= 8 && y1 - y0 + 1 >= 8) blocks.push({ x0, y0, x1, y1 });
+        if (x1 - x0 + 1 >= 4 && y1 - y0 + 1 >= 4) blocks.push({ x0, y0, x1, y1 });
       }
     }
     this.blocks = blocks;
@@ -481,6 +590,40 @@ export class IsoWorld {
       }
     }
 
+    // ---------- v22: РІЧКИ — звивисті водні смуги крізь передгір'я ----------
+    // Карпатія: 2-3 гірські річки від краю світу до села (Черемош-стиль);
+    // водні біоми (океан, вода, льодники) — 1-2 русла. Дороги лишаються
+    // (мости), будівлі/NPC/вузли річку оминувают — вони ставляться тільки
+    // на ґрунт. Русло = hazard-тайл біома: в альпійському — «гірська річка».
+    const waterHaz = { alpine: 3, ocean: 2, terran: 2, ice: 1 };
+    const riverN = isVillage ? (2 + (rnd() < 0.55 ? 1 : 0)) : (waterHaz[p.type] || 0);
+    this.riverTiles = 0;
+    for (let rv = 0; rv < riverN; rv++) {
+      const sideEdge = Math.floor(rnd() * 4);
+      let rx, ry, ang;
+      if (sideEdge === 0) { rx = rnd() * MAP; ry = 6; ang = Math.PI / 2 + (rnd() - 0.5) * 0.7; }
+      else if (sideEdge === 1) { rx = MAP - 6; ry = rnd() * MAP; ang = Math.PI + (rnd() - 0.5) * 0.7; }
+      else if (sideEdge === 2) { rx = rnd() * MAP; ry = MAP - 6; ang = -Math.PI / 2 + (rnd() - 0.5) * 0.7; }
+      else { rx = 6; ry = rnd() * MAP; ang = (rnd() - 0.5) * 0.7; }
+      const rw = 1 + Math.round(rnd());               // ширина 1-2 тайли
+      for (let s = 0; s < 620; s++) {
+        ang += (rnd() - 0.5) * 0.36;
+        if (rnd() < 0.05) ang += (rnd() < 0.5 ? 0.5 : -0.5);
+        rx += Math.cos(ang); ry += Math.sin(ang);
+        if (rx < 3 || ry < 3 || rx >= MAP - 3 || ry >= MAP - 3) break;
+        if (Math.hypot(rx - cx, ry - cy) < (isVillage ? 116 : 132)) break;   // не тоне в центрі
+        for (let ox2 = 0; ox2 <= rw; ox2++) {
+          const wx = Math.round(rx + Math.cos(ang + Math.PI / 2) * ox2);
+          const wy = Math.round(ry + Math.sin(ang + Math.PI / 2) * ox2);
+          if (wx < 2 || wy < 2 || wx >= MAP - 2 || wy >= MAP - 2) continue;
+          const i2 = wy * MAP + wx;
+          if (tiles[i2] === 3 || tiles[i2] === 1) continue;   // мости й скелі не підрізаємо
+          if (tiles[i2] === 2) continue;
+          tiles[i2] = 2; this.riverTiles++;
+        }
+      }
+    }
+
     this.buildings = [];
     this.houses = [];
     this.rocks = [];
@@ -501,23 +644,33 @@ export class IsoWorld {
       return tiles[i] !== 1 && tiles[i] !== 3 && tiles[i] !== 2 && !used.has(x + ':' + y);
     };
 
-    // ---------- КОСМОДРОМ — ОКРЕМИЙ РАЙОН МІСТА (v6) ----------
-    // цілий квартал на південь від центру: бетонний апрон, пад, термінал,
-    // шип'ярд і крамниця запчастин. Житлові квартали не приступають.
-    const pickZone = (dxz, dyz) => {
+    // ---------- КОСМОДРОМ — ОКРЕМИЙ РАЙОН МІСТА (v6 → v22) ----------
+    // ---------- v22: КОСМОДРОМ — СВІЙ НАПРЯМОК У КОЖНОГО МІСТА ----------
+    // 8 сторін (N/NE/E/SE/S/SW/W/NW) за хешем планети + свій радіус:
+    // у мегаполісі — біля центру, у карпатському селі — на околиці
+    // (ґрунтовий аеродром за останніми хатами). Площа маяка — навпроти.
+    const padA = hashStr(planetId + '#pad') % 8 * (Math.PI / 4) + (rnd() - 0.5) * 0.5;
+    const padR = isVillage ? 62 + rnd() * 30 : 15 + rnd() * 15;
+    const pdx = Math.cos(padA), pdy = Math.sin(padA);
+    const minArea = isVillage ? 55 : 88;
+    const pickZone = (dxz, dyz, maxR, dist) => {
       let best = null, bd2 = Infinity;
       for (const b of blocks) {
         const bxc = (b.x0 + b.x1) / 2, byc = (b.y0 + b.y1) / 2;
-        if (Math.hypot(bxc - cx, byc - cy) > 46) continue;
+        if (Math.hypot(bxc - cx, byc - cy) > (maxR || 46)) continue;
         const area = (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1);
-        if (area < 88) continue;
-        const d = Math.hypot(bxc - (cx + dxz * 20), byc - (cy + dyz * 20));
+        if (area < minArea) continue;
+        const d = Math.hypot(bxc - (cx + dxz * (dist || 20)), byc - (cy + dyz * (dist || 20)));
         if (d < bd2) { bd2 = d; best = b; }
       }
       return best;
     };
-    const padBlock = pickZone(0.2, 1) || pickZone(1, 0) || blocks[Math.floor(blocks.length / 2)] || null;
-    const plazaBlock = pickZone(-0.2, -1) || pickZone(-1, 0) || blocks[0] || null;
+    const padBlock = pickZone(pdx, pdy, isVillage ? 100 : 52, padR)
+      || pickZone(pdx * 0.6, pdy * 0.6, 44, 16)
+      || blocks[Math.floor(blocks.length / 2)] || null;
+    const plazaBlock = pickZone(-pdx, -pdy, isVillage ? 80 : 52, padR)
+      || pickZone(-pdx * 0.6, -pdy * 0.6, 44, 16)
+      || blocks[0] || null;
     if (padBlock) padBlock.zone = 'cosmo';
     if (plazaBlock && plazaBlock !== padBlock) plazaBlock.zone = 'plaza';
     const zonePave = (b) => {
@@ -613,6 +766,72 @@ export class IsoWorld {
       });
     }
 
+    // ---------- v22: ЛІС УСЕРЕДИНІ МІСТА — гаї, гщі й смерекові ряди ----------
+    // локальна перевірка «чистих зон» (апрон космодрому і площа) — рано,
+    // щоб гаї не лізли на бетон
+    const inZonesEarly = (x, y) =>
+      (padBlock && x >= padBlock.x0 - 1 && x <= padBlock.x1 + 1 && y >= padBlock.y0 - 1 && y <= padBlock.y1 + 1) ||
+      (plazaBlock && x >= plazaBlock.x0 - 1 && x <= plazaBlock.x1 + 1 && y >= plazaBlock.y0 - 1 && y <= plazaBlock.y1 + 1);
+    // Карпатія: 12-15 гщів смерек КРІЗЬ усе село (між хатами й річками);
+    // джунглі — 8-11 гаїв; терранські/океанічні — 5-7 парків; скельні
+    // світи — 2-4 ластівкові гаї. Гай займає тайли (used) — забудова,
+    // дороги й вузли його оминувают: ліс росте там, де його не зрубали.
+    const TREE_VILLAGE = ['pine', 'pine', 'tree_o', 'tree_o2', 'tree_lime', 'bush'];
+    const TREE_JUNGLE = ['tree_o', 'tree_lime', 'tree_willow', 'bush'];
+    const TREE_CITY = ['tree_o', 'tree_park', 'tree_lime', 'tree_chestnut', 'bush'];
+    let treePool = TREE_CITY;
+    if (isVillage) treePool = TREE_VILLAGE;
+    else if (p.type === 'jungle') treePool = TREE_JUNGLE;
+    else {
+      const own = (p.props || []).filter(nm => PROPS.includes(nm) && (nm.startsWith('tree_') || nm === 'pine'));
+      if (own.length >= 2) treePool = own;
+    }
+    const groveTree = (nm, x, y, tall) => {
+      if (!PROPS.includes(nm)) return;
+      used.add(x + ':' + y);
+      const spr = tinted(nm, p);
+      const sprH = spr && spr.height ? spr.height : 64;
+      const target = tall ? (5.2 + rnd() * 3.2) : (2.6 + rnd() * 1.6);
+      this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: target * (TH / SPR) / sprH, treeTarget: target });
+    };
+    const groveCount = isVillage ? 9 + Math.floor(rnd() * 3)
+      : p.type === 'jungle' ? 8 + Math.floor(rnd() * 4)
+      : (p.type === 'terran' || p.type === 'ocean') ? 5 + Math.floor(rnd() * 3)
+      : 2 + Math.floor(rnd() * 3);
+    for (let gv = 0; gv < groveCount; gv++) {
+      let gx2 = 0, gy2 = 0, gok2 = false;
+      for (let tr = 0; tr < 30 && !gok2; tr++) {
+        const a2 = rnd() * Math.PI * 2;
+        const rr2 = isVillage ? 18 + rnd() * 152 : 44 + rnd() * 152;
+        gx2 = Math.round(cx + Math.cos(a2) * rr2); gy2 = Math.round(cy + Math.sin(a2) * rr2);
+        if (gx2 < 6 || gy2 < 6 || gx2 >= MAP - 6 || gy2 >= MAP - 6) continue;
+        if (inZonesEarly(gx2, gy2)) continue;
+        if (tiles[gy2 * MAP + gx2] !== 0 || used.has(gx2 + ':' + gy2)) continue;
+        if (!isVillage && Math.hypot(gx2 - px, gy2 - py) < 24) continue;   // не над апроном
+        gok2 = true;
+      }
+      if (!gok2) continue;
+      const gr = 3.5 + rnd() * (isVillage ? 5.5 : 4);
+      const density = isVillage ? 0.5 : 0.5;
+      for (let x = Math.floor(gx2 - gr); x <= Math.ceil(gx2 + gr); x++) {
+        for (let y = Math.floor(gy2 - gr); y <= Math.ceil(gy2 + gr); y++) {
+          if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) continue;
+          if (Math.hypot(x - gx2, y - gy2) > gr) continue;
+          if (tiles[y * MAP + x] !== 0 || used.has(x + ':' + y)) continue;
+          if (rnd() > density) continue;
+          groveTree(treePool[Math.floor(rnd() * treePool.length)], x, y, true);
+          // підлісок — кущ під деревом (Карпатія: гущавня між смереками)
+          if (isVillage && rnd() < 0.4 && PROPS.includes('bush')) {
+            const bx2 = x + (rnd() < 0.5 ? -1 : 1), by2 = y + (rnd() < 0.5 ? -1 : 1);
+            if (bx2 >= 2 && by2 >= 2 && bx2 < MAP - 2 && by2 < MAP - 2 &&
+                tiles[by2 * MAP + bx2] === 0 && !used.has(bx2 + ':' + by2)) {
+              groveTree('bush', bx2, by2, false);
+            }
+          }
+        }
+      }
+    }
+
     // ---------- ІНСТИТУЦІЇ (заходимо всередину [E]) ----------
     // v19: «ВСЕ В ЦЕНТРІ» ВИПРАВЛЕНО. На площі лишається максимум 2
     // інституції; решта РОЗКИДАЄТЬСЯ ПО РАЙОНАХ (старе місто, даунтаун,
@@ -620,11 +839,6 @@ export class IsoWorld {
     // має сенс обстежувати. Плюс у кожному районі — ВИЗНАЧНЕ МІСЦЯ (POI)
     // з пропсами: ринкова площа, машинний двір, стара площа, парк, сад…
     const instIds = pickInstitutions(p, rnd, hasNasa);
-    // локальна перевірка «чистих зон» (апрон космодрому і площа) — доступна
-    // раніше за повну версію inZones, яка з'являється в блоці пропсів
-    const inZonesEarly = (x, y) =>
-      (padBlock && x >= padBlock.x0 - 1 && x <= padBlock.x1 + 1 && y >= padBlock.y0 - 1 && y <= padBlock.y1 + 1) ||
-      (plazaBlock && x >= plazaBlock.x0 - 1 && x <= plazaBlock.x1 + 1 && y >= plazaBlock.y0 - 1 && y <= plazaBlock.y1 + 1);
     const instSlots = [];
     if (plazaC) instSlots.push([bx - 5, by - 3], [bx + 4, by - 3]);   // тільки 2 слоти на площі
     const DISTRICT_ANGLES = { oldtown: -2.35, downtown: -0.78, industrial: 0.78, market: 2.35, core: -1.57 };
@@ -732,39 +946,80 @@ export class IsoWorld {
     }
 
     // ---------- ЖИТЛОВІ/ФУНКЦІОНАЛЬНІ КВАРТАЛИ ----------
-    // v14: КОНЦЕНТРИЧНІ ЗОНИ (комбінація варіантів 2+1+6):
-    //   r < 34        — core      «Даунтаун» (варіант 2): вежі 14-23 TH, бульвари;
-    //   34 ≤ r < 70   — кутовий поділ (варіант 1): NW старе місто, NE вежі,
-    //                   SW промзона, SE крамниці — панельна сітка 8-12 TH;
-    //   70 ≤ r < 130  — suburb    «Садове передмістя» (варіант 6): дачі, вілли,
-    //                   парки, багато зелені 4-8 TH;
-    //   r ≥ 130       — farm      околиці-сади.
+    // v22: КОНЦЕНТРИЧНІ ЗОНИ зі СВОЇМИ радіусами + ПОВОРОТ секторів
+    // (quadRot) — у кожного міста своя орієнтація районів; «двійне місто»
+    // має ДВА ядра. Карпатія — село: майдан у центрі, хати навколо.
     const districtAt = (x, y) => {
       const dx = x - cx, dy = y - cy;
       const r = Math.hypot(dx, dy);
-      if (r < 34) return 'core';                                      // ядро — вежі
-      const a = Math.atan2(dy, dx);
-      if (r >= 130) return 'farm';                                    // околиці — сади
-      if (r >= 70) return 'suburb';                                   // передмістя — дачі й парки
+      if (isVillage) {
+        // карпатське село: майдан → хати старого села/садиби → загороди
+        if (r < 24) return 'market';                                    // сільський майдан
+        if (r >= this.farmR) return 'farm';                             // загороди
+        if (r >= this.midR) return 'suburb';                            // садиби
+        const a = Math.atan2(dy, dx) - this.quadRot;
+        if (a >= -Math.PI && a < -Math.PI / 2) return 'oldtown';        // старе село
+        if (a >= -Math.PI / 2 && a < 0) return 'suburb';                // садиби
+        return 'market';                                                // крамниці
+      }
+      if (r < CORE_R || (this.twinC && Math.hypot(x - this.twinC.x, y - this.twinC.y) < CORE_R * 0.85)) {
+        return 'core';                                                  // ядро — вежі
+      }
+      const a = Math.atan2(dy, dx) - this.quadRot;   // v22: сектори повернуті
+      if (r >= this.farmR) return 'farm';                                // околиці — сади
+      if (r >= this.midR) return 'suburb';                               // передмістя — дачі й парки
       if (a >= -Math.PI && a < -Math.PI / 2) return 'oldtown';        // NW
       if (a >= -Math.PI / 2 && a < 0) return 'downtown';              // NE
       if (a >= 0 && a < Math.PI / 2) return 'industrial';             // SW
       return 'market';                                                // SE
     };
+    // v22: СЕЛЬСЬКІ ПУЛИ (Карпатія) — жодних веж і скла: хати-садиби,
+    // гражди, дерев'яна старина (церкви-историчні), крамнички, сараї
+    const RURAL_POOLS = {
+      core: ['dacha1', 'pech_villa', 'old_manor', 'khres_grand', 'shop1', 'market'],
+      residential: ['dacha1', 'attic', 'pech_villa', 'stalin', 'khrus3', 'old_manor'],
+      downtown: ['old_manor', 'khres_grand', 'hist2', 'hist2b', 'shop1'],
+      industrial: ['solom_stal', 'zhek', 'stalin', 'dacha1'],
+      market: ['shop1', 'shop2', 'market', 'rinok', 'podil_merch'],
+      civic: ['school', 'clinic', 'kdg', 'admin3', 'gym'],
+      oldtown: ['hist2', 'hist3', 'hist2b', 'khres_grand', 'old_manor', 'pech_villa'],
+      suburb: ['dacha1', 'attic', 'pech_villa', 'old_manor', 'solom_stal'],
+      farm: ['dacha1', 'solom_stal', 'attic', 'zhek'],
+    };
     const poolFor = (district) => {
-      let pool = DISTRICT_POOLS[district].filter(c => BLD_POOLS[c]);
+      const base = isVillage ? RURAL_POOLS[district] : DISTRICT_POOLS[district];
+      let pool = base.filter(c => BLD_POOLS[c]);
       if (pool.length === 0) pool = p.set.filter(c => BLD_POOLS[c]);
       // біом планети додає свій акцент (v14: КРІМ садових зон — передмістя
       // лишається дачно-вілловим, варіант 6)
-      if (district !== 'suburb' && district !== 'farm' && rnd() < 0.35 && p.set.length) {
+      if (!isVillage && district !== 'suburb' && district !== 'farm' && rnd() < 0.35 && p.set.length) {
         const own = p.set.filter(c => BLD_POOLS[c]);
         if (own.length) pool = pool.concat(own);
+      }
+      // v22: АРХІТЕКТУРНИЙ ПІДПИС ПЛАНЕТІ — дві категорії з її сети
+      // домінують (×3 вага): одне місто панельне, друге — сталеве/цегляне…
+      if (!isVillage) {
+        const own = p.set.filter(c => BLD_POOLS[c]);
+        if (own.length) {
+          const sigA = own[hashStr(planetId + 'sigA') % own.length];
+          const sigB = own[hashStr(planetId + 'sigB') % own.length];
+          pool = pool.concat([sigA, sigA, sigB, sigB]);
+        }
       }
       // v19: страховий фолбек — тільки категорії, які Є в маніфесті/папці
       return pool.length ? pool : Object.keys(BLD_POOLS);
     };
     const POOLS = {};
     for (const d of Object.keys(DISTRICT_POOLS)) POOLS[d] = poolFor(d);
+    // v22: СЕЛО — НИЗЬКІ будівлі (1-2 поверхи, ×спрайт менший) і без нео-веж
+    const CAT_SCALE_VILLAGE = {
+      core: 1.45, residential: 1.42, downtown: 1.48, industrial: 1.5, market: 1.5,
+      civic: 1.55, oldtown: 1.5, suburb: 1.4, farm: 1.34,
+    };
+    const MAXH = isVillage ? {
+      core: 8.5, residential: 7.5, downtown: 8.5, industrial: 8, market: 8.5,
+      civic: 9.5, oldtown: 8.5, suburb: 7, farm: 6.5,
+    } : HOUSE_MAX_H;
 
     // ---------- v9: НЕО-СПОРУДИ = ВЕЛИКІ КВЕСТОВІ ЛОКАЦІЇ (≈10% кварталів) ----------
     // Раніше нео-асети забудовували ~60% міста малими 2×2 — герой був
@@ -806,7 +1061,7 @@ export class IsoWorld {
       this.houses.push({
         name: questPool[questPlaced % questPool.length],     // БЕЗ повторів, поки пул живий
         neo: true, quest: true, x: qx, y: qy, s: 1, fw, fh,
-        maxH: 13, ax: qx + fw / 2, ay: qy + fh / 2, win: [],
+        maxH: isVillage ? 8.5 : 13, ax: qx + fw / 2, ay: qy + fh / 2, win: [],
         label: qNames[questPlaced % qNames.length],
       });
       qb.questSpot = true;
@@ -831,26 +1086,27 @@ export class IsoWorld {
       }
       const n = BLD_POOLS[cat] || 1;
       const v = Math.floor(rnd() * n);
-      const s = (CAT_SCALE[district] || 1.6) * (0.96 + rnd() * 0.08);
+      const s = ((isVillage ? CAT_SCALE_VILLAGE[district] : CAT_SCALE[district]) || 1.6) * (0.96 + rnd() * 0.08);
       // v15: НЕО-КОМБІНУВАННЯ — ~10% ВСІХ будівель міста = кіберпанк-вежі.
       // Той самий футпринт і місце (розклад кварталів не міняється → дороги
       // НЕ заступаються), змінюється лише спрайт на нео; fitK 1.08 — спрайт
       // практично в футпринті. Частка за районами: ядро 16%, середмістя 10.5%,
       // садові зони 5% — в середньому по карті рівно ~10%.
-      const neoShare = district === 'core' ? 0.16
+      // v22: Карпатія — БЕЗ кіберпанк-веж (село з хащами).
+      const neoShare = isVillage ? 0 : district === 'core' ? 0.16
         : (district === 'suburb' || district === 'farm') ? 0.05 : 0.105;
       if (neoDecoPool.length && rnd() < neoShare) {
         this.houses.push({
           name: neoDecoPool[neoDecoIdx++ % neoDecoPool.length],
           neo: true, quest: false, fit: true, fitK: 1.08, x, y, s: 1, fw, fh,
-          maxH: Math.max(HOUSE_MAX_H[district] || 4.8, 6.5 + rnd() * 4.5),
+          maxH: Math.max((isVillage ? MAXH[district] : HOUSE_MAX_H[district]) || 4.8, 6.5 + rnd() * 4.5),
           ax: x + fw / 2, ay: y + fh / 2, win: [],
         });
         return true;
       }
       this.houses.push({
         name: 'bld_' + cat + '_' + v, x, y, s, fw, fh,
-        maxH: HOUSE_MAX_H[district] || 4.8,
+        maxH: (isVillage ? MAXH[district] : HOUSE_MAX_H[district]) || 4.8,
         fitK: fitK || null,
         ax: x + fw / 2, ay: y + fh / 2,
         win: [[-0.16 + (rnd() - 0.5) * 0.1, -0.3 - rnd() * 0.12], [0.14 + (rnd() - 0.5) * 0.1, -0.46 - rnd() * 0.14], [-0.02 + (rnd() - 0.5) * 0.14, -0.62 - rnd() * 0.1]],
@@ -892,9 +1148,13 @@ export class IsoWorld {
     };
     // НЕО-ОРІЄНТИРИ на площі визначних місць — кіберпанк-домінанти біля
     // маяка (кладуться тільки на вільний бетон площі, до забудови кварталів)
+    // v22: у карпатському селі нео-орієнтир замінено на стару гражду
     if (plazaC) {
       for (const [lx2, ly2] of [[bx + 4, by + 4], [bx - 6, by - 6], [bx + 4, by - 6]]) {
-        if (placeNeoLandmark(lx2, ly2)) break;
+        const placed = isVillage
+          ? placeHouse(RURAL_POOLS.oldtown[Math.floor(rnd() * RURAL_POOLS.oldtown.length)], lx2, ly2, 'oldtown', [2, 2])
+          : placeNeoLandmark(lx2, ly2);
+        if (placed) break;
       }
     }
 
@@ -941,15 +1201,55 @@ export class IsoWorld {
     };
     // тип забудови кварталу за районом і шумом (як blockType у Legend 3):
     // житлові ряди / периметр / вежа / промзона / крамниці / дачі / парк
+    // v23: посадка зелень НАПРЯМУ (для бетонних парків — без перевірки ґрунту)
+    const parkPlant = (x, y, treeBias) => {
+      if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
+      if (used.has(x + ':' + y)) return;
+      const pool = rnd() < (treeBias || 0.7) ? YARD_PROPS : p.props;
+      const nm = pool[Math.floor(rnd() * pool.length)];
+      if (!nm || !PROPS.includes(nm)) return;
+      used.add(x + ':' + y);
+      const tree = nm.startsWith('tree_') || nm === 'pine';
+      let s;
+      if (tree) {
+        const spr = tinted(nm, p);
+        const sprH = spr && spr.height ? spr.height : 64;
+        s = (4.6 + rnd() * 2.4) * (TH / SPR) / sprH;
+      } else s = 0.85 + rnd() * 0.4;
+      this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s, treeTarget: tree ? (4.6 + rnd() * 2.4) : null });
+    };
     // v14: ваги з трьох обраних варіантів прев’ю:
     //   core     = варіант 2: tower 40 / office 22 / civic 10 / green 16 / shops 8 / perimeter 4
     //   suburb   = варіант 6: dacha 42 / green 20 / rows 12 / perimeter 10 / shops 10 / civic 6
     const kindFor = (district, h) => {
+      // v22: село — садиби + зелень + ряди хат; майдан — крамниці й ряди;
+      // жодних веж/офісів/промзон у карпатському селі
+      if (isVillage) {
+        if (district === 'market') return h < 0.42 ? 'shops' : h < 0.70 ? 'perimeter' : h < 0.90 ? 'rows' : 'green';
+        if (district === 'oldtown') return h < 0.50 ? 'rows' : h < 0.80 ? 'perimeter' : 'green';
+        if (district === 'suburb') return h < 0.50 ? 'dacha' : h < 0.80 ? 'green' : 'rows';
+        return h < 0.55 ? 'dacha' : h < 0.90 ? 'green' : 'rows';
+      }
+      // v23: архетип змінює ваги забудови — «більше варіантів» міста:
+      // метрополіс — щільний (вежі/офіси й вузькі стрічки), садове місто —
+      // парки, гаї й дачі; промзона в метрополісі — більше корпусів
+      if (this.archetype === 'metropolis') {
+        if (district === 'core') return h < 0.52 ? 'tower' : h < 0.78 ? 'office' : h < 0.86 ? 'civic' : h < 0.92 ? 'shops' : 'perimeter';
+        if (district === 'downtown') return h < 0.62 ? 'tower' : h < 0.88 ? 'office' : h < 0.94 ? 'civic' : 'shops';
+        if (district === 'industrial') return h < 0.72 ? 'industrial' : h < 0.88 ? 'rows' : h < 0.94 ? 'shops' : 'grove';
+        if (district === 'suburb' || district === 'farm') return h < 0.50 ? 'rows' : h < 0.72 ? 'perimeter' : h < 0.86 ? 'dacha' : 'shops';
+      } else if (this.archetype === 'garden') {
+        if (district === 'core') return h < 0.30 ? 'tower' : h < 0.48 ? 'office' : h < 0.60 ? 'civic' : h < 0.84 ? 'green' : 'shops';
+        if (district === 'downtown') return h < 0.34 ? 'tower' : h < 0.58 ? 'office' : 'green';
+        if (district === 'industrial') return h < 0.50 ? 'industrial' : h < 0.72 ? 'rows' : h < 0.86 ? 'grove' : 'shops';
+        if (district === 'suburb' || district === 'farm') return h < 0.40 ? 'dacha' : h < 0.76 ? 'green' : h < 0.88 ? 'grove' : 'rows';
+        if (district === 'market') return h < 0.42 ? 'shops' : h < 0.78 ? 'perimeter' : h < 0.9 ? 'grove' : 'green';
+      }
       if (district === 'core') return h < 0.40 ? 'tower' : h < 0.62 ? 'office' : h < 0.72 ? 'civic' : h < 0.86 ? 'green' : h < 0.94 ? 'shops' : 'perimeter';
       if (district === 'downtown') return h < 0.5 ? 'tower' : h < 0.82 ? 'office' : 'green';
       if (district === 'civic') return h < 0.6 ? 'civic' : h < 0.93 ? 'tower' : 'green';
-      if (district === 'industrial') return h < 0.62 ? 'industrial' : h < 0.85 ? 'rows' : 'shops';
-      if (district === 'market') return h < 0.5 ? 'shops' : h < 0.85 ? 'perimeter' : 'green';
+      if (district === 'industrial') return h < 0.62 ? 'industrial' : h < 0.85 ? 'rows' : h < 0.93 ? 'shops' : 'grove';
+      if (district === 'market') return h < 0.5 ? 'shops' : h < 0.85 ? 'perimeter' : h < 0.93 ? 'grove' : 'green';
       if (district === 'oldtown') return h < 0.62 ? 'perimeter' : h < 0.88 ? 'rows' : 'green';
       if (district === 'suburb') return h < 0.42 ? 'dacha' : h < 0.62 ? 'green' : h < 0.74 ? 'rows' : h < 0.84 ? 'perimeter' : h < 0.94 ? 'shops' : 'civic';
       if (district === 'farm') return h < 0.55 ? 'dacha' : h < 0.85 ? 'rows' : 'green';
@@ -973,7 +1273,14 @@ export class IsoWorld {
       const bxm = (b.x0 + b.x1) / 2, bym = (b.y0 + b.y1) / 2;
       const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
       const r = Math.hypot(bxm - cx, bym - cy);
-      if (r > CITY_R + 46) return;                    // місто ширше: окраїни теж забудовані
+      if (r > CITY_R + 46) {
+        // v23: околиці НЕ пустують (причина «багато пустого місця») —
+        // кожен далекий квартал стає гаєм/лугом: гущавина дерев і кущів
+        for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) {
+          if (rnd() < 0.30) yardProp(x, y);
+        }
+        return;
+      }
       const district = districtAt(bxm, bym);
       const pool = POOLS[district];
       const h = mulberry(hashStr(this.planet.id + ':' + b.x0 + ':' + b.y0))();
@@ -1120,17 +1427,65 @@ export class IsoWorld {
           break;
         }
         case 'green': {
-          // парк: дерева й лавки + фонтан/скульптура в центрі
+          // v23 ПОВНОЦІННИЙ ПАРК (став парки): ВЕСЬ квартал вимощено бетоном
+          // (як площа — парки більше не «бруд з деревцями»), алеї-хрест,
+          // фонтан у центрі, гущавина дерев кільцями, квітники, лавки,
+          // гойдалки у великому парку
           b.park = true;
-          yardProp(Math.round(bxm), Math.round(bym));
+          const pcx = Math.round(bxm), pcy = Math.round(bym);
           for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) {
-            if (rnd() < 0.22) yardProp(x, y);
+            const i = y * MAP + x;
+            if (tiles[i] === 0) tiles[i] = 4;   // бетон парку
+          }
+          used.add(pcx + ':' + pcy);
+          if (PROPS.includes('fountain')) {
+            this.decor.push({ name: 'fountain', x: pcx + 0.5, y: pcy + 0.5, s: 1.25 });
+          } else parkPlant(pcx, pcy, 0.3);
+          // дерева кільцями: щільні до країв, гущі в кутах; квітники/лавки вздовж
+          for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) {
+            const de = Math.min(x - b.x0, b.x1 - x, y - b.y0, b.y1 - y);
+            const r = rnd();
+            if (r < (de <= 1 ? 0.46 : de <= 3 ? 0.30 : 0.17)) parkPlant(x, y, 0.78);
+            else if (de === 2 && r < 0.62) {
+              used.add(x + ':' + y);
+              const nm = PROPS.includes('bench_r') && rnd() < 0.45 ? 'bench_r'
+                : PROPS.includes('flowerbed') ? 'flowerbed' : 'bush';
+              this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: 0.9 + rnd() * 0.3 });
+            }
+          }
+          if (PROPS.includes('playground') && bw >= 16 && bh >= 16 && rnd() < 0.7) {
+            used.add((b.x0 + 2) + ':' + (b.y0 + 2));
+            this.decor.push({ name: 'playground', x: b.x0 + 2.5, y: b.y0 + 2.5, s: 1.3 });
+          }
+          break;
+        }
+        case 'grove': {
+          // v23 ГАЙ: щільна гущавина дерев і кущів з стежкою навпростець —
+          // зелений квартал без забудови (варіант парку для промзони/ринку)
+          b.park = true;
+          const gcx = Math.round(bxm);
+          for (let y = b.y0; y <= b.y1; y++) tiles[y * MAP + gcx] = 4;
+          for (let x = b.x0; x <= b.x1; x++) for (let y = b.y0; y <= b.y1; y++) {
+            if (tiles[y * MAP + x] !== 0) continue;
+            if (rnd() < 0.55) yardProp(x, y);
           }
           break;
         }
       }
       void edge;
     };
+    // ---------- v23: ГАРАНТОВАНІ ПАРКИ («став парки») ----------
+    // 4-7 великих квартали кожного міста — повноцінні парки: обираємо
+    // детерміновано з великих кварталів (≥13×13), крім космодрому й квестів
+    const parkCands = blocks.filter(bb => !bb.zone && !bb.questSpot &&
+      (bb.x1 - bb.x0 + 1) >= 13 && (bb.y1 - bb.y0 + 1) >= 13);
+    for (let i = parkCands.length - 1; i > 0; i--) {
+      const j = Math.floor(rnd() * (i + 1));
+      [parkCands[i], parkCands[j]] = [parkCands[j], parkCands[i]];
+    }
+    const nParks = Math.min(parkCands.length, 4 + Math.floor(rnd() * 4));
+    for (let i = 0; i < nParks; i++) parkCands[i].park = true;
+
     for (const b of blocks) {
       if (b.zone) continue;                            // космодром/площа вже відведені
       fillBlock(b);
@@ -1182,7 +1537,8 @@ export class IsoWorld {
     // 10% від усіх будівель — добудовуємо нео-вежі 2×2 у вільних дворах.
     // Відступ 2 тайли від краю кварталу: футпринт + спрайт (fitK 1.08)
     // гарантовано НЕ заступає на дорогу.
-    {
+    // v22: Карпатія — пропуск (село без нео-веж)
+    if (!isVillage) {
       let neoCount = this.houses.reduce((a, h) => a + (h.neo ? 1 : 0), 0);
       const neoTarget = () => Math.round(this.houses.length * 0.10);
       const openBlocks = blocks.filter(bb => !bb.zone && !bb.park && !bb.questSpot);
@@ -1250,9 +1606,10 @@ export class IsoWorld {
         const rspr = tinted(rn, p);
         const rH = rspr && rspr.height ? rspr.height : 40;
         this.rocks.push({ name: rn, x: x + 0.5, y: y + 0.5, s: (2.6 + rnd() * 2.9) * (TH / SPR) / (rH * 1.15), rockTarget: 2.6 + rnd() * 2.9 });
-      } else if ((t === 4 || t === 0) && !inZones(x, y) && rnd() < (t === 4 ? 0.035 : 0.02)) {
+      } else if ((t === 4 || t === 0) && !inZones(x, y) && rnd() < (t === 4 ? 0.035 : 0.02 + (isVillage ? 0.10 : p.type === 'jungle' ? 0.09 : p.type === 'alpine' || p.type === 'terran' ? 0.05 : 0))) {
         // на тротуарах — тільки зелень/лавки (без промислових «карток»)
         // v11: дерева вищі за героя (зріст героя знову ~3.9 TH)
+        // v22: околиці села — хщі (карпатський підлісок щільний)
         const nm = YARD_PROPS[Math.floor(rnd() * YARD_PROPS.length)];
         if (nm && PROPS.includes(nm)) {
           const tree = nm.startsWith('tree_') || nm === 'pine';
@@ -1314,9 +1671,17 @@ export class IsoWorld {
         (p.pos?.x ?? 0) - (target.pos?.x ?? 0),
         (p.pos?.y ?? 0) - (target.pos?.y ?? 0));
       const reward = 160 + Math.round(dist * 0.6);
+      // v22: НЕ ВСІ пасажири на космодромі — третина чекає на площі/POI
+      // свого району: треба питати перехожих і дивитись телефон
+      let pxx = px + 3 + rnd() * 6, pyy = py + 2 + rnd() * 5;
+      if (i >= 3) {
+        const po = this.pois.length ? this.pois[i % this.pois.length] : null;
+        if (po) { pxx = po.x + (rnd() - 0.5) * 7; pyy = po.y + (rnd() - 0.5) * 7; }
+        else if (plazaC) { pxx = plazaC.x - 3 + rnd() * 6; pyy = plazaC.y + 1 + rnd() * 5; }
+      }
       this.npcs.push({
         kind: 'passenger', name, char: charForRoles(['casual', 'suit', 'worker'][Math.floor(rnd() * 3)]),
-        x: px + 3 + rnd() * 6, y: py + 2 + rnd() * 5,   // чекають на апроні космодрому
+        x: pxx, y: pyy,
         color: '#ffd76e', marker: '!',
         target: target.id, reward, xp: 40,
         want: PASSENGER_WANTS[Math.floor(rnd() * PASSENGER_WANTS.length)].replace('{to}', target.name),
@@ -1335,12 +1700,24 @@ export class IsoWorld {
           ? { type: 'kill', need: 3 + Math.floor(rnd() * 3), reward: { coins: 340 + Math.floor(rnd() * 200), crystals: 12 + Math.floor(rnd() * 12) }, desc: '' }
           : { type: 'visit', need: 1, reward: { coins: 200 + Math.floor(rnd() * 140), crystals: 8 }, desc: '' };
       ensureCityQuest(p.id, key, def);
+      // v22: КОЖЕН квестодавець у СВОЄМУ районі (площа, ринок, старе місто,
+      // промзона, даунтаун, передмістя) — місто треба ВИВЧАТИ, щоб
+      // знайти всіх: сенс обстеження світів повертається
+      if (!this._cqAnchors) {
+        this._cqAnchors = [];
+        if (plazaC) this._cqAnchors.push([plazaC.x - 4, plazaC.y + 2]);
+        for (const d of ['market', 'oldtown', 'industrial', 'downtown', 'suburb']) {
+          const an = districtAnchor(d);
+          this._cqAnchors.push([an.x, an.y]);
+        }
+      }
+      const anq = this._cqAnchors[i % this._cqAnchors.length];
       this.npcs.push({
         kind: 'citizen', name, cqKey: key,
         char: charForRoles(CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)].id),
-        // містяни-квестодавці — на площі визначних місць і біля космодрому
-        x: (plazaC ? (i < 3 ? plazaC.x - 4 : plazaC.x + 4) : cx - 10) + rnd() * 8,
-        y: (plazaC ? (i < 3 ? plazaC.y + 2 : plazaC.y - 6) : cy + 6) + rnd() * 6, color: '#9fdcff',
+        x: (i === 0 && plazaC ? anq[0] + rnd() * 8 : anq[0] + (rnd() - 0.5) * 12),
+        y: (i === 0 && plazaC ? anq[1] + rnd() * 6 : anq[1] + (rnd() - 0.5) * 12),
+        color: '#9fdcff',
       });
     }
     // ---------- КОЛІЗІЯ: будинки непрохідні (v4.6) ----------
@@ -1377,10 +1754,10 @@ export class IsoWorld {
       }
     }
 
-    // перехожі (натовп) — місто живе: v14 ×2 місто = вдвічі більший натовп
-    // v19: РОЗПОДІЛ ПО ВСЬОМУ МІСТУ — більше не юрбляться в центрі:
-    // 15% центр, 10% площа, решта — рівномірно по кварталах УСІХ районів
-    // (у кожного свій «дім» і радіус гуляння — ходять туди-сюди весь день)
+    // перехожі (натовп) — місто живе
+    // v22: ЩЕ РІВНІШИЙ РОЗПОДІЛ — 10% центр, 8% площа, 82% по кварталах
+    // УСІХ районів (з вагою на околиці); у кожного свій «дім» і радіус
+    // гуляння 12-40 тайлів — по районах завжди є живі люди
     const nWalkers = 140 + Math.floor(rnd() * 60);
     const walkOk = (x, y) => {
       const xi = Math.floor(x), yi = Math.floor(y);
@@ -1393,13 +1770,13 @@ export class IsoWorld {
       const role = CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)];
       let ax2, ay2, spread;
       const roll = rnd();
-      if (roll < 0.15) { ax2 = cx; ay2 = cy; spread = 30; }              // центр (менше)
-      else if (roll < 0.25 && plazaC) { ax2 = plazaC.x; ay2 = plazaC.y; spread = 18; }  // площа
+      if (roll < 0.10) { ax2 = cx; ay2 = cy; spread = 30; }              // центр (менше)
+      else if (roll < 0.18 && plazaC) { ax2 = plazaC.x; ay2 = plazaC.y; spread = 16; }  // площа
       else {
         const wb = cityBlocksAll.length ? cityBlocksAll[Math.floor(rnd() * cityBlocksAll.length)] : null;
         ax2 = wb ? (wb.x0 + wb.x1) / 2 : cx;                              // по ВСІХ кварталах
         ay2 = wb ? (wb.y0 + wb.y1) / 2 : cy;
-        spread = 12;
+        spread = 16;
       }
       let wx = ax2 - spread + rnd() * spread * 2, wy = ay2 - spread + rnd() * spread * 2;
       for (let tr = 0; tr < 14 && !walkOk(wx, wy); tr++) {
@@ -1411,7 +1788,7 @@ export class IsoWorld {
         x: wx, y: wy,
         walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
         homeX: wx, homeY: wy,                        // свій район гуляння
-        roamR: 10 + rnd() * 22,                      // радіус 10-32 тайли від дому
+        roamR: 12 + rnd() * 28,                      // радіус 12-40 тайлів від дому
         district: districtAt(wx, wy),
         tint: p.faction === 'Пірати Пустоти' ? '#e8a8a0' : (rnd() < 0.12 ? NATION_TINT[p.faction] || null : null),
       });
@@ -1621,8 +1998,835 @@ export class IsoWorld {
     this.bakeGround();
 
     const qN = this.houses.filter(h => h.quest).length;
-    toast(`${p.name} · ${p.station} — місто: ядро-даунтаун, панельні квартали, садове передмістя · POI у кожному районі · нео-квест-локацій: ${qN}`, 4200);
+    const archName = { quarters: 'квартальний мегаполіс', radial: 'радіальний мегаполіс', twin: 'двійне місто (2 ядра)', ribbon: 'стрічкове місто-бульвар', village: 'гірське село: хащі · річки · хребти' }[this.archetype] || this.archetype;
+    toast(`${p.name} · ${p.station} — ${archName} · космодром ${['ПнС','Сх','ПдС','Пд','ПдЗ','Зх','ПнЗ','Пн'][Math.round((((hashStr(planetId + '#pad') % 8) * 45 + 22.5) % 360) / 45) % 8]} · POI у кожному районі · квест-локацій: ${qN}`, 4200);
     this.hintOnce('city_v19', 'МІСТО: інституції та визначні місця розкидані по районах — дивись ТЕЛЕФОН [P] → МІСЦЯ (прокладає маршрут стрілкою). Вночі темніє — увімкни ФОНАРИК [L]. У промзоні й на ринках бувають банди — МЕЧ [G] або ВОГОНЬ [Пробіл].');
+    save();
+  }
+
+  // ============================================================
+  // v24: КАРПАТІЯ — ДИКИЙ СВІТ У СТИЛІ LEGEND 2 (legend2_v2 world.js)
+  // Хребти гір + щільні хащі смерек + гірські річки + полонини і
+  // МАЛО сіл: головне село з майданом, 2 села-супутники і 2-3 хутори,
+  // з'єднані ґрунтовими стежками. Космодром — ґрунтовий аеродром на
+  // околиці головного села. Жодних веж, проспектів і кіберпанку.
+  // ============================================================
+  enterVillage(p, rnd, planetId) {
+    // v24: у Карпатії ВСІ річки — гірська вода (навіть на світах інших
+    // біомів: СМЕРЕКА-«джунглі», ТУМАН-«океан»): синій річковий колір
+    if (p.biome && p.biome.hazard) { p.biome.hazard = '#2e6e8e'; p.biome.hazardName = 'гірська річка'; }
+    const tiles = new Uint8Array(MAP * MAP);
+    const roadDir = new Uint8Array(MAP * MAP);
+    const variant = new Uint8Array(MAP * MAP);
+    for (let i = 0; i < MAP * MAP; i++) variant[i] = Math.floor(rnd() * 3);
+    const cx = MAP / 2, cy = MAP / 2;
+    this.cx = cx; this.cy = cy;
+    this.tiles = tiles; this.roadDir = roadDir;
+    this.shade = new Float32Array(MAP * MAP);
+    for (let i = 0; i < MAP * MAP; i++) this.shade[i] = rnd();
+    this.archetype = 'village';
+    this.cityVillage = true;
+    this.quadRot = 0;
+    this.stepX = 18; this.stepY = 18; this.step = 18; this.avEvery = 3;
+    this.blocks = [];
+    this.riverTiles = 0;
+    this.buildings = []; this.houses = []; this.rocks = []; this.decor = [];
+    this.npcs = []; this.cars = []; this.turrets = []; this.nodes = [];
+    this.enemies = []; this.tracers = []; this.institutions = []; this.lamps = [];
+    this.gangs = []; this.drones = []; this.taxi = null;
+    this.interior = null;
+    this.pois = [];
+
+    const used = new Set();
+    const R = (a, b) => a + rnd() * (b - a);
+    const RI = (a, b) => Math.floor(R(a, b + 0.999));
+
+    // швидкий цілочисельний хеш + значеневий шум — патчи лісів/лугів
+    // (як vnoise у legend2_v2, тільки дешевший: без рядків)
+    const ih = (x, y, s) => {
+      let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1442695041)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
+      return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
+    };
+    const vnoise = (x, y, s) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+      const a = ih(xi, yi, s), b = ih(xi + 1, yi, s), c = ih(xi, yi + 1, s), d = ih(xi + 1, yi + 1, s);
+      const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const ab = a + (b - a) * u, cd = c + (d - c) * u;
+      return ab + (cd - ab) * v;
+    };
+    const fnoise = (x, y, s) =>
+      vnoise(x * 0.035, y * 0.035, s) * 0.62 + vnoise(x * 0.09, y * 0.09, s + 7) * 0.26 + vnoise(x * 0.2, y * 0.2, s + 13) * 0.12;
+
+    // ---------- межі світу ----------
+    for (let i = 0; i < MAP; i++) {
+      for (let k = 0; k < 2; k++) {
+        tiles[k * MAP + i] = 1; tiles[(MAP - 1 - k) * MAP + i] = 1;
+        tiles[i * MAP + k] = 1; tiles[i * MAP + (MAP - 1 - k)] = 1;
+      }
+    }
+
+    // ---------- 1. ГІРИ — ХРЕБТИ Й МАСИВИ (багато гір) ----------
+    const putBlob = (bx, by, br) => {
+      for (let x = Math.max(0, Math.floor(bx - br)); x <= Math.min(MAP - 1, Math.ceil(bx + br)); x++) {
+        for (let y = Math.max(0, Math.floor(by - br)); y <= Math.min(MAP - 1, Math.ceil(by + br)); y++) {
+          if (Math.hypot(x - bx, y - by) < br) tiles[y * MAP + x] = 1;
+        }
+      }
+    };
+    // окремі масиви-вершини у глибині мапи
+    const nMass = 9 + RI(0, 4);
+    for (let m = 0; m < nMass; m++) putBlob(R(28, MAP - 28), R(28, MAP - 28), R(10, 17));
+    // хребти — ланцюги блобів від краю до краю (як Черногора в legend2_v2)
+    const nRidges = 11 + RI(0, 4);
+    for (let rg = 0; rg < nRidges; rg++) {
+      const side = RI(0, 3);
+      let bx, by, ang;
+      if (side === 0) { bx = R(20, MAP - 20); by = 14; ang = Math.PI / 2 + R(-0.6, 0.6); }
+      else if (side === 1) { bx = MAP - 14; by = R(20, MAP - 20); ang = Math.PI + R(-0.6, 0.6); }
+      else if (side === 2) { bx = R(20, MAP - 20); by = MAP - 14; ang = -Math.PI / 2 + R(-0.6, 0.6); }
+      else { bx = 14; by = R(20, MAP - 20); ang = R(-0.6, 0.6); }
+      const n = RI(8, 13);
+      for (let s = 0; s < n; s++) {
+        putBlob(bx, by, R(5, 9.5));
+        ang += R(-0.42, 0.42);
+        bx += Math.cos(ang) * R(8, 13); by += Math.sin(ang) * R(8, 13);
+        if (bx < 8 || by < 8 || bx > MAP - 8 || by > MAP - 8) break;
+      }
+    }
+
+    // ---------- 2. РІЧКИ — ГІРСЬКІ, КРІЗЬ УСЬЕ СВІТО ----------
+    // русло лишається в долинах (гори не підрізаємо) — як Черемош
+    const nRiv = 2 + (rnd() < 0.6 ? 1 : 0);
+    for (let rv = 0; rv < nRiv; rv++) {
+      const side = RI(0, 3);
+      let rx, ry, ang;
+      if (side === 0) { rx = R(40, MAP - 40); ry = 6; ang = Math.PI / 2 + R(-0.5, 0.5); }
+      else if (side === 1) { rx = MAP - 6; ry = R(40, MAP - 40); ang = Math.PI + R(-0.5, 0.5); }
+      else if (side === 2) { rx = R(40, MAP - 40); ry = MAP - 6; ang = -Math.PI / 2 + R(-0.5, 0.5); }
+      else { rx = 6; ry = R(40, MAP - 40); ang = R(-0.5, 0.5); }
+      const rw = RI(1, 2);
+      for (let s = 0; s < 900; s++) {
+        ang += (rnd() - 0.5) * 0.3;
+        if (rnd() < 0.04) ang += (rnd() < 0.5 ? 0.4 : -0.4);
+        rx += Math.cos(ang); ry += Math.sin(ang);
+        if (rx < 4 || ry < 4 || rx >= MAP - 4 || ry >= MAP - 4) break;
+        for (let ox2 = 0; ox2 <= rw; ox2++) {
+          const wx = Math.round(rx + Math.cos(ang + Math.PI / 2) * ox2);
+          const wy = Math.round(ry + Math.sin(ang + Math.PI / 2) * ox2);
+          if (wx < 2 || wy < 2 || wx >= MAP - 2 || wy >= MAP - 2) continue;
+          const i2 = wy * MAP + wx;
+          if (tiles[i2] === 1) continue;
+          tiles[i2] = 2; this.riverTiles++;
+        }
+      }
+    }
+
+    // ---------- 3. СЕЛА — МАЛО (головне + 2 села + 2-3 хутори) ----------
+    const flattenRect = (x0, y0, w, h) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+        if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) continue;
+        tiles[y * MAP + x] = 0;
+      }
+    };
+    const siteScore = (x0, y0, w, h) => {
+      let bad = 0;
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+        if (x < 3 || y < 3 || x + w >= MAP - 3 || y + h >= MAP - 3) return -1;
+        if (tiles[y * MAP + x] !== 0) bad++;
+      }
+      return 1 - bad / (w * h);
+    };
+    const findSite = (ax, ay, w, h, spread) => {
+      let best = null, bs = -Infinity;
+      for (let tr = 0; tr < 90; tr++) {
+        const x0 = Math.round(ax + (rnd() - 0.5) * spread - w / 2);
+        const y0 = Math.round(ay + (rnd() - 0.5) * spread - h / 2);
+        const sc = siteScore(x0, y0, w, h);
+        if (sc > bs) { bs = sc; best = { x: x0, y: y0, w, h }; }
+        if (bs > 0.94) break;
+      }
+      return best;
+    };
+    const VILLAGES = [];
+    const main = findSite(cx, cy, 36, 30, 60) || { x: Math.round(cx - 18), y: Math.round(cy - 15), w: 36, h: 30 };
+    const sideDefs = [];
+    for (let si = 0; si < 2; si++) {
+      const a = R(0, Math.PI * 2), d = 96 + R(0, 42);
+      sideDefs.push(findSite(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 26, 20, 40)
+        || { x: 0, y: 0, w: 26, h: 20 });
+    }
+    const hamletDefs = [];
+    const nHam = 2 + (rnd() < 0.5 ? 1 : 0);
+    for (let hi = 0; hi < nHam; hi++) {
+      const a = R(0, Math.PI * 2), d = 62 + R(0, 104);
+      hamletDefs.push(findSite(cx + Math.cos(a) * d, cy + Math.sin(a) * d, 13, 10, 30)
+        || { x: 0, y: 0, w: 13, h: 10 });
+    }
+    const allVDefs = [main, ...sideDefs, ...hamletDefs];
+    for (const v of allVDefs) {
+      v.x = Math.max(6, Math.min(MAP - 6 - v.w, Math.round(v.x)));
+      v.y = Math.max(6, Math.min(MAP - 6 - v.h, Math.round(v.y)));
+      flattenRect(v.x, v.y, v.w, v.h);
+      v.cx = v.x + v.w / 2; v.cy = v.y + v.h / 2;
+      VILLAGES.push(v);
+    }
+    const mainV = VILLAGES[0];
+
+    // ---------- 4. ВУЛИЦІ СЕЛ + ҐРУНТОВІ СТЕЖКИ МІЖ НИМИ ----------
+    const layPath = (x, y) => {
+      if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
+      const i = y * MAP + x;
+      tiles[i] = 3; roadDir[i] = 0;
+      used.delete(x + ':' + y);
+    };
+    // у кожному селі: головна вулиця (ширина 2) + поперечна (1-2)
+    for (const v of VILLAGES) {
+      const my = v.y + (v.h >> 1), mx = v.x + (v.w >> 1);
+      for (let x = v.x; x < v.x + v.w; x++) { layPath(x, my); layPath(x, my + 1); }
+      const vw = RI(1, 2);
+      for (let y = v.y; y < v.y + v.h; y++) for (let k = 0; k < vw; k++) layPath(mx + k, y);
+    }
+    // стежки: головне село ↔ села ↔ хутори; звивисті, прорізають перевали,
+    // воду оминувають (брід — у крайньому разі)
+    const carveTrail = (ax, ay, bx2, by2) => {
+      let x = ax, y = ay;
+      for (let s = 0; s < 1400; s++) {
+        const ang0 = Math.atan2(by2 - y, bx2 - x);
+        let ang = ang0 + (rnd() - 0.5) * 0.5;
+        const ahead = (px, py) => px < 2 || py < 2 || px >= MAP - 2 || py >= MAP - 2 ? 1 : tiles[py * MAP + px];
+        let nx = x + Math.cos(ang) * 2.2, ny = y + Math.sin(ang) * 2.2;
+        // вода — спроба обійти збоку (до 6 тайлів), інакше гребля-брід
+        if (ahead(Math.round(nx), Math.round(ny)) === 2) {
+          let detoured = false;
+          for (const off of [0.9, -0.9, 1.6, -1.6, 2.4, -2.4]) {
+            const da = ang + off;
+            const dx2 = x + Math.cos(da) * 2.2, dy2 = y + Math.sin(da) * 2.2;
+            if (ahead(Math.round(dx2), Math.round(dy2)) !== 2) { nx = dx2; ny = dy2; ang = da; detoured = true; break; }
+          }
+          void detoured;
+        }
+        x = nx; y = ny;
+        const px2 = Math.round(x), py2 = Math.round(y);
+        layPath(px2, py2);
+        // ширина стежки — інколи сусідній тайл (тропа, не шосе)
+        if (ih(px2, py2, 41) < 0.5) layPath(px2 + (ih(px2, py2, 43) < 0.5 ? 1 : 0), py2 + (ih(px2, py2, 44) < 0.5 ? 1 : 0));
+        if (Math.hypot(x - bx2, y - by2) < 2.6) break;
+      }
+    };
+    for (let vi = 1; vi < VILLAGES.length; vi++) {
+      carveTrail(mainV.cx, mainV.cy, VILLAGES[vi].cx, VILLAGES[vi].cy);
+      if (vi > 1 && rnd() < 0.5) carveTrail(VILLAGES[vi - 1].cx, VILLAGES[vi - 1].cy, VILLAGES[vi].cx, VILLAGES[vi].cy);
+    }
+
+    // ---------- 5. КОСМОДРОМ — ҐРУНТОВИЙ АЕРОДРОМ НА ОКОЛИЦІ СЕЛА ----------
+    const padA = hashStr(planetId + '#pad') % 8 * (Math.PI / 4) + (rnd() - 0.5) * 0.5;
+    const padDist = 24 + rnd() * 10;
+    let padX = Math.round(mainV.cx + Math.cos(padA) * padDist);
+    let padY = Math.round(mainV.cy + Math.sin(padA) * padDist);
+    padX = Math.max(14, Math.min(MAP - 14, padX));
+    padY = Math.max(14, Math.min(MAP - 14, padY));
+    flattenRect(padX - 12, padY - 10, 25, 21);
+    for (let y = padY - 8; y <= padY + 8; y++) for (let x = padX - 10; x <= padX + 10; x++) {
+      if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) continue;
+      tiles[y * MAP + x] = 3; roadDir[y * MAP + x] = 0;
+    }
+    carveTrail(padX, padY, mainV.cx, mainV.cy);
+    const px = padX, py = padY;
+    used.add(px + ':' + py);
+    this.buildings.push({ kind: 'pad', x: px, y: py, label: 'КОСМОДРОМ' });
+    used.add((px + 4) + ':' + (py - 4)); used.add((px + 5) + ':' + (py - 4));
+    this.buildings.push({ kind: 'terminal', x: px + 4, y: py - 4, label: 'ТОРГОВИЙ ТЕРМІНАЛ' });
+    used.add((px - 6) + ':' + (py - 3)); used.add((px - 5) + ':' + (py - 3));
+    this.buildings.push({ kind: 'shipyard', x: px - 6, y: py - 3, label: "ШИП'ЯРД · КОРАБЛІ" });
+    used.add((px + 3) + ':' + (py + 5)); used.add((px + 4) + ':' + (py + 5));
+    this.buildings.push({ kind: 'parts', x: px + 3, y: py + 5, label: 'КРАМНИЦЯ ЗАПЧАСТИН' });
+    this.padPos = { x: px, y: py };
+
+    // ---------- 6. МАЙДАН ГОЛОВНОГО СЕЛА + МОНАСТИР-ОРИЄНТИР ----------
+    // маяк/штаб + 2-3 інституції на ґрунтовому майдані села
+    const sqW = 11, sqH = 9;
+    let sqX = Math.round(mainV.cx - sqW / 2), sqY = Math.round(mainV.cy - sqH / 2 - 2);
+    sqX = Math.max(6, Math.min(MAP - 6 - sqW, sqX));
+    sqY = Math.max(6, Math.min(MAP - 6 - sqH, sqY));
+    for (let y = sqY; y < sqY + sqH; y++) for (let x = sqX; x < sqX + sqW; x++) {
+      tiles[y * MAP + x] = 4; roadDir[y * MAP + x] = 0;   // вимощений майдан
+    }
+    // стежка від майдану до головної вулиці
+    for (let y = sqY + sqH; y <= mainV.y + (mainV.h >> 1) + 1; y++) layPath(sqX + (sqW >> 1), y);
+    const bx = sqX + (sqW >> 1), by = sqY + (sqH >> 1);
+    used.add(bx + ':' + by);
+    this.buildings.push({ kind: 'beacon', x: bx, y: by, label: p.beacon || 'ШТАБ-ТЕРМІНАЛ' });
+    const plazaC = { x: bx, y: by };
+    const hasNasa = rnd() < 0.55;
+    // начальник станції, квест-пост і агентка НАСА — біля пада
+    this.npcs.push({ kind: 'chief', name: p.chief, x: px - 2.5, y: py + 2.5, color: '#ffcf6e', char: 'Suit_Male', tint: null });
+    if (p.quest) {
+      this.npcs.push({ kind: 'quest', name: this.questGiverName(p), x: px + 1.5, y: py - 4.5, color: '#c99aff', char: 'Doctor_Female_Young', tint: null });
+    }
+    if (hasNasa) {
+      this.npcs.push({
+        kind: 'nasa', name: 'Агентка НАСА «Світло»', x: px - 5.5, y: py - 5.5,
+        color: '#fc6d26', char: 'Suit_Female', tint: '#ffb27c',
+      });
+    }
+
+    // інституції (крамниця, майстерня, світлиця) — на майдані села
+    const instIds = pickInstitutions(p, rnd, hasNasa).slice(0, 2);
+    const instSpots = [[sqX + 1, sqY + 1], [sqX + sqW - 3, sqY + 1], [sqX + 1, sqY + sqH - 3]];
+    for (let ii = 0; ii < instIds.length; ii++) {
+      const [sx2, sy2] = instSpots[ii % instSpots.length];
+      const def = INSTITUTIONS[instIds[ii]];
+      if (!def) continue;
+      let free = true;
+      for (let ix = 0; ix < 2 && free; ix++) for (let iy = 0; iy < 2 && free; iy++) {
+        if (used.has((sx2 + ix) + ':' + (sy2 + iy)) || tiles[(sy2 + iy) * MAP + (sx2 + ix)] !== 4) free = false;
+      }
+      if (!free) continue;
+      for (let ix = 0; ix < 2; ix++) for (let iy = 0; iy < 2; iy++) used.add((sx2 + ix) + ':' + (sy2 + iy));
+      this.buildings.push({ kind: 'institution', instId: instIds[ii], x: sx2, y: sy2, label: def.name, accent: def.accent, v: Math.floor(rnd() * 3) });
+      this.institutions.push({ instId: instIds[ii], x: sx2, y: sy2, district: 'village' });
+    }
+
+    // ---------- 7. ХАТИ СЕЛ — НИЗЬКІ САДИБИ ВДОЛЖ ВУЛИЦЬ ----------
+    const RURAL_CATS = ['dacha1', 'old_manor', 'solom_stal', 'pech_villa', 'attic', 'dacha1', 'old_manor', 'hist3'].filter(c => BLD_POOLS[c]);
+    const CAT_S = 1.42;
+    const placeVHouse = (cat, x, y, fw, fh, maxH, questLabel) => {
+      if (x < 2 || y < 2 || x + fw > MAP - 2 || y + fh > MAP - 2) return false;
+      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) {
+        const xx = x + ix, yy = y + iy;
+        const tt = tiles[yy * MAP + xx];
+        if (tt === 1 || tt === 2 || tt === 3 || used.has(xx + ':' + yy)) return false;
+      }
+      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) used.add((x + ix) + ':' + (y + iy));
+      const n = BLD_POOLS[cat] || 1;
+      const vv = Math.floor(rnd() * n);
+      if (questLabel) {
+        this.houses.push({ name: 'bld_' + cat + '_' + vv, quest: true, x, y, s: 1, fw, fh, maxH, ax: x + fw / 2, ay: y + fh / 2, win: [], label: questLabel });
+      } else {
+        this.houses.push({
+          name: 'bld_' + cat + '_' + vv, x, y, s: CAT_S * (0.94 + rnd() * 0.1), fw, fh, maxH,
+          ax: x + fw / 2, ay: y + fh / 2,
+          win: [[-0.16 + (rnd() - 0.5) * 0.1, -0.3 - rnd() * 0.12], [0.14 + (rnd() - 0.5) * 0.1, -0.46 - rnd() * 0.14], [-0.02 + (rnd() - 0.5) * 0.14, -0.62 - rnd() * 0.1]],
+        });
+      }
+      return true;
+    };
+    // хати вздовж головної вулиці кожного села (з обидвох боків) —
+    // головне село густіше, села-супутники менші, хутори — 1-2 хати
+    for (let vi = 0; vi < VILLAGES.length; vi++) {
+      const v = VILLAGES[vi];
+      const my = v.y + (v.h >> 1), mx = v.x + (v.w >> 1);
+      const density = vi === 0 ? 0.92 : vi <= 2 ? 0.8 : 1;
+      const step = vi === 0 ? RI(4, 5) : RI(4, 6);
+      for (const side of [-1, 1]) {
+        const hy = my + side * 3;
+        for (let x = v.x + 1; x < v.x + v.w - 3; x += RI(step, step + 2)) {
+          if (rnd() > density) continue;
+          const fw = [2, 2, 3, 4][Math.floor(rnd() * 4)];
+          const cat = RURAL_CATS[Math.floor(rnd() * RURAL_CATS.length)];
+          placeVHouse(cat, x, hy - (side < 0 ? 2 : 0), fw, 2, 4.8 + rnd() * 1.6);
+          // садибний сад — паркан/кущ за хатою
+          if (rnd() < 0.3) {
+            const gy = hy + side * 2;
+            if (PROPS.includes('fence') && tiles[gy * MAP + (x + 1)] === 0 && !used.has((x + 1) + ':' + gy)) {
+              used.add((x + 1) + ':' + gy);
+              this.decor.push({ name: 'fence', x: x + 1.5, y: gy + 0.5, s: 0.9 + rnd() * 0.3 });
+            }
+          }
+        }
+      }
+      // хати вздовж поперечної вулиці
+      for (let y = v.y + 1; y < v.y + v.h - 3; y += RI(4, 6)) {
+        if (rnd() > density * 0.7) continue;
+        const cat = RURAL_CATS[Math.floor(rnd() * RURAL_CATS.length)];
+        placeVHouse(cat, mx + 2, y, 2, 2, 4.8 + rnd() * 1.6);
+        if (rnd() < 0.7) {
+          const cat2 = RURAL_CATS[Math.floor(rnd() * RURAL_CATS.length)];
+          placeVHouse(cat2, mx - 4, y + 1, 2, 2, 4.8 + rnd() * 1.6);
+        }
+      }
+      // гражда-орієнтир у головному селі — стара садиба (низька, широка)
+      if (vi === 0) {
+        const gcat = BLD_POOLS['old_manor'] ? 'old_manor' : 'pech_villa';
+        for (let tr = 0; tr < 20; tr++) {
+          const gx = Math.round(mainV.cx + (rnd() - 0.5) * 20);
+          const gy = Math.round(mainV.cy + (rnd() - 0.5) * 16);
+          if (placeVHouse(gcat, gx, gy, 4, 2, 6.5)) break;
+        }
+      }
+    }
+    // сади й городи всередині сіл — зелень між хатами
+    const addBushProp = (x, y, forceBush) => {
+      if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
+      if (used.has(x + ':' + y) || tiles[y * MAP + x] !== 0) return;
+      const pool = forceBush ? ['bush'] : ['bush', 'tree_o', 'tree_o2', 'pine', 'flowerbed'].filter(nm => PROPS.includes(nm));
+      const nm = pool[Math.floor(rnd() * pool.length)];
+      if (!nm) return;
+      used.add(x + ':' + y);
+      const tree = nm.startsWith('tree_') || nm === 'pine';
+      if (tree) {
+        const spr = tinted(nm, p);
+        const sprH = spr && spr.height ? spr.height : 64;
+        const target = 4.6 + rnd() * 2.4;
+        this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: target * (TH / SPR) / sprH, treeTarget: target });
+      } else {
+        this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: 0.8 + rnd() * 0.4 });
+      }
+    };
+    for (const v of VILLAGES) {
+      for (let x = v.x + 1; x < v.x + v.w - 1; x++) for (let y = v.y + 1; y < v.y + v.h - 1; y++) {
+        if (rnd() < 0.07) addBushProp(x, y, false);
+      }
+    }
+
+    // ---------- 8. КВЕСТ-ЛОКАЦІЇ В ХАЩАХ ----------
+    const QUEST_SPOTS = [
+      { label: 'ХАТА МОЛЬФАРА', cat: 'old_manor', fw: 3, fh: 2 },
+      { label: 'РУЇНИ ОБСЕРВАТОРІЇ', cat: 'hist2b', fw: 4, fh: 2 },
+      { label: 'КОЛИБА ЛІСНИКА', cat: 'solom_stal', fw: 3, fh: 2 },
+      { label: 'СТАРА ГРАЖДА', cat: 'khrus', fw: 3, fh: 2 },
+      { label: 'СХОВИЩЕ КОЛОНІСТІВ', cat: 'hist2', fw: 4, fh: 2 },
+      { label: 'ПЕЧЕРНИЙ ВХІД', cat: 'attic', fw: 3, fh: 2 },
+    ].filter(q => BLD_POOLS[q.cat]);
+    let questPlaced = 0;
+    for (const q of QUEST_SPOTS) {
+      let ok = false;
+      for (let tr = 0; tr < 60 && !ok; tr++) {
+        const a = R(0, Math.PI * 2), d = 46 + R(0, 110);
+        const x = Math.round(mainV.cx + Math.cos(a) * d - q.fw / 2);
+        const y = Math.round(mainV.cy + Math.sin(a) * d - q.fh / 2);
+        if (x < 4 || y < 4 || x + q.fw >= MAP - 4 || y + q.fh >= MAP - 4) continue;
+        // не в селах і не біля пада
+        if (allVDefs.some(v => x >= v.x - 3 && x < v.x + v.w + 3 && y >= v.y - 3 && y < v.y + v.h + 3)) continue;
+        if (Math.hypot(x + q.fw / 2 - px, y + q.fh / 2 - py) < 24) continue;
+        let clear = true;
+        for (let ix = -1; ix <= q.fw && clear; ix++) for (let iy = -1; iy <= q.fh && clear; iy++) {
+          const xx = x + ix, yy = y + iy;
+          if (xx < 2 || yy < 2 || xx >= MAP - 2 || yy >= MAP - 2) { clear = false; continue; }
+          const tt = tiles[yy * MAP + xx];
+          if (tt === 1 || tt === 2 || tt === 3 || used.has(xx + ':' + yy)) clear = false;
+        }
+        if (!clear) continue;
+        placeVHouse(q.cat, x, y, q.fw, q.fh, 8.5, q.label);
+        // стежка до квест-локації — щоб могла бути цілями visit-квестів
+        carveTrail(mainV.cx, mainV.cy, x + q.fw / 2, y + q.fh / 2);
+        questPlaced++;
+        ok = true;
+      }
+    }
+
+    // ---------- 9. ВИЗНАЧНІ МІСЦЯ (POI) — ПОЛОНИНИ, СКЕЛІ, ПАСІЧКИ ----------
+    const WILD_POIS = [
+      { name: 'СКЕЛЬНІ ВЕЖІ', desc: 'Камінні піки стирчать із хащ. Тут вітер співає старі пісні, а каміння збирає блискавки.', props: ['mtn_rock', 'mtn_rock2', 'mtn_rock'] },
+      { name: 'ПОЛОНИНА ВІТРІВ', desc: 'Галявина високо над селами: трави шумлять морем, вівці дзвіночать дзвониками.', props: ['bench_r', 'bush', 'fence_park'] },
+      { name: 'СТАРИЙ МЛИН', desc: 'Вітряк скрипить ще з часів перших колоністів. Борошно тут брали всі села довкола.', props: ['crate', 'fence', 'bench_r'] },
+      { name: 'ПАСІЧКА ДІДА ОНУФРІЯ', desc: 'Ульї гудуть серед смерек. Мед міняють на все — навіть на новини з космосу.', props: ['crate2', 'crate3', 'bush'] },
+      { name: 'ГІРСЬКЕ ОЗЕРЦО', desc: 'Маленьке дзеркало води серед хащ. Риба клює, але відпочивати тут — головне.', props: ['bench_r', 'bush'] },
+    ];
+    for (const wp of WILD_POIS) {
+      let spot = null;
+      for (let tr = 0; tr < 60 && !spot; tr++) {
+        const a = R(0, Math.PI * 2), d = 50 + R(0, 110);
+        const x = Math.round(mainV.cx + Math.cos(a) * d);
+        const y = Math.round(mainV.cy + Math.sin(a) * d);
+        if (x < 5 || y < 5 || x >= MAP - 5 || y >= MAP - 5) continue;
+        if (allVDefs.some(v => x >= v.x - 3 && x < v.x + v.w + 3 && y >= v.y - 3 && y < v.y + v.h + 3)) continue;
+        if (Math.hypot(x - px, y - py) < 28) continue;
+        let clear = true;
+        for (let ix = -1; ix <= 1 && clear; ix++) for (let iy = -1; iy <= 1 && clear; iy++) {
+          const tt = tiles[(y + iy) * MAP + (x + ix)];
+          if (tt !== 0 || used.has((x + ix) + ':' + (y + iy))) clear = false;
+        }
+        if (clear) spot = { x, y };
+      }
+      if (!spot) continue;
+      used.add(spot.x + ':' + spot.y);
+      this.buildings.push({ kind: 'poi', x: spot.x, y: spot.y, label: wp.name, poiDesc: wp.desc });
+      this.pois.push({ x: spot.x + 0.5, y: spot.y + 0.5, name: wp.name, desc: wp.desc, district: 'wild' });
+      // стежка до POI
+      carveTrail(mainV.cx, mainV.cy, spot.x, spot.y);
+      // антураж навколо
+      for (const pn of wp.props) {
+        if (!PROPS.includes(pn)) continue;
+        const ox = spot.x + RI(-2, 2), oy = spot.y + RI(-2, 2);
+        if (ox < 2 || oy < 2 || ox >= MAP - 2 || oy >= MAP - 2) continue;
+        if (used.has(ox + ':' + oy) || tiles[oy * MAP + ox] !== 0) continue;
+        used.add(ox + ':' + oy);
+        this.decor.push({ name: pn, x: ox + 0.5, y: oy + 0.5, s: 0.9 + rnd() * 0.4 });
+      }
+    }
+    // майдан села — теж POI
+    this.pois.push({ x: bx + 0.5, y: by + 2.5, name: 'СІЛЬСЬКИЙ МАЙДАН', desc: 'Серце села: крамниці, майстерні й штаб рейнджерів. Тут усі новини — від сіна до зірок.', district: 'village' });
+
+    // ---------- 10. ФОНАРІ ВДОЛЖ ВУЛИЦЬ СІЛ ----------
+    const lampProp = LAMP_PROPS.find(lp => PROPS.includes(lp)) || null;
+    const lampSpr = lampProp ? tinted(lampProp, p) : null;
+    const lampS = lampSpr && lampSpr.height ? (5.2 * (TH / SPR)) / lampSpr.height : 1.15;
+    for (const v of VILLAGES) {
+      const my = v.y + (v.h >> 1);
+      for (let x = v.x + 2; x < v.x + v.w - 2; x += RI(4, 6)) {
+        for (const ly of [my - 1, my + 2]) {
+          if (ly < 2 || ly >= MAP - 2) continue;
+          if (tiles[ly * MAP + x] !== 0 || used.has(x + ':' + ly)) continue;
+          used.add(x + ':' + ly);
+          if (lampProp) this.decor.push({ name: lampProp, x: x + 0.5, y: ly + 0.5, s: lampS, isLamp: true, lampTarget: 5.2 });
+          this.lamps.push({ x: x + 0.5, y: ly + 0.5 });
+          break;
+        }
+      }
+    }
+    // фонарі по кутах майдану
+    for (const [dxl, dyl] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) {
+      const lx = bx + dxl, ly = by + dyl;
+      if (lx < 2 || ly < 2 || lx >= MAP - 2 || ly >= MAP - 2) continue;
+      if (used.has(lx + ':' + ly)) continue;
+      used.add(lx + ':' + ly);
+      if (lampProp) this.decor.push({ name: lampProp, x: lx + 0.5, y: ly + 0.5, s: lampS, isLamp: true, lampTarget: 5.2 });
+      this.lamps.push({ x: lx + 0.5, y: ly + 0.5 });
+    }
+
+    // ---------- 11. ХАЩІ — ЩІЛЬНИЙ ЛІС ПО ВСЬОМУ СВІТУ ----------
+    // патчами (значеневий шум): хащі 40% + підлісок, рідколісся, полонини.
+    // Села тримають чистими (сади всередині — крок 7), стежки — вільні.
+    const TREE_POOL = ['pine', 'pine', 'pine', 'tree_o', 'tree_o2', 'tree_lime', 'tree_park'].filter(nm => PROPS.includes(nm));
+    const BUSH_OK = PROPS.includes('bush');
+    const addTreeProp = (nm, x, y, tall) => {
+      if (!PROPS.includes(nm)) return;
+      used.add(x + ':' + y);
+      const spr = tinted(nm, p);
+      const sprH = spr && spr.height ? spr.height : 64;
+      const target = tall ? (4.8 + rnd() * 3.8) : (2.6 + rnd() * 1.8);
+      this.decor.push({ name: nm, x: x + 0.5, y: y + 0.5, s: target * (TH / SPR) / sprH, treeTarget: target });
+    };
+    const inVillageZone = (x, y, m) => allVDefs.some(v => x >= v.x - m && x < v.x + v.w + m && y >= v.y - m && y < v.y + v.h + m);
+    const inPadZone = (x, y) => Math.abs(x - px) < 13 && Math.abs(y - py) < 11;
+    for (let x = 3; x < MAP - 3; x++) {
+      for (let y = 3; y < MAP - 3; y++) {
+        const i = y * MAP + x;
+        const t = tiles[i];
+        if (t === 1) {
+          // валуни на горах
+          if (rnd() < 0.22) {
+            const rn = ['mtn_rock', 'mtn_rock2', 'mtn_rock3'][Math.floor(rnd() * 3)];
+            const rspr = tinted(rn, p);
+            const rH = rspr && rspr.height ? rspr.height : 40;
+            this.rocks.push({ name: rn, x: x + 0.5, y: y + 0.5, s: (2.6 + rnd() * 2.9) * (TH / SPR) / (rH * 1.15), rockTarget: 2.6 + rnd() * 2.9 });
+          }
+          continue;
+        }
+        if (t !== 0 || used.has(x + ':' + y)) continue;
+        if (inVillageZone(x, y, 1) || inPadZone(x, y)) continue;
+        const fn = fnoise(x, y, 91);
+        let treeP, bushP;
+        if (fn > 0.56) { treeP = 0.42; bushP = 0.30; }       // ХАЩІ
+        else if (fn > 0.46) { treeP = 0.18; bushP = 0.11; }  // рідколісся
+        else { treeP = 0.05; bushP = 0.055; }                // полонини/луги
+        const h2 = ih(x, y, 55);
+        if (h2 < treeP) {
+          addTreeProp(TREE_POOL[Math.floor(rnd() * TREE_POOL.length)], x, y, rnd() < 0.55);
+          // підлісок — кущ поруч із деревом (хащі)
+          if (BUSH_OK && rnd() < bushP) {
+            const bx3 = x + (rnd() < 0.5 ? -1 : 1), by3 = y + (rnd() < 0.5 ? -1 : 1);
+            if (bx3 > 2 && by3 > 2 && bx3 < MAP - 2 && by3 < MAP - 2 &&
+                tiles[by3 * MAP + bx3] === 0 && !used.has(bx3 + ':' + by3)) {
+              used.add(bx3 + ':' + by3);
+              this.decor.push({ name: 'bush', x: bx3 + 0.5, y: by3 + 0.5, s: 0.75 + rnd() * 0.35 });
+            }
+          }
+        } else if (h2 < treeP + bushP && BUSH_OK) {
+          used.add(x + ':' + y);
+          this.decor.push({ name: 'bush', x: x + 0.5, y: y + 0.5, s: 0.75 + rnd() * 0.35 });
+        }
+      }
+    }
+
+    // ---------- 12. КОЛІЗІЯ + ТУРЕЛІ + ГЕЙМПЛЕЙ ----------
+    const solid = new Uint8Array(MAP * MAP);
+    const markSolid = (x, y, fw, fh) => {
+      for (let ix = 0; ix < fw; ix++) for (let iy = 0; iy < fh; iy++) {
+        const xx = x + ix, yy = y + iy;
+        if (xx >= 0 && yy >= 0 && xx < MAP && yy < MAP) solid[yy * MAP + xx] = 1;
+      }
+    };
+    for (const h of this.houses) markSolid(h.x, h.y, h.fw || 1, h.fh || 1);
+    for (const b of this.buildings) {
+      if (b.kind === 'institution') markSolid(b.x, b.y, 2, 2);
+      else if (b.kind === 'terminal' || b.kind === 'shipyard' || b.kind === 'parts' || b.kind === 'beacon') markSolid(b.x, b.y, 2, 1);
+      else if (b.kind === 'poi') markSolid(b.x, b.y, 1, 1);
+      // космодром прохідний — стартовий майданчик
+    }
+    this.solid = solid;
+
+    // турелі — по кутах аеродрому + 2 біля майдану (частина пошкоджені)
+    const turretSpots = [
+      [padX - 9, padY - 7], [padX + 8, padY - 7], [padX - 9, padY + 6], [padX + 8, padY + 6],
+      [sqX + 1, sqY + sqH - 2], [sqX + sqW - 2, sqY + sqH - 2],
+    ];
+    turretSpots.forEach(([tx, ty], idx) => {
+      for (let ix = -1; ix <= 1; ix++) for (let iy = -1; iy <= 1; iy++) {
+        const xx = tx + ix, yy = ty + iy;
+        if (xx > 1 && yy > 1 && xx < MAP - 1 && yy < MAP - 1) { used.delete(xx + ':' + yy); tiles[yy * MAP + xx] = 3; roadDir[yy * MAP + xx] = 0; }
+      }
+      used.add(tx + ':' + ty);
+      const broken = idx >= 4 && rnd() < 0.5;
+      this.turrets.push({
+        x: tx + 0.5, y: ty + 0.5, broken, cd: 0,
+        model: TURRET_SPRITES[idx % TURRET_SPRITES.length],
+      });
+    });
+
+    // NPC не всередині будівель — виштовхуємо на вільний тайл
+    for (const n of this.npcs) {
+      const nxi = Math.floor(n.x), nyi = Math.floor(n.y);
+      if (nxi < 0 || nyi < 0 || nxi >= MAP || nyi >= MAP) continue;
+      if (!solid[nyi * MAP + nxi]) continue;
+      let moved = false;
+      for (let rr = 1; rr <= 6 && !moved; rr++) {
+        for (let dx = -rr; dx <= rr && !moved; dx++) for (let dy = -rr; dy <= rr && !moved; dy++) {
+          const xx = nxi + dx, yy = nyi + dy;
+          if (xx < 1 || yy < 1 || xx >= MAP - 1 || yy >= MAP - 1) continue;
+          if (!solid[yy * MAP + xx] && tiles[yy * MAP + xx] !== 1) { n.x = xx + 0.5; n.y = yy + 0.5; moved = true; }
+        }
+      }
+    }
+
+    // ---------- 13. ГРОМАДЯНИ-КВЕСТОДАВЦІ — ПО СЕЛАХ ----------
+    const charForRoles = (roleId) => {
+      const role = CITIZEN_ROLES.find(r => r.id === roleId) || CITIZEN_ROLES[3];
+      return role.chars[Math.floor(rnd() * role.chars.length)];
+    };
+    // пасажири — 2 біля пада, решта в селах
+    const nPass = 4 + Math.floor(rnd() * 3);
+    for (let i = 0; i < nPass; i++) {
+      const name = CITIZEN_NAMES[Math.floor(rnd() * CITIZEN_NAMES.length)];
+      const targets = PLANETS.filter(pl => !pl.hidden && pl.id !== p.id);
+      const target = targets[Math.floor(rnd() * targets.length)];
+      const dist = Math.hypot(
+        (p.pos?.x ?? 0) - (target.pos?.x ?? 0),
+        (p.pos?.y ?? 0) - (target.pos?.y ?? 0));
+      const reward = 160 + Math.round(dist * 0.6);
+      let pxx = px + 3 + rnd() * 6, pyy = py + 2 + rnd() * 5;
+      if (i >= 2) {
+        const v2 = VILLAGES[i % VILLAGES.length];
+        pxx = v2.cx + (rnd() - 0.5) * 8; pyy = v2.cy + (rnd() - 0.5) * 8;
+      }
+      this.npcs.push({
+        kind: 'passenger', name, char: charForRoles(['casual', 'suit', 'worker'][Math.floor(rnd() * 3)]),
+        x: pxx, y: pyy,
+        color: '#ffd76e', marker: '!',
+        target: target.id, reward, xp: 40,
+        want: PASSENGER_WANTS[Math.floor(rnd() * PASSENGER_WANTS.length)].replace('{to}', target.name),
+      });
+    }
+    // містяни з мініквестами — кожен у СВОЄМУ селі/хуторі
+    const CQ_KINDS = ['deliver', 'kill', 'visit', 'deliver', 'kill', 'visit'];
+    for (let i = 0; i < CQ_KINDS.length; i++) {
+      const name = CITIZEN_NAMES[Math.floor(rnd() * CITIZEN_NAMES.length)];
+      const kind = CQ_KINDS[i];
+      const key = 'cq' + i;
+      const def = kind === 'deliver'
+        ? { type: 'deliver', item: ['metal', 'crystal', 'chip'][Math.floor(rnd() * 3)], need: 2 + Math.floor(rnd() * 3), reward: { coins: 260 + Math.floor(rnd() * 180), crystals: 8 + Math.floor(rnd() * 10) }, desc: '' }
+        : kind === 'kill'
+          ? { type: 'kill', need: 3 + Math.floor(rnd() * 3), reward: { coins: 340 + Math.floor(rnd() * 200), crystals: 12 + Math.floor(rnd() * 12) }, desc: '' }
+          : { type: 'visit', need: 1, reward: { coins: 200 + Math.floor(rnd() * 140), crystals: 8 }, desc: '' };
+      ensureCityQuest(p.id, key, def);
+      const v2 = VILLAGES[(i + 1) % VILLAGES.length];
+      this.npcs.push({
+        kind: 'citizen', name, cqKey: key,
+        char: charForRoles(CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)].id),
+        x: v2.cx + (rnd() - 0.5) * 12,
+        y: v2.cy + (rnd() - 0.5) * 10,
+        color: '#9fdcff',
+      });
+    }
+
+    // ---------- 14. ПЕРЕХОЖІ — У СЕЛАХ І НА ПОЛОНИНАХ ----------
+    const nWalkers = 64 + Math.floor(rnd() * 26);
+    const walkOk = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y);
+      if (xi < 2 || yi < 2 || xi >= MAP - 2 || yi >= MAP - 2) return false;
+      const tt = tiles[yi * MAP + xi];
+      return (tt === 0 || tt === 3 || tt === 4) && !solid[yi * MAP + xi];
+    };
+    for (let i = 0; i < nWalkers; i++) {
+      const role = CITIZEN_ROLES[Math.floor(rnd() * CITIZEN_ROLES.length)];
+      let ax2, ay2, spread, roam;
+      const roll = rnd();
+      if (roll < 0.68) {
+        const v2 = VILLAGES[Math.floor(rnd() * Math.min(VILLAGES.length, 3))];
+        ax2 = v2.cx; ay2 = v2.cy; spread = v2.w / 2 + 6; roam = 10 + rnd() * 10;
+      } else {
+        // пасічники/ грибники по стежках і полонинах
+        const a2 = rnd() * Math.PI * 2, d2 = 40 + rnd() * 90;
+        ax2 = mainV.cx + Math.cos(a2) * d2; ay2 = mainV.cy + Math.sin(a2) * d2;
+        spread = 14; roam = 18 + rnd() * 22;
+      }
+      let wx = ax2 - spread + rnd() * spread * 2, wy = ay2 - spread + rnd() * spread * 2;
+      for (let tr = 0; tr < 14 && !walkOk(wx, wy); tr++) {
+        wx = ax2 - spread + rnd() * spread * 2; wy = ay2 - spread + rnd() * spread * 2;
+      }
+      if (!walkOk(wx, wy)) continue;
+      this.npcs.push({
+        kind: 'walker', name: '', char: charForRoles(role.id),
+        x: wx, y: wy,
+        walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
+        homeX: wx, homeY: wy, roamR: roam,
+        district: 'village',
+        tint: p.faction === 'Пірати Пустоти' ? '#e8a8a0' : (rnd() < 0.12 ? NATION_TINT[p.faction] || null : null),
+      });
+    }
+
+    // ---------- 15. АВТО — ТІЛЬКИ ПАРКОВАНІ БІЛЯ ХАТ (село, не місто) ----------
+    for (let i = 0; i < 8 + Math.floor(rnd() * 5); i++) {
+      const v2 = VILLAGES[Math.floor(rnd() * VILLAGES.length)];
+      const my = v2.y + (v2.h >> 1);
+      const cxx = v2.x + 2 + Math.floor(rnd() * Math.max(1, v2.w - 4));
+      const side = rnd() < 0.5 ? -1 : 1;
+      const cyy = my + side * 2;
+      if (cxx < 2 || cyy < 2 || cxx >= MAP - 2 || cyy >= MAP - 2) continue;
+      if (tiles[cyy * MAP + cxx] !== 0 || used.has(cxx + ':' + cyy)) continue;
+      used.add(cxx + ':' + cyy);
+      this.cars.push({
+        x: cxx + 0.5, y: cyy + 0.5,
+        dx: side < 0 ? 1 : -1, dy: 0,
+        speed: 0, model: pickCarModel(rnd), variant: Math.floor(rnd() * 4),
+        damaged: rnd() < 0.3, waitT: 0, parked: true,
+      });
+    }
+
+    // ---------- 16. РЕСУРСНІ ВУЗЛИ ПО ДИКІЙ МІСЦЕВОСТІ ----------
+    for (let n = 0; n < 110; n++) {
+      const x = 6 + Math.floor(rnd() * (MAP - 12));
+      const y = 6 + Math.floor(rnd() * (MAP - 12));
+      if (tiles[y * MAP + x] !== 0 && tiles[y * MAP + x] !== 3 && tiles[y * MAP + x] !== 4) continue;
+      if (solid[y * MAP + x]) continue;
+      if (Math.hypot(x - px, y - py) < 6) continue;
+      const good = rnd() < 0.6 ? 'crystal' : 'metal';
+      this.nodes.push({ x: x + 0.5, y: y + 0.5, good, amount: 3 + Math.floor(rnd() * 4) });
+    }
+
+    // ---------- 17. ВОРОГИ (піратські дрони) — У ХАЩАХ ----------
+    const eCount = Math.min(34, p.danger * 5 + 4);
+    for (let e = 0; e < eCount; e++) {
+      let x = 0, y = 0, ok = false;
+      for (let tr = 0; tr < 40 && !ok; tr++) {
+        x = 10 + Math.floor(rnd() * (MAP - 20));
+        y = 10 + Math.floor(rnd() * (MAP - 20));
+        const t = tiles[y * MAP + x];
+        if ((t === 0 || t === 3 || t === 4) && !solid[y * MAP + x] &&
+            Math.hypot(x - px, y - py) > 16 && Math.hypot(x - mainV.cx, y - mainV.cy) > 14) ok = true;
+      }
+      if (!ok) continue;
+      this.enemies.push({
+        x: x + 0.5, y: y + 0.5,
+        hp: 30 + p.danger * 20, hpMax: 30 + p.danger * 20,
+        dmg: 6 + p.danger * 3,
+        speed: 1.5 + p.danger * 0.16,
+        aggro: 6.5 + p.danger * 0.4,
+        atkCd: 0, wanderT: rnd() * 3, dir: { x: 0, y: 0 },
+        homeX: x + 0.5, homeY: y + 0.5, bob: rnd() * 6,
+        flash: 0, dead: false,
+      });
+    }
+
+    // ---------- 18. БАНДА РЕЙДЕРІВ — ТАБІР У ГОРАХ ----------
+    const gangColors = ['#ff5a4e', '#e8744e', '#c94e8a', '#ff9a5a'];
+    const gangNames = ['«Ржаві Клешні»', '«Пустотні Брати»', '«Сірий Ринок»', '«Кислотні»'];
+    {
+      let gx = 0, gy = 0, gok = false;
+      for (let tr = 0; tr < 60 && !gok; tr++) {
+        const a2 = rnd() * Math.PI * 2, d2 = 50 + rnd() * 80;
+        gx = Math.round(mainV.cx + Math.cos(a2) * d2);
+        gy = Math.round(mainV.cy + Math.sin(a2) * d2);
+        if (gx < 4 || gy < 4 || gx >= MAP - 4 || gy >= MAP - 4) continue;
+        const t2 = tiles[gy * MAP + gx];
+        if ((t2 === 0 || t2 === 4) && !solid[gy * MAP + gx] &&
+            Math.hypot(gx - px, gy - py) > 26) gok = true;
+      }
+      if (gok) {
+        const members = 3 + Math.floor(rnd() * 2);
+        for (let m = 0; m < members; m++) {
+          let mx2 = gx, my2 = gy, mok = false;
+          for (let tr = 0; tr < 12 && !mok; tr++) {
+            mx2 = gx + Math.round((rnd() - 0.5) * 8); my2 = gy + Math.round((rnd() - 0.5) * 8);
+            if (mx2 < 2 || my2 < 2 || mx2 >= MAP - 2 || my2 >= MAP - 2) continue;
+            const t2 = tiles[my2 * MAP + mx2];
+            if ((t2 === 0 || t2 === 3 || t2 === 4) && !solid[my2 * MAP + mx2]) mok = true;
+          }
+          if (!mok) continue;
+          this.gangs.push({
+            kind: 'gang', x: mx2 + 0.5, y: my2 + 0.5,
+            hp: 45 + p.danger * 15, hpMax: 45 + p.danger * 15,
+            dmg: 7 + p.danger * 2, speed: 2.5,
+            aggro: 7.5, atkCd: 0,
+            wanderT: rnd() * 3, vx: 0, vy: 0, walkT: rnd() * 4, dir: 'F',
+            homeX: mx2 + 0.5, homeY: my2 + 0.5,
+            color: gangColors[m % gangColors.length],
+            gangName: gangNames[0],
+            aggroed: false, flash: 0, dead: false,
+          });
+        }
+      }
+    }
+
+    // ---------- 19. КАПІТАН ХОВАЄТЬСЯ В СЕЛІ ----------
+    this.captain = null;
+    if (p.beacon) {
+      const capNames = ['Капітан Орлик', 'Капітан Вельт', 'Капітан Сойка', 'Капітан Рут', 'Капітан Гайворон'];
+      const capName = capNames[Math.floor(rnd() * capNames.length)];
+      const cv = VILLAGES[1 + Math.floor(rnd() * Math.max(1, VILLAGES.length - 1))] || mainV;
+      this.captain = {
+        kind: 'captain', name: capName, x: cv.cx, y: cv.cy,
+        walkT: rnd() * 4, dir: 'F', wanderT: rnd() * 3, vx: 0, vy: 0,
+        homeX: cv.cx, homeY: cv.cy, roamR: 14,
+        color: '#ffd76e', district: 'village',
+        poiHint: this.pois.length ? this.pois[Math.floor(rnd() * this.pois.length)].name : 'сільський майдан',
+      };
+      this.npcs.push(this.captain);
+    }
+
+    // ---------- 20. АМБІЄНТНІ ДРОНИ НАД СЕЛАМИ ----------
+    for (let d = 0; d < 3 + Math.floor(rnd() * 2); d++) {
+      const a2 = rnd() * Math.PI * 2;
+      const rr2 = 14 + rnd() * 70;
+      this.drones.push({
+        x: mainV.cx + Math.cos(a2) * rr2, y: mainV.cy + Math.sin(a2) * rr2,
+        ang: rnd() * Math.PI * 2, spin: (rnd() < 0.5 ? 1 : -1) * (0.25 + rnd() * 0.4),
+        orbR: 6 + rnd() * 14, bob: rnd() * 6, speed: 0.5 + rnd() * 0.5,
+      });
+    }
+
+    // ---------- СПАВН РЕЙНДЖЕРА + ЗАПІКАННЯ ----------
+    const spawnSpots = [[1.6, 1.8], [-1.6, 1.8], [1.6, -1.8], [-1.6, -1.8], [2.6, 0.6], [-2.6, 0.6], [0.6, 2.6], [0.6, -2.6]];
+    let spawnSet = false;
+    for (const [ox2, oy2] of spawnSpots) {
+      const tx = Math.floor(px + ox2), ty = Math.floor(py + oy2);
+      if (tx < 0 || ty < 0 || tx >= MAP || ty >= MAP) continue;
+      if (!solid[ty * MAP + tx] && tiles[ty * MAP + tx] !== 1) {
+        this.player.x = px + ox2;
+        this.player.y = py + oy2;
+        spawnSet = true;
+        break;
+      }
+    }
+    if (!spawnSet) { this.player.x = px + 1.6; this.player.y = py + 1.8; }
+    this.player.hp = Math.min(this.player.hp || G.player.hp, G.player.hp);
+    G.player.hpMax = suitMax();
+    G.player.hp = Math.min(G.player.hp, G.player.hpMax);
+    this.active = true;
+    this.t = 0;
+
+    // ---------- АТМОСФЕРА + ЗЕМЛЯ ----------
+    this.atmos = new CityAtmos(p);
+    this.bakeGround();
+
+    const nMtn = (() => { let c = 0; for (let i = 0; i < MAP * MAP; i++) if (tiles[i] === 1) c++; return c; })();
+    const mtnPct = Math.round(100 * nMtn / (MAP * MAP));
+    let forestCount = 0;
+    for (const d of this.decor) if (d.treeTarget) forestCount++;
+    toast(`${p.name} · ${p.station} — Карпати: ${VILLAGES.length} сіл · гір ${mtnPct}% мапи · дерев ${forestCount} · річки ${nRiv} · квест-локацій: ${questPlaced}`, 4200);
+    this.hintOnce('carpatia_v24', 'КАРПАТІЯ: дикий світ — хребти гір, хащі смерек, річки й полонини. Села шукайте по ґрунтових стежках: головне село з майданом біля космодрому, решта — по всій долині. ТЕЛЕФОН [P] → МІСЦЯ покаже пасічки й скелі.');
     save();
   }
 
@@ -1685,6 +2889,9 @@ export class IsoWorld {
     }
     const PADX = GW / 2, PADY = 210;
     const b = this.planet.biome;
+    // v22: село — ґрунтові дороги (утоптана земля замість асфальту)
+    const roadA = this.cityVillage ? '#6e6353' : '#333b47';
+    const roadB = this.cityVillage ? '#665c4c' : '#303843';
     for (let x = 0; x < MAP; x++) for (let y = 0; y < MAP; y++) {
       const sx = PADX + (x - y) * (TW / 2) * GR;
       const sy = PADY + (x + y) * (TH / 2) * GR;
@@ -1723,7 +2930,7 @@ export class IsoWorld {
       }
       let color;
       if (t === 2) color = b.hazard;
-      else if (t === 3) color = ((x + y) & 1) ? '#333b47' : '#303843';   // асфальт — два тони
+      else if (t === 3) color = ((x + y) & 1) ? roadA : roadB;   // асфальт/ґрунт — два тони
       else if (t === 4) color = ((x + y) & 1) ? '#9aa2ac' : '#959da7';   // тротуар — бетон
       else color = sh < 0.4 ? b.groundA : sh < 0.78 ? lighten(b.groundA, 0.82) : b.groundB;
       g.fillStyle = color;
@@ -1829,7 +3036,7 @@ export class IsoWorld {
   }
 
   archName() {
-    return `квартальне · крок ${this.step || 14} · проспекти через ${this.avEvery || 3}`;
+    return `${this.archetype === 'village' ? 'сільське планування' : this.archetype === 'radial' ? 'радіальне планування' : this.archetype === 'twin' ? 'двійне ядро' : this.archetype === 'ribbon' ? 'стрічковий бульвар' : 'квартальне'} · крок ${this.stepX || 14}/${this.stepY || 14} · проспекти через ${this.avEvery || 3}`;
   }
 
   questGiverName(p) {
@@ -2376,7 +3583,9 @@ export class IsoWorld {
       } else if (doneVisit) save();
       Bus.emit('dialog', {
         title: h.label || 'ЛОКАЦІЯ КВЕСТУ',
-        text: 'Велична споруда давніх корпорацій. Консоль дослідження блимає: дані зібрано, координати додано до журналу рейнджера.' +
+        text: (this.cityVillage
+          ? 'Стара карпатська споруда в хащах: вікна залякливо блимають, під підлогою шумить вітер, у повітрі — полин і смола. Дані зібрано, координати додано до журналу рейнджера.'
+          : 'Велична споруда давніх корпорацій. Консоль дослідження блимає: дані зібрано, координати додано до журналу рейнджера.') +
           (h.scanned ? '\n\nЛокацію вже досліджено — повертайтеся за новими даними пізніше.' : ''),
         actions: [{ label: 'Закрити', act: 'close' }],
       });
@@ -3544,7 +4753,7 @@ export class IsoWorld {
 
     let color;
     if (t === 2) color = b.hazard;
-    else if (t === 3) color = ((x + y) & 1) ? '#333b47' : '#303843';    // асфальт
+    else if (t === 3) color = ((x + y) & 1) ? (this.cityVillage ? '#6e6353' : '#333b47') : (this.cityVillage ? '#665c4c' : '#303843');    // асфальт / ґрунт села
     else if (t === 4) color = ((x + y) & 1) ? '#9aa2ac' : '#959da7';    // тротуар — бетон
     else color = sh < 0.4 ? b.groundA : sh < 0.78 ? lighten(b.groundA, 0.82) : b.groundB;
 

@@ -197,15 +197,222 @@ function paintLagoon(ctx, S, rng) {
 }
 
 // ============================================================
-// РЕЄСТР ТУМАННОСТЕЙ — v15.2: лишилися ОДНА велика Лагуна (M8).
-// (M16, M1, NGC 3372, NGC 6960 прибрані за відгуком — painters
-// збережено в історії файлу, але з реєстру виведені.)
-// Позиції — на далекій сфері НАД площиною галактик, азимути —
-// між сусідніми галактиками (не «над головою» жодної зони).
+// РЕЄСТР ТУМАННОСТЕЙ — v22: Лагуна (M8) + 4 ВЕЛИКІ ТУМАННОСТІ
+// біля НОВИХ галактик (глави X–XIII) — кожна у ВЛАСНИХ кольорах
+// свого сектора, по можливості в межах прямої видимості:
+//   ember    — «Вогняна завіса» Беллуму (гаряча війна, оранжево-багрова);
+//   grid     — «Зелена мережа» Логіки (світні філаменти-формули);
+//   smereka  — «Карпатський туман» (м'який зелений серпанок над
+//              силуетом хребта — ліси і гори нової батьківщини);
+//   veil     — «Срібна вуаль» Силентціуму (палі газові пасма архіву).
+// Позиції — на далекій сфері НАД площиною галактик, азимут — від
+// центру СВОЄЇ зони (трохи збоку, щоб не висіти «над головою»).
 // ============================================================
 const NEBULAE = [
   { id: 'm8', name: 'Туманність Лагуна · M8', painter: paintLagoon, dist: 11200, size: 10200, hue: '#ff7eb0', elevDeg: 47, rotSpeed: -0.0042 },
+  // v22: туманності чотирьох нових галактик — різні кольори
+  { id: 'ember',   name: 'Вогняна завіса · Беллум',   painter: paintEmber,  zone: 'war',       azOff: 0.17,  dist: 11800, size: 9600, hue: '#ff7a1e', elevDeg: 44, rotSpeed: 0.0038 },
+  { id: 'grid',    name: 'Зелена мережа · Логіка',    painter: paintGrid,   zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031 },
+  { id: 'smereka', name: 'Карпатський туман',         painter: paintMist,   zone: 'carpatia',  azOff: 0.13,  dist: 11600, size: 10200, hue: '#68d8a0', elevDeg: 38, rotSpeed: 0.0026 },
+  { id: 'veil',    name: 'Срібна вуаль · Силентціум', painter: paintVeil,   zone: 'silentium', azOff: -0.13, dist: 12400, size: 9800, hue: '#9aa8c8', elevDeg: 49, rotSpeed: -0.0035 },
 ];
+
+// ============================================================
+// v22 — ЧОТИРИ ПЕЙНТЕРИ НОВИХ ТУМАННОСТЕЙ
+// ============================================================
+// Беллум — «ВОГНЯНА ЗАВІСА»: гаряча війна в космосі — v23: ТІЛЬКИ ГАЗ
+// (без смуг і прямих ліній) і РІЗНОКОЛЬОРОВИЙ: оранжево-багрове ядро,
+// золотаві жарини, малинові пасма і фіолетовий дим на окраїнах.
+function paintEmber(ctx, S, rng) {
+  const seed = 8801;
+  tintedGas(ctx, S, seed, (n, x01, y01) => {
+    const d1 = Math.hypot((x01 - 0.38) * 1.7, (y01 - 0.42) * 2.1);
+    const d2 = Math.hypot((x01 - 0.62) * 1.9, (y01 - 0.60) * 1.7);
+    const lobes = Math.exp(-d1 * d1 * 6.0) + Math.exp(-d2 * d2 * 5.2);
+    const v = Math.pow(Math.max(0, n - 0.28), 1.4) * Math.min(1, lobes * 1.5);
+    const hot = Math.max(0, Math.min(1, lobes - 0.9));
+    const r = lerp(lerp(120, 255, v * 1.9), 255, hot);
+    const g = lerp(lerp(26, 96, v * 1.7), 178, hot);
+    const b = lerp(lerp(14, 44, v * 1.5), 96, hot);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 640 + hot * 150)];
+  });
+  softDot(ctx, S * 0.38, S * 0.42, S * 0.24, '255,120,40', 0.11);
+  softDot(ctx, S * 0.62, S * 0.60, S * 0.22, '255,90,50', 0.11);
+  // оранжево-малинові клуби по частках
+  for (let i = 0; i < 210; i++) {
+    const lobe = rng() < 0.5 ? [0.38, 0.42] : [0.62, 0.60];
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.3) * S * 0.25;
+    softDot(ctx, lobe[0] * S + Math.cos(a) * r, lobe[1] * S + Math.sin(a) * r * 0.9, 10 + rng() * 40, lerpC([255, 132, 42], [168, 30, 16], rng()), 0.07 + rng() * 0.13);
+  }
+  // v23 РІЗНОКОЛЬОРОВІСТЬ: золотаві жарини, фіолетовий дим, малинові пасма
+  for (let i = 0; i < 90; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.4) * S * 0.34;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 14 + rng() * 44, lerpC([255, 196, 110], [255, 152, 64], rng()), 0.06 + rng() * 0.12);
+  }
+  for (let i = 0; i < 70; i++) {
+    const a = rng() * Math.PI * 2, r = S * (0.24 + rng() * 0.26);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 20 + rng() * 52, lerpC([120, 66, 150], [70, 34, 110], rng()), 0.05 + rng() * 0.10);
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.2) * S * 0.3;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 10 + rng() * 30, lerpC([232, 84, 110], [150, 34, 60], rng()), 0.06 + rng() * 0.11);
+  }
+  // розпечена талія між частками
+  for (let i = 0; i < 70; i++) {
+    softDot(ctx, S * (0.44 + rng() * 0.14), S * (0.46 + rng() * 0.12), 7 + rng() * 18, '255,196,120', 0.15 + rng() * 0.2);
+  }
+  // жарини — теплі зірки по всьому полю
+  flareStar(ctx, S * 0.52, S * 0.50, 3.6, '255,214,160', true);
+  for (let i = 0; i < 120; i++) {
+    const col = rng() < 0.55 ? '255,226,178' : rng() < 0.8 ? '255,190,130' : '255,244,224';
+    starDot(ctx, rng() * S, rng() * S, 0.6 + rng() * 1.6, col, 0.35 + rng() * 0.55);
+  }
+  edgeFade(ctx, S);
+}
+
+// Логіка — «ЗЕЛЕНА МЕРЕЖА»: v23 ТІЛЬКИ ГАЗ — жодних прямих філаментів
+// і ліній-полосок. РІЗНОКОЛЬОРОВИЙ емісійний газ: смарагдове ядро,
+// бірюзові пасма, блакитні поля, золотаво-янтарні клуби й фіолетова
+// периферія — світна хмара «мережі», а не креслення.
+function paintGrid(ctx, S, rng) {
+  const seed = 8802;
+  tintedGas(ctx, S, seed, (n, x01, y01) => {
+    const d = Math.hypot((x01 - 0.5) * 1.6, (y01 - 0.5) * 1.9);
+    const core = Math.exp(-d * d * 4.2);
+    const ring = Math.exp(-Math.pow((d - 0.42) * 3.4, 2));       // кільце навколо ядра
+    const v = Math.pow(Math.max(0, n - 0.30), 1.4) * Math.min(1, core * 1.8 + ring * 0.8 + 0.22);
+    // ядро смарагдове → кільце бірюзово-блакитне → окраїни фіолетово-сині
+    const r = lerp(lerp(10, 96, v * 1.7), lerp(70, 130, ring * 0.8), 0.55);
+    const g = lerp(60, 255, v * 1.9);
+    const b = lerp(30, lerp(150, 190, ring), v * 1.6);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 560)];
+  });
+  softDot(ctx, S * 0.5, S * 0.5, S * 0.26, '40,255,120', 0.12);
+  // v23 РІЗНОКОЛЬОРОВИЙ ГАЗ — клуби в чотирьох фарбах, без жодної лінії:
+  // бірюза, блакит, золото-янтар, фіолет + малинові вузли
+  for (let i = 0; i < 120; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.35) * S * 0.30;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 16 + rng() * 46, lerpC([64, 226, 176], [30, 130, 120], rng()), 0.06 + rng() * 0.12);
+  }
+  for (let i = 0; i < 90; i++) {
+    const a = rng() * Math.PI * 2, r = S * (0.16 + rng() * 0.28);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 14 + rng() * 40, lerpC([96, 168, 255], [46, 96, 190], rng()), 0.05 + rng() * 0.11);
+  }
+  for (let i = 0; i < 70; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.3) * S * 0.26;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 10 + rng() * 32, lerpC([255, 208, 120], [212, 150, 60], rng()), 0.05 + rng() * 0.10);
+  }
+  for (let i = 0; i < 80; i++) {
+    const a = rng() * Math.PI * 2, r = S * (0.22 + rng() * 0.26);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 18 + rng() * 48, lerpC([140, 96, 200], [84, 52, 140], rng()), 0.05 + rng() * 0.10);
+  }
+  // вузли — «ядра обчислень» (м'які світні клуби, не лінії)
+  for (let i = 0; i < 26; i++) {
+    const x = S * (0.2 + rng() * 0.6), y = S * (0.2 + rng() * 0.6);
+    softDot(ctx, x, y, 6 + rng() * 14, rng() < 0.7 ? '140,255,180' : '255,224,150', 0.2 + rng() * 0.3);
+  }
+  flareStar(ctx, S * 0.50, S * 0.48, 4.4, '214,255,230', true);
+  for (let i = 0; i < 110; i++) {
+    const col = rng() < 0.5 ? '190,255,214' : rng() < 0.75 ? '120,255,170' : rng() < 0.9 ? '255,236,190' : '255,255,255';
+    starDot(ctx, rng() * S, rng() * S, 0.5 + rng() * 1.5, col, 0.3 + rng() * 0.5);
+  }
+  edgeFade(ctx, S);
+}
+
+// Карпатія — «КАРПАТСЬКИЙ ТУМАН»: м'який зелено-бірюзовий серпанок
+// над СИЛУЕТОМ ХРЕБТА (темні гострі вершини внизу полотна), смерекові
+// зорі над пасмом, легка морозна присипка вгорі.
+function paintMist(ctx, S, rng) {
+  const seed = 8803;
+  tintedGas(ctx, S, seed, (n, x01, y01) => {
+    const band = Math.exp(-Math.pow((y01 - 0.52) * 2.3, 2));
+    const v = Math.pow(Math.max(0, n - 0.26), 1.35) * (0.35 + band * 1.3);
+    const r = lerp(20, 108, v * 1.7);
+    const g = lerp(70, 226, v * 1.8);
+    const b = lerp(56, 176, v * 1.5);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 520)];
+  });
+  // пахмари — широкі м'які клуби над майбутнім хребтом
+  for (let i = 0; i < 150; i++) {
+    const y = S * (0.30 + rng() * 0.36);
+    softDot(ctx, rng() * S, y, 26 + rng() * 62, lerpC([120, 226, 160], [52, 110, 90], rng()), 0.05 + rng() * 0.10);
+  }
+  // бліде холодне сяйво вгорі (морозна присипка)
+  for (let i = 0; i < 40; i++) {
+    softDot(ctx, rng() * S, S * (0.10 + rng() * 0.22), 18 + rng() * 40, '190,235,205', 0.05 + rng() * 0.09);
+  }
+  // ХРЕБЕТ — темний силует гострих вершин (вирізаємо газ destination-out)
+  const peaks = 9 + Math.floor(rng() * 4);
+  let px = S * 0.10;
+  for (let k = 0; k <= peaks; k++) {
+    const nx = S * (0.10 + (k / peaks) * 0.80);
+    const peakY = S * (0.62 - rng() * 0.16);
+    const valY = k === 0 ? peakY : S * (0.66 + rng() * 0.06);
+    // трикутник вершини: вирізуємо газ вище лінії хребта
+    const steps = 26;
+    for (let st = 0; st <= steps; st++) {
+      const tt = st / steps;
+      const xx = px + (nx - px) * tt;
+      const yl = k % 2 ? valY + (peakY - valY) * Math.min(1, Math.abs(tt - 0.5) * 2) : peakY + (valY - peakY) * tt;
+      carve(ctx, xx, (yl + S) / 2, (S - yl) / 2 + 6, 0.85);
+    }
+    px = nx;
+  }
+  // смерекові зорі над пасмом
+  flareStar(ctx, S * 0.44, S * 0.30, 3.8, '226,255,217', true);
+  for (let i = 0; i < 120; i++) {
+    const above = rng() < 0.62;
+    const x = rng() * S, y = above ? S * (0.12 + rng() * 0.38) : S * (0.6 + rng() * 0.3);
+    const col = rng() < 0.5 ? '226,255,217' : rng() < 0.85 ? '168,232,192' : '255,255,255';
+    starDot(ctx, x, y, 0.5 + rng() * 1.5, col, 0.3 + rng() * 0.5);
+  }
+  edgeFade(ctx, S);
+}
+
+// Силентціум — «СРІБНА ВУАЛЬ»: v23 ТІЛЬКИ ГАЗ — без кривих пасм-полосок.
+// РІЗНОКОЛЬОРОВА м'яка вуаль: срібно-блакитне серце, рожево-малинові
+// поля, фіолетові пасма і тепле золотаве сяйво — палітра архіву.
+function paintVeil(ctx, S, rng) {
+  const seed = 8804;
+  tintedGas(ctx, S, seed, (n, x01, y01) => {
+    const d = Math.hypot((x01 - 0.5) * 1.3, (y01 - 0.5) * 1.7);
+    const mask = Math.exp(-d * d * 3.4);
+    const v = Math.pow(Math.max(0, n - 0.30), 1.4) * Math.min(1, mask * 1.7);
+    // срібло → блакить у серці → рожеві поля → фіолетові краї
+    const r = lerp(lerp(52, 200, v * 1.7), 214, (1 - v) * 0.35 * (x01 - 0.5 < 0 ? 1 : 0.3));
+    const g = lerp(60, 216, v * 1.7);
+    const b = lerp(82, 240, v * 1.5);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 480)];
+  });
+  // м'які клуби в чотирьох фарбах — жодної лінії, тільки газ:
+  // срібло-блакить, троянда, фіолет, тепло-золотий
+  for (let i = 0; i < 130; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.4) * S * 0.28;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 18 + rng() * 52, lerpC([206, 226, 255], [130, 160, 215], rng()), 0.06 + rng() * 0.12);
+  }
+  for (let i = 0; i < 100; i++) {
+    const a = rng() * Math.PI * 2, r = S * (0.14 + rng() * 0.3);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 14 + rng() * 44, lerpC([255, 158, 190], [200, 84, 130], rng()), 0.05 + rng() * 0.11);
+  }
+  for (let i = 0; i < 80; i++) {
+    const a = rng() * Math.PI * 2, r = S * (0.2 + rng() * 0.28);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 18 + rng() * 50, lerpC([150, 110, 210], [94, 64, 150], rng()), 0.05 + rng() * 0.10);
+  }
+  for (let i = 0; i < 50; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.3) * S * 0.24;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 10 + rng() * 30, lerpC([255, 214, 150], [230, 176, 100], rng()), 0.05 + rng() * 0.09);
+  }
+  // малинові вузли (рідкісні спалахи в тиші)
+  for (let i = 0; i < 8; i++) {
+    softDot(ctx, S * (0.2 + rng() * 0.6), S * (0.25 + rng() * 0.5), 8 + rng() * 20, '226,120,160', 0.14 + rng() * 0.18);
+  }
+  flareStar(ctx, S * 0.55, S * 0.42, 3.4, '238,244,255', true);
+  for (let i = 0; i < 100; i++) {
+    const col = rng() < 0.5 ? '238,244,255' : rng() < 0.75 ? '200,216,240' : rng() < 0.9 ? '255,224,214' : '255,236,214';
+    starDot(ctx, rng() * S, rng() * S, 0.5 + rng() * 1.4, col, 0.3 + rng() * 0.5);
+  }
+  edgeFade(ctx, S);
+}
 
 function hexToRgbStr(hex) {
   const h = hex.replace('#', '');
@@ -256,7 +463,15 @@ export class NebulaeReal {
 
     NEBULAE.forEach((spec, i) => {
       const rng = mulberry(9000 + i * 77);
-      const az = azMid[(i * 2) % azMid.length] + 0.09;   // 0,2,4,6,8-й проміжок
+      // v22: нові туманності — азимут від центру СВОЄЇ зони (трохи збоку);
+      // Лагуна — як раніше, у проміжку між сусідніми галактиками
+      let az;
+      if (spec.zone) {
+        const z = SPACE_ZONES.find(s => s.id === spec.zone);
+        az = (z ? Math.atan2(z.center[2], z.center[0]) : azMid[i % azMid.length]) + (spec.azOff || 0);
+      } else {
+        az = azMid[(i * 2) % azMid.length] + 0.09;
+      }
       const elev = (spec.elevDeg * Math.PI) / 180;
       const pos = new THREE.Vector3(
         Math.cos(elev) * Math.cos(az) * spec.dist,
@@ -332,7 +547,7 @@ export class NebulaeReal {
       });
     });
     // eslint-disable-next-line no-console
-    console.info('[NebulaeReal] 5 великих туманностей глибокого космосу готові:', this.items.map(it => it.spec.id).join(', '));
+    console.info('[NebulaeReal] великі туманності глибокого космосу готові:', this.items.map(it => it.spec.id).join(', '));
   }
 
   // кінематографічне життя: повільне обертання полотна, дихання

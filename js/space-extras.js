@@ -71,23 +71,159 @@ export function tintObject(root, tintHex, k = 0.5) {
   });
 }
 
+// ---------- v23: РЕАЛЬНІ МОДЕЛІ ТРАФІКУ — УСІ 13 КОРАБЛІВ З ASSETS ----------
+// Асети містять 11 GLTF + 2 GLB — тепер усьо в небі: кожен борт трафіку
+// отримує свою модель (нормалізовану: ніс у -Z, центр у 0, своя довжина).
+const TRAFFIC_MODELS = [
+  { path: 'assets/models/ships/shuttle-typ-15.glb',        len: 7.5, yaw: 0 },
+  { path: 'assets/models/ships/Bob.gltf',                  len: 7.0, yaw: 0 },
+  { path: 'assets/models/ships/Challenger.gltf',           len: 8.5, yaw: 0 },
+  { path: 'assets/models/ships/Dispatcher.gltf',           len: 8.0, yaw: 0 },
+  { path: 'assets/models/ships/Executioner.gltf',          len: 9.0, yaw: 0 },
+  { path: 'assets/models/ships/Imperial.gltf',             len: 9.5, yaw: 0 },
+  { path: 'assets/models/ships/Insurgent.gltf',            len: 8.5, yaw: 0 },
+  { path: 'assets/models/ships/Omen.gltf',                 len: 8.5, yaw: 0 },
+  { path: 'assets/models/ships/Pancake.gltf',              len: 7.5, yaw: 0 },
+  { path: 'assets/models/ships/Spitfire.gltf',             len: 8.0, yaw: 0 },
+  { path: 'assets/models/ships/Striker.gltf',              len: 8.0, yaw: 0 },
+  { path: 'assets/models/ships/Zenith.gltf',               len: 9.0, yaw: 0 },
+];
+
+// нормалізація шаблону (як у shipfiles): найдовша горизонтальна вісь → Z,
+// ніс у -Z, метали без envMap не чорніють.
+// v23: НІС ВИЗНАЧАЄТЬСЯ АВТОМАТИЧНО по геометрії — модель розрізають
+// на bins уздовж повздовжньої осі; ніс = кінець з МЕНШИМ середнім
+// поперечним радіусом (хвіст з двигунами завжди ширший). Тоді lookAt
+// + докрут 180° у трафіку тримають ніс ПО КУРСУ для будь-якої моделі.
+const _nBox = new THREE.Box3();
+const _nSize = new THREE.Vector3();
+const _nC = new THREE.Vector3();
+function detectNoseSign(root, axis) {
+  // axis: 'z' | 'x' — повздовжня вісь шаблону; повертає +1 | -1 — де ніс
+  const pts = [];
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  root.traverse(o => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+    const p = o.geometry.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m);
+      pts.push(axis === 'z' ? [v.z, Math.hypot(v.x, v.y)] : [v.x, Math.hypot(v.y, v.z)]);
+    }
+    if (pts.length > 60000) return;   // достатньо вибірки
+  });
+  if (pts.length < 24) return 1;
+  let mn = Infinity, mx = -Infinity;
+  for (const [d] of pts) { if (d < mn) mn = d; if (d > mx) mx = d; }
+  const L = (mx - mn) || 1;
+  const rad = (lo, hi) => {
+    let s = 0, n = 0;
+    for (const [d, r] of pts) if (d >= lo && d <= hi) { s += r; n++; }
+    return n ? s / n : 0;
+  };
+  // середній радіус у 22% крайових зонах обох кінців
+  const radA = rad(mn, mn + L * 0.22);          // кінець мінус
+  const radB = rad(mx - L * 0.22, mx);          // кінець плюс
+  if (Math.abs(radA - radB) < L * 0.012) return 1;   // симетричний (тарілка) — без докруту
+  return radA <= radB ? -1 : 1;                 // ніс там, де тіло ВЖЕ
+}
+function normalizeShipTemplate(sceneIn, targetLen, yawFixDeg = 0) {
+  const scene = sceneIn;
+  scene.updateMatrixWorld(true);
+  _nBox.setFromObject(scene);
+  _nBox.getSize(_nSize);
+  let longAxis = 'z';
+  if (_nSize.x > _nSize.z * 1.15) longAxis = 'x';
+  // v23: авто-ніс — докрут, щоб ніс дивився в -Z
+  const noseSign = detectNoseSign(scene, longAxis);
+  let rotY = yawFixDeg ? THREE.MathUtils.degToRad(yawFixDeg) : 0;
+  if (longAxis === 'x') rotY += noseSign > 0 ? Math.PI / 2 : -Math.PI / 2;   // +X→-Z | -X→-Z
+  else if (noseSign > 0) rotY += Math.PI;                                     // +Z→-Z
+  if (rotY) scene.rotation.y += rotY;
+  scene.updateMatrixWorld(true);
+  _nBox.setFromObject(scene);
+  _nBox.getSize(_nSize);
+  const len = Math.max(_nSize.x, _nSize.z) || 1;
+  const s = targetLen / len;
+  const g = new THREE.Group();
+  g.scale.setScalar(s);
+  g.add(scene);
+  _nBox.setFromObject(g);
+  _nBox.getCenter(_nC);
+  scene.position.set(-_nC.x * s, -_nC.y * s, -_nC.z * s);
+  scene.traverse(o => {
+    if (o.isLight || o.isCamera) { o.parent && o.parent.remove(o); return; }
+    if (o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m.isMeshStandardMaterial) {
+          m.metalness = Math.min(0.55, m.metalness * 0.7);
+          m.roughness = Math.min(1, Math.max(0.45, m.roughness * 0.9 + 0.15));
+        }
+        if (m.map) m.map.anisotropy = 4;
+      }
+    }
+  });
+  return g;
+}
+
 // ---------- процедурні міні-кораблі для трафіку (флот v3 — плавні обводи) ----------
 const TRAFFIC_DESIGNS = ['Bob', 'Spitfire', 'Aurora', 'Challenger', 'Meridian', 'Pancake', 'Omen', 'Striker', 'Cutlass', 'Trident', 'Ember', 'Vulture', 'Orion3', 'Herald'];
 export function buildMiniShip(tintHex, kind = 0) {
   const g = buildFleetShip(TRAFFIC_DESIGNS[kind % TRAFFIC_DESIGNS.length], { tint: tintHex });
   g.scale.setScalar(g.scale.x * 0.55);
+  // v22: бортові мигаючі вогні — корабель видно здалеку у порожнечі
+  addNavLights(g, glowTexture(), { inv: 1 / g.scale.x });
   return g;
 }
 
+// ---------- v22: БОРТОВІ ВОГНІ — мигаючі строби усіх кораблів ----------
+// червоний — лівий борт, зелений — правий, білий строб — корма;
+// у піратів — червоний маяк над рубкою (opts.beacon). Список вогнів
+// живе в group.userData.navLights — updateNavLights мигає щокадру.
+export function addNavLights(group, glowTex, opts = {}) {
+  const inv = opts.inv || 1;   // локальні координати → постійний РОЗМІР у світі
+  group.userData.navLights = group.userData.navLights || [];
+  const mk = (color, x, y, z, size, phase, period) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: glowTex, color, transparent: true, opacity: 0.9,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    sp.position.set(x * inv, y * inv, z * inv);
+    sp.scale.setScalar(size * inv);
+    group.add(sp);
+    group.userData.navLights.push({ s: sp, phase, period, hot: 1.0 });
+  };
+  mk('#ff4a3a', -2.6, 0.6, 0.4, 1.5, 0.00, 1.1);
+  mk('#3aff7a', 2.6, 0.6, 0.4, 1.5, 0.55, 1.1);
+  mk('#ffffff', 0, 0.8, -2.4, 1.7, 0.30, 1.7);
+  if (opts.beacon) mk(opts.beaconColor || '#ff2e1e', 0, 1.8, 0.6, 2.6, 0.62, 0.9);
+  return group.userData.navLights;
+}
+// короткий спалах → тліювання → пауза (як справжні авіаційні строби)
+export function updateNavLights(list, elapsed) {
+  if (!list) return;
+  for (const l of list) {
+    const ph = ((elapsed + l.phase) % l.period) / l.period;
+    l.s.material.opacity = ph < 0.14 ? l.hot : (ph < 0.32 ? 0.4 : 0.07);
+  }
+}
+
 // ---------- піратський рейдер (флот v3: хижий Cutlass / Vulture) ----------
+// v22: СВІТЛИЙ червоний корпус + червоний маяк-строб — піратів ВИДНО,
+// вони більше не «темні плями» на тлі пустки
 function buildRaider(fallbackGlow) {
-  const g = buildFleetShip(Math.random() < 0.5 ? 'Cutlass' : 'Vulture', { tint: '#7e3a34' });
-  g.scale.setScalar(g.scale.x * 2.3);
+  const g = buildFleetShip(Math.random() < 0.5 ? 'Cutlass' : 'Vulture', { tint: '#b04a34' });
+  g.scale.setScalar(g.scale.x * 2.5);
   const eng = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: fallbackGlow, color: '#ff7a5a', transparent: true, opacity: 0.85,
+    map: fallbackGlow, color: '#ff7a5a', transparent: true, opacity: 0.9,
     blending: THREE.AdditiveBlending, depthWrite: false,
   }));
-  eng.position.z = 4.4; eng.scale.setScalar(2.6); g.add(eng);
+  eng.position.z = 4.4; eng.scale.setScalar(3.2); g.add(eng);
+  // мигаючі вогні + червоний маяк пірata (сильний строб)
+  addNavLights(g, fallbackGlow, { inv: 1 / g.scale.x, beacon: true, beaconColor: '#ff2e1e' });
   return g;
 }
 
@@ -565,37 +701,70 @@ export class SpaceExtras {
   spawnTraffic(parent) {
     const NAMES = ['КОБРА-7', 'СИРЕНА', 'ВИЙ', 'ЖУРАВЛИНКА', 'МАРІЯ-9', 'ПОЛУНИЦЯ',
                    'СТРИЖІВКА', 'ТАВСАНЬ', 'БАРВІНОК', 'ЛЕЛЕКА', 'ЧАЙКА-2', 'ГОРІХ'];
-    for (let i = 0; i < 12; i++) {
+    // v23: 36 → 60 кораблів — космос НАСИЧЕНИЙ: усі 13 моделей з асетів,
+    // бортові вогні видно здалеку. Поки GLTF вантажаться — процедурний флот v3.
+    for (let i = 0; i < 60; i++) {
       const nations = Object.keys(NATION_TINT);
       const nation = nations[i % nations.length];
-      // уесь трафік — торгові човники (GLB «Shuttle Typ 15»);
-      // поки GLB не готові — процедурний флот v3
       const role = 'trade';
       const mesh = buildMiniShip(NATION_TINT[nation], i % 3);
       parent.add(mesh);
       this.traffic.push({
-        mesh, name: NAMES[i % NAMES.length], nation, role,
+        mesh, name: NAMES[i % NAMES.length] + (i >= NAMES.length ? '-' + (Math.floor(i / NAMES.length) + 1) : ''), nation, role,
         from: null, to: null, t: 0, dur: 1, speed: 14 + Math.random() * 10,
         hailed: false,
       });
       this.newRoute(this.traffic[i]);
     }
     this._trafficParent = parent;
-    // GLB-моделі: як тільки файли на місці — процедурні корпуси підмінюються
-    shipGLTF.onTemplates('trade', (tpls) => this._glbTraffic(tpls, 'trade'));
+    // v23: вантажимо УСІ моделі трафіку (11 GLTF + шатл) — по мірі готовності
+    // процедурні корпуси підмінюються справжніми, маршрути не чіпаємо
+    this._loadTrafficModels();
   }
 
-  // підміна корпусів трафіку на справжні моделі (маршрути не чіпаємо)
-  _glbTraffic(tpls, role) {
-    let i = 0;
-    for (const t of this.traffic) {
-      if (t.role !== role) continue;
-      const nm = tpls[(i++) % tpls.length].clone(true);
+  // v23: асинхронне завантаження всіх 12 шаблонів ПАРАЛЕЛЬНО; підміна
+  // двома хвилями — після перших 4 моделей і після всіх 12 (шатл + 11 GLTF)
+  async _loadTrafficModels() {
+    let ok = 0;
+    await Promise.allSettled(TRAFFIC_MODELS.map(async (spec) => {
+      try {
+        const gltf = await loadGLTF(spec.path);
+        const scene = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+        if (!scene) return;
+        const tpl = normalizeShipTemplate(scene.clone(true), spec.len, spec.yaw);
+        this._trafficTpls = this._trafficTpls || [];
+        this._trafficTpls.push(tpl);
+        ok++;
+        if (ok === 4 || ok === TRAFFIC_MODELS.length) this._swapTrafficToGLB();
+      } catch (e) {
+        console.warn('[traffic] модель не завантажилась', spec.path, e && e.message);
+      }
+    }));
+    if (ok) console.info('[traffic] GLTF-кораблі в небі:', ok, '/', TRAFFIC_MODELS.length);
+  }
+
+  // підміна корпусів на реальні моделі (позицію/курс не чіпаємо);
+  // викликається двічі — хвиля 4 моделей і хвиля всіх 12
+  _swapTrafficToGLB() {
+    const tpls = this._trafficTpls;
+    if (!tpls || !tpls.length || !this._trafficParent) return;
+    for (let i = 0; i < this.traffic.length; i++) {
+      const t = this.traffic[i];
+      if (t.role !== 'trade') continue;
+      if (t.mesh.userData.isGlb && t.mesh.userData.tplSet === tpls.length) continue;
+      const nm = tpls[i % tpls.length].clone(true);
+      nm.userData.isGlb = true;
+      nm.userData.tplSet = tpls.length;
+      // національна ліврея на реальному корпусі
+      tintObject(nm, NATION_TINT[t.nation], 0.45);
+      nm.position.copy(t.mesh.position);
+      nm.quaternion.copy(t.mesh.quaternion);
       this._trafficParent.add(nm);
       this._trafficParent.remove(t.mesh);
+      // v22: не губимо бортові вогні після підміни корпусу
+      addNavLights(nm, this.glow, { inv: 1 / (nm.scale.x || 1) });
       t.mesh = nm;
     }
-    if (i) console.info('[shipGLTF] трафік', role, '— GLB-кораблів:', i);
   }
 
   newRoute(ship) {
@@ -612,8 +781,14 @@ export class SpaceExtras {
     let guard = 0;
     while ((b.id === a.id) && guard++ < 8) b = near[Math.floor(Math.random() * near.length)];
     const pa = planetPos(a.id), pb = planetPos(b.id);
-    ship.from = new V3(pa.x, pa.y, pa.z);
-    ship.to = new V3(pb.x, pb.y, pb.z);
+    const vA = new V3(pa.x, pa.y, pa.z), vB = new V3(pb.x, pb.y, pb.z);
+    // v23: маршрут НАД ПОВЕРХНЕЮ планет (раніше з ядра — кораблі «виринали»
+    // зсередини планети, «корабель в неправильному положенні»)
+    const dir = new V3().subVectors(vB, vA).normalize();
+    const offA = dir.clone().multiplyScalar((a.r || 60) + 30);
+    const offB = dir.clone().multiplyScalar(-(b.r || 60) - 30);
+    ship.from = vA.add(offA);
+    ship.to = vB.add(offB);
     const d = ship.from.distanceTo(ship.to) || 1;
     ship.dur = d / ship.speed;
     ship.t = Math.random() * ship.dur;
@@ -625,7 +800,7 @@ export class SpaceExtras {
     for (let i = 0; i < count; i++) {
       const mesh = buildRaider(this.glow);
       const a = Math.random() * Math.PI * 2;
-      const rr = 320 + Math.random() * 220;
+      const rr = 300 + Math.random() * 200;
       mesh.position.copy(nearPos).add(new V3(Math.cos(a) * rr, (Math.random() - 0.5) * 140, Math.sin(a) * rr));
       this.w.worldGroup.add(mesh);
       const hpMax = 60 + (this.w.nearPlanetDanger?.() ?? 2) * 18;
@@ -635,7 +810,7 @@ export class SpaceExtras {
         fireCd: 1.2 + Math.random(), flash: 0,
       });
     }
-    if (count > 0) toast('ПІРАТСЬКИЙ РЕЙД — ВОГОНЬ [ПРОБІЛ / F]', 3600, 'bad');
+    if (count > 0) toast('ПІРАТСЬКИЙ РЕЙД — ЧЕРВОНІ МАЯКИ НА ГОРИЗОНТІ · ВОГОНЬ [ПРОБІЛ / F]', 3600, 'bad');
   }
 
   clearEnemies() {
@@ -788,8 +963,12 @@ export class SpaceExtras {
       // плавна дуга, щоб не летіли крізь планети
       p.y += Math.sin(k * Math.PI) * 90;
       const ahead = new V3().lerpVectors(t.from, t.to, Math.min(1, k + 0.01));
+      ahead.y += Math.sin(Math.min(1, k + 0.01) * Math.PI) * 90;   // v23: ніс і по дузі
       t.mesh.position.copy(p);
       t.mesh.lookAt(ahead);
+      // v23 ВИПРАВЛЕННЯ ПОЛОЖЕННЯ: ніс моделі в -Z, а lookAt цілиць +Z —
+      // раніше кораблі летіли ХВОСТОМ уперед. Докрут на 180° — ніс по курсу.
+      t.mesh.rotateY(Math.PI);
       const dp = w.shipPos.distanceTo(p);
       if (dp < 130 && !t.hailed && this.hailCd <= 0) {
         t.hailed = true;
@@ -798,14 +977,18 @@ export class SpaceExtras {
       }
     }
 
-    // пірати-ромери: у небезпечних секторах час від часу
+    // v22: мигаючі бортові вогні УСІХ кораблів (трафік + пірати)
+    for (const t of this.traffic) updateNavLights(t.mesh.userData.navLights, elapsed);
+    for (const e of this.enemies) updateNavLights(e.mesh.userData.navLights, elapsed);
+
+    // пірати-ромери: частіше і в БІЛЬШОСТІ галактик (v22)
     this.roamCd -= dt;
     if (this.roamCd <= 0 && !w.jump && this.enemies.length === 0 && !this.docked) {
-      this.roamCd = 26 + Math.random() * 26;
+      this.roamCd = 13 + Math.random() * 11;
       const gal = this.currentGalaxy();
-      const risky = gal && (gal.id === 'obscura' || gal.id === 'inferno' || gal.id === 'fractura');
-      if (risky && Math.random() < 0.65) {
-        this.spawnPirates(1 + Math.floor(Math.random() * 2), w.shipPos);
+      const risky = gal && ['obscura', 'inferno', 'fractura', 'bellum'].includes(gal.id);
+      if (risky ? Math.random() < 0.85 : Math.random() < 0.45) {
+        this.spawnPirates(2 + Math.floor(Math.random() * 2), w.shipPos);
       }
     }
 
@@ -846,6 +1029,8 @@ export class SpaceExtras {
             .addScaledVector(toP.clone().normalize(), (d - 70) / 40);
       e.mesh.position.addScaledVector(desired.normalize(), e.speed * dt);
       e.mesh.lookAt(w.shipPos);
+      // v23: ніс у -Z, lookAt цілиць +Z — пірат летів хвостом уперед; фікс
+      e.mesh.rotateY(Math.PI);
       e.fireCd -= dt;
       if (e.fireCd <= 0 && d < 200) {
         e.fireCd = 1.7 + Math.random() * 1.1;
