@@ -2792,17 +2792,30 @@ export class IsoWorld {
     }
 
     // чіткі тайли просто під ногами (резкість дорог/розмітки зблизька).
-    // Bounding-box навколо гравця замість повного перебору мапи —
-    // на 220×220 це ~2.6 тис. тайлів замість 48 тис. за кадр
-    const vpX = (this.player.x + this.player.y) / 2;
-    const R = 16;
-    const S = this.player.x + this.player.y, Dp = this.player.x - this.player.y;
-    const RB = R * 1.5 + 2;
-    const tx0 = Math.max(0, Math.floor((S - Dp) / 2 - RB)), tx1 = Math.min(MAP - 1, Math.ceil((S - Dp) / 2 + RB));
-    const ty0 = Math.max(0, Math.floor((S + Dp) / 2 - RB)), ty1 = Math.min(MAP - 1, Math.ceil((S + Dp) / 2 + RB));
+    // v20f: відсікання по ВИДИМОМУ ЕКРАНУ — вигляд ідентичний повному
+    // перебору мапи (усі видимі тайли чіткі), але без зайвої роботи.
+    // Радіус навколо героя (v20d bbox) — ЗАБОРОНЕНО: при вході тайла в
+    // радіус він «відкривався» під час ходьби — кордон чіткої зони мітався
+    // по екрану, і вулиці ламали вигляд (пріоритетний фікс користувача).
+    const kInv = 1 / ((TW / 2) * scale), kInvY = 1 / ((TH / 2) * scale);
+    const MG = 8;   // запас на високі гори/бордюри по краях екрана
+    let wx0 = Infinity, wx1 = -Infinity, wy0 = Infinity, wy1 = -Infinity;
+    for (const [px, py] of [[0, 0], [W, 0], [0, H], [W, H]]) {
+      const a = (px - ox) * kInv, b2 = (py - oy) * kInvY;
+      const wx = (a + b2) / 2, wy = (b2 - a) / 2;
+      if (wx < wx0) wx0 = wx;
+      if (wx > wx1) wx1 = wx;
+      if (wy < wy0) wy0 = wy;
+      if (wy > wy1) wy1 = wy;
+    }
+    const tx0 = Math.max(0, Math.floor(wx0 - MG)), tx1 = Math.min(MAP - 1, Math.ceil(wx1 + MG));
+    const ty0 = Math.max(0, Math.floor(wy0 - MG)), ty1 = Math.min(MAP - 1, Math.ceil(wy1 + MG));
+    // дешева перевірка «тайл на екрані» (без alloc tileScreen):
+    // sx = ox + (x-y)*(TW/2)*scale, sy = oy + (x+y)*(TH/2)*scale
+    const HD = (TW / 2) * scale, VD = (TH / 2) * scale;
     for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
-      const md = Math.abs((x + y) / 2 - vpX) + Math.abs((x - y) / 2) * 0.6;
-      if (md > R) continue;
+      const sx = ox + (x - y) * HD, sy = oy + (x + y) * VD;
+      if (sx < -HD || sx > W + HD || sy > H + VD || sy < -VD - 64 * scale) continue;
       this.drawTile(ctx, x, y, ox, oy, scale);
     }
 
