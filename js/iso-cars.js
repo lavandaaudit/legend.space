@@ -8,7 +8,7 @@
 // саме на неї (sy - 46*S). НЕ змінювати розміри канви.
 // ============================================================
 
-import { snapAll } from './sprite-safe.js';
+import { mkCanvas, sourceHealth } from './sprite-safe.js';
 
 const CAR_ASH = '#54503f', CAR_RU = '#9c5234';
 
@@ -78,14 +78,17 @@ function mixGray(hex, k) {
   return '#' + ((clamp(m(r), 0, 255) << 16) | (clamp(m(gg), 0, 255) << 8) | clamp(m(b), 0, 255)).toString(16).padStart(6, '0');
 }
 function mirrorC(src) {
-  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-  const g = c.getContext('2d');
+  // v21: CPU-заякорений канвас-джерело (не деградує)
+  const c = mkCanvas(src.width, src.height);
+  const g = c.g;
+  g.imageSmoothingEnabled = false;
   g.save(); g.translate(src.width, 0); g.scale(-1, 1); g.drawImage(src, 0, 0); g.restore();
   return c;
 }
 function mkC(w, h) {
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+  // v21: CPU-заякорений канвас-джерело (не деградує)
+  const c = mkCanvas(w, h);
+  const g = c.g; g.imageSmoothingEnabled = false;
   return [c, g];
 }
 
@@ -303,22 +306,43 @@ const VARS = {
 const VSUF = ['', 'a', 'b', 'c'];
 const SPRITES = {};   // car_<модель>[_варіант]_<напрям>[_d] -> canvas
 
-for (const mdl in CARS) {
-  const list = VARS[mdl] || [CARS[mdl].body];
-  list.forEach((bc, vi) => {
-    const key = 'car_' + mdl + (VSUF[vi] ? '_' + VSUF[vi] : '');
-    const rc = vi === 0 ? null : shade(bc, 0.16);
-    const se = carCanvas(mdl, false, false, bc, rc), ne = carCanvas(mdl, true, false, bc, rc);
-    const seD = carCanvas(mdl, false, true, bc, rc), neD = carCanvas(mdl, true, true, bc, rc);
-    SPRITES[key + '_se'] = se; SPRITES[key + '_sw'] = mirrorC(se);
-    SPRITES[key + '_ne'] = ne; SPRITES[key + '_nw'] = mirrorC(ne);
-    SPRITES[key + '_se_d'] = seD; SPRITES[key + '_sw_d'] = mirrorC(seD);
-    SPRITES[key + '_ne_d'] = neD; SPRITES[key + '_nw_d'] = mirrorC(neD);
-  });
+// v21: генерація винесена у функцію — вотчдог може перезібрати спрайти
+// машин при деградації (раніше генерування було разовим на рівні модуля)
+function buildAllCarSprites() {
+  for (const mdl in CARS) {
+    const list = VARS[mdl] || [CARS[mdl].body];
+    list.forEach((bc, vi) => {
+      const key = 'car_' + mdl + (VSUF[vi] ? '_' + VSUF[vi] : '');
+      const rc = vi === 0 ? null : shade(bc, 0.16);
+      const se = carCanvas(mdl, false, false, bc, rc), ne = carCanvas(mdl, true, false, bc, rc);
+      const seD = carCanvas(mdl, false, true, bc, rc), neD = carCanvas(mdl, true, true, bc, rc);
+      SPRITES[key + '_se'] = se; SPRITES[key + '_sw'] = mirrorC(se);
+      SPRITES[key + '_ne'] = ne; SPRITES[key + '_nw'] = mirrorC(ne);
+      SPRITES[key + '_se_d'] = seD; SPRITES[key + '_sw_d'] = mirrorC(seD);
+      SPRITES[key + '_ne_d'] = neD; SPRITES[key + '_nw_d'] = mirrorC(neD);
+    });
+  }
 }
 
-// v20: знімки в ImageBitmap — спрайти машин не деградують у «білі квадрати»
-snapAll(SPRITES);
+buildAllCarSprites();
+
+// v21: знімки в ImageBitmap не потрібні — усі канваси машин CPU-заякорені
+// (mkCanvas) і не деградують; дубль у бітмап лише подвоював би пам'ять.
+
+/**
+ * v21 ВОТЧДОГ: проба до 8 випадкових спрайтів машин; при деградації
+ * (суцільна непрозора плашка) — повна перезбірка реєстру. true — зцілено.
+ */
+export function probeCarSprites() {
+  const keys = Object.keys(SPRITES);
+  let bad = 0;
+  for (let i = 0; i < 8 && keys.length; i++) {
+    const k = keys.splice((Math.random() * keys.length) | 0, 1)[0];
+    if (sourceHealth(SPRITES[k]) === 'opaque') bad++;
+  }
+  if (bad > 0) { buildAllCarSprites(); return true; }
+  return false;
+}
 
 /** Спрайт машини: model ('vaz'…'taxi'), variant (0..3), dir ('se'|'sw'|'ne'|'nw'), damaged. */
 export function carSprite(model, variant = 0, dir = 'se', damaged = false) {

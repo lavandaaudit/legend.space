@@ -7,14 +7,14 @@
 // ============================================================
 
 /* ---- хелпери IB (дослівно з legend/palette.js) ---- */
-import { snapInto } from './sprite-safe.js';
+import { snapInto, mkCanvas } from './sprite-safe.js';
 
 const IB = {};
 IB.clamp=(v,a,b)=>v<a?a:(v>b?b:v);
 IB.lerp=(a,b,t)=>a+(b-a)*t;
 IB.M=Math;
 IB.hsh=(x,y,s=0)=>{let h=(x*374761393+y*668265263+s*1274126177)|0;h=((h^(h>>13))*1274126177)|0;h=(h^(h>>>16))>>>0;return h/4294967296;};
-IB.mk = (w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.imageSmoothingEnabled=false;c.g=g;return c;};
+IB.mk = (w,h)=>{const c=mkCanvas(w,h);c.g.imageSmoothingEnabled=false;return c;};   // v21: CPU-заякорені джерела кадрів (не деградують)
 IB.P = (g,x,y,w,h,c)=>{g.fillStyle=c;g.fillRect(x|0,y|0,w|0,h|0);};
 IB.O = (g,x,y,rx,ry,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill();};
 IB.shade=(hex,f)=>{ // f>0 lighten, f<0 darken

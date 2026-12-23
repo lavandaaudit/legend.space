@@ -15,7 +15,7 @@
 // герой ходить містом (загортання навколо камери у draw()).
 // ============================================================
 
-import { snapInto, closeSnap } from './sprite-safe.js';
+import { snapInto, closeSnap, mkCanvas, sourceHealth } from './sprite-safe.js';
 
 const mod = (a, b) => ((a % b) + b) % b;
 
@@ -26,10 +26,18 @@ const TONES = [
   { top: '#8d94a2', lt: '#6e7684', rt: '#4e5562', edge: '#9aa2b0' },
 ];
 function mk(w, h) {
+  // v21: спрайти хмар — CPU-заякорені джерела (mkCanvas): пікселі в системній
+  // пам'яті, «бліді прямокутники» замість кубів неможливі.
+  const c = mkCanvas(w, h);
+  c.g.imageSmoothingEnabled = false;
+  return c;
+}
+// v21: ЦІЛЬОВИЙ канвас (шар хмар, перемальовується щокадру) — звичайний
+// GPU-канвас, щоб не растеризувати весь екран на CPU.
+function mkDest(w, h) {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d');
-  g.imageSmoothingEnabled = false;
   c.g = g;
   return c;
 }
@@ -114,6 +122,17 @@ rebuild();
 // головного процесу можуть деградувати (спрайт малюється суцільним блідим
 // прямокутником заміж стосу ізо-кубів). Свіжі канваси на кожне місто лікують це.
 export function rebuildCloudSprites() { rebuild(); }
+// v21: ВОТЧДОГ — проба всіх 12 спрайтів хмар; при деградації (суцільна
+// непрозора плашка без прозорих полів) — повна перезбірка. Повертає true,
+// якщо зцілення відбулося.
+export function probeCloudSprites() {
+  let bad = 0;
+  for (let i = 0; i < SPR.length; i++) {
+    if (sourceHealth(SPR[i]) === 'opaque') bad++;
+  }
+  if (bad > 0) { rebuild(); return true; }
+  return false;
+}
 const IDX = (tone, arch) => tone * 4 + arch;
 
 // ---------- 2. ПОГОДА → КОНФІГ (10 погод LEGENDA SPACE) ----------
@@ -258,7 +277,7 @@ export class IsoSky {
   draw(g, W, H, nightK, goldenK, camX = 0, camY = 0) {
     const cfg = this.cfgOf(this._lastWx || 'clear');
     if (!this._layer || this._layer.width !== W || this._layer.height !== H) {
-      this._layer = mk(W, H);
+      this._layer = mkDest(W, H);
     }
     // хмари → шар
     const L = this._layer, lg = L.g;

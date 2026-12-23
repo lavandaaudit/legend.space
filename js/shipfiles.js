@@ -9,6 +9,7 @@
 // ============================================================
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
+import { mkCanvas, sourceHealth } from './sprite-safe.js';
 
 export const SHIP_GLB_FILES = {
   // Second Hand Star Fighter · just_polygons · CC-BY 4.0
@@ -148,21 +149,36 @@ class ShipGLTF {
     cam.position.set(_c.x + size * 1.05, _c.y + size * 0.72, _c.z + size * 1.2);
     cam.lookAt(_c);
     r.render(sc, cam);
-    const canvas = document.createElement('canvas');
-    canvas.width = 320; canvas.height = 320;
-    canvas.getContext('2d').drawImage(r.domElement, 0, 0);
+    // v21: спрайт корабля — CPU-заякорений канвас (не деградує у «сіру коробку»)
+    const canvas = mkCanvas(320, 320);
+    canvas.g.imageSmoothingEnabled = true;
+    canvas.g.drawImage(r.domElement, 0, 0);
     // v11: захист від «сміттєвого» першого кадру WebGL (мобайл/soft-GL):
     // у здоровому спрайті кути прозорі; якщо вся рамка непрозора — кадр
     // битий, НЕ кешуємо і цього кадру малюємо null (наступний кадр
     // згенерує спрайт заново) — інакше «коробка» висить над містом
     try {
-      const d = canvas.getContext('2d').getImageData(0, 0, 320, 320).data;
+      const d = canvas.g.getImageData(0, 0, 320, 320).data;
       const corners = [3, 1279, (319 * 320) * 4 + 3, (319 * 320 + 319) * 4 + 3];
       if (corners.every(c => d[c] > 250)) return null;
     } catch (e) { return null; }
     this._spriteCache[role] = canvas;
     return canvas;
   }
+}
+
+/**
+ * v21 ВОТЧДОГ: проба кешованих спрайтів корабля. Деградований (суцільна
+ * непрозора плашка) — викидається з кеша, наступний sprite() згенерує заново.
+ * Повертає true, якщо зцілено.
+ */
+export function probeShipSprite() {
+  const sc = shipGLTF._spriteCache;
+  let healed = false;
+  for (const role of Object.keys(sc)) {
+    if (sourceHealth(sc[role]) === 'opaque') { delete sc[role]; healed = true; }
+  }
+  return healed;
 }
 
 export const shipGLTF = new ShipGLTF();
