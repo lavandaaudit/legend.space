@@ -117,7 +117,67 @@ export class SpaceExtras {
     this.buildBlackHoles(parent);
     this.buildStorms(parent);
     this.spawnTraffic(parent);
+    this.buildMatrixRain(parent);
     this.built = true;
+  }
+
+  // ---------------- v21: ДОЩ МАТРИЦІ (зона LOGIC — галактика Логіка) ----------------
+  // потоки зелених символів падають крізь зону — «планети окутані формулами»
+  buildMatrixRain(parent) {
+    const z = SPACE_ZONES.find(s => s.id === 'logic');
+    if (!z) return;
+    // текстура потоку: вертикальна смуга з «символами», що гасне донизу
+    const c = document.createElement('canvas'); c.width = 32; c.height = 128;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, 'rgba(57,255,110,0)');
+    g.addColorStop(0.55, 'rgba(57,255,110,0.5)');
+    g.addColorStop(0.9, 'rgba(220,255,230,0.95)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(12, 0, 8, 128);
+    x.fillStyle = 'rgba(220,255,230,0.85)';
+    x.font = 'bold 14px monospace';
+    const glyphs = '01ΛΣΩ∑√∞≈≠∑∫◦◆01';
+    for (let i = 0; i < 7; i++) x.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], 8, 18 + i * 17);
+    const tex = new THREE.CanvasTexture(c);
+    const N = 460;
+    const pos = new Float32Array(N * 3);
+    this.mrSpeed = new Float32Array(N);
+    this.mrBase = new THREE.Vector3(z.center[0], z.center[1], z.center[2]);
+    const R = 1500;
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const rr = 220 + Math.random() * (R - 220);
+      pos[i * 3] = this.mrBase.x + Math.cos(a) * rr;
+      pos[i * 3 + 1] = this.mrBase.y + (Math.random() - 0.5) * 1150;
+      pos[i * 3 + 2] = this.mrBase.z + Math.sin(a) * rr;
+      this.mrSpeed[i] = 60 + Math.random() * 150;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({
+      map: tex, size: 26, transparent: true, opacity: 0.75,
+      depthWrite: false, blending: THREE.AdditiveBlending, color: 0x9fffc0, sizeAttenuation: true,
+    });
+    this.matrixRain = new THREE.Points(geo, mat);
+    this.matrixRain.frustumCulled = false;
+    parent.add(this.matrixRain);
+  }
+
+  updateMatrixRain(dt) {
+    const pos = this.matrixRain.geometry.attributes.position.array;
+    const N = this.mrSpeed.length;
+    for (let i = 0; i < N; i++) {
+      pos[i * 3 + 1] -= this.mrSpeed[i] * dt;
+      if (pos[i * 3 + 1] < this.mrBase.y - 600) {
+        pos[i * 3 + 1] = this.mrBase.y + 600;
+        const a = Math.random() * Math.PI * 2;
+        const rr = 220 + Math.random() * 1280;
+        pos[i * 3] = this.mrBase.x + Math.cos(a) * rr;
+        pos[i * 3 + 2] = this.mrBase.z + Math.sin(a) * rr;
+      }
+    }
+    this.matrixRain.geometry.attributes.position.needsUpdate = true;
   }
 
   // ---------------- ОРБІТАЛЬНІ СТАНЦІЇ (v3: реалістична обшивка) ----------------
@@ -667,6 +727,9 @@ export class SpaceExtras {
   update(dt, elapsed) {
     if (!this.built) return;
     const w = this.w;
+
+    // v21: дощ матриці в зоні Логіки
+    if (this.matrixRain) this.updateMatrixRain(dt);
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {

@@ -42,6 +42,7 @@ function defaultState() {
     weapons: { owned: ['pistol'], equipped: 'pistol' },
     ammo: { pistol: 12 },
     loc: { mode: 'menu', planet: 'vesper_nova', visited: ['vesper_nova'] },
+    warSide: null,            // v21: бік у війні банд Беллума ('A'|'B'|null)
     flags: {},                // одноразові підказки, скани, музеї, послуги
     quests: {
       main: 0, side: {},
@@ -685,6 +686,44 @@ export function chiefDialog(planetId) {
   const p = planetById(planetId);
   const stage = mainStage();
   const mainHint = stage && stage.target === planetId ? `\n\nЗараз у фокусі: «${stage.title}» — ${stage.desc}` : '';
+  // v21: Беллум — командир вербує у війну банд 50×50
+  if (p.galaxy === 'bellum') {
+    const side = G.warSide || null;
+    if (side) {
+      const name = side === 'A' ? 'ЗАЛІЗНИЙ ЛЕГІОН' : 'ПІРАТИ ПУСТОТИ';
+      return {
+        title: p.chief,
+        text: `Ти в строю ${name}, рейнджер. Вулиці — наші. Ворог падає — фронт тримаємо.${mainHint}`,
+        actions: [
+          { label: 'Піти зі строю', act: 'leave-war' },
+          { label: 'Закрити', act: 'close' },
+        ],
+      };
+    }
+    return {
+      title: p.chief,
+      text: `Місто горить: ЗАЛІЗНИЙ ЛЕГІОН тисне з промзони, ПІРАТИ ПУСТОТИ тримають старе місто. Нам потрібен рейнджер. Обирай бік — або пройди повз (вулиці не пробачать нейтралітету).${mainHint}`,
+      actions: [
+        { label: 'СТАТИ ДО ЛЕГІОНУ', act: 'join-war', data: 'A' },
+        { label: 'СТАТИ ДО ПІРАТІВ', act: 'join-war', data: 'B' },
+        { label: 'Залишитись нейтральним', act: 'close' },
+      ],
+    };
+  }
+  // v21: Силленціум — Архіваріус збирає «спогади» на Ключ XIII
+  if (p.galaxy === 'silentium') {
+    const mem = memoryCount();
+    const got = !!G.flags['mem_' + p.id];
+    const actions = [{ label: 'Закрити', act: 'close' }];
+    if (!got) actions.unshift({ label: 'ЗАПИТАТИ АРХІВ [E]', act: 'collect-memory', data: p.id });
+    return {
+      title: p.chief,
+      text: got
+        ? `Цей монумент вже віддав свій спогад. Зібрано: ${mem}/5. Архів мовчить — поважно.`
+        : `Монумент питає: «Що ти зробив, щоб дожити до цього питання?» — і чекає. Зібрано спогадів: ${mem}/5.${mainHint}`,
+      actions,
+    };
+  }
   return {
     title: p.chief,
     text: `Вітаю в ${p.station}, рейнджер. ${p.faction} контролює цей сектор.${mainHint}`,
@@ -708,7 +747,21 @@ export function sideDialog(planetId) {
     };
   }
   if (st.state === 'active') {
-    const prog = q.kind === 'kill' ? `Знищено дронів: ${st.progress}/${q.need}` : `У трюмі: ${invCount(q.item)}/${q.need}`;
+    // v21: прог-лейбл на квест, для математики — задача Оракула
+    if (q.kind === 'math') return mathDialog(q);
+    if (q.kind === 'memory') {
+      const mem = memoryCount();
+      const done = mem >= q.need;
+      return {
+        title: q.giver,
+        text: `«${q.title}»: спогадів зібрано ${mem}/${q.need}. Монументи: Монумент, Відлуння, Лаванда, Архів, Тиша — підійди і «запитай» [E].`,
+        actions: done ? [
+          { label: 'Віддати спогади Архіву', act: 'complete-memory', data: q.id },
+          { label: 'Закрити', act: 'close' },
+        ] : [{ label: 'Закрити', act: 'close' }],
+      };
+    }
+    const prog = q.kind === 'kill' ? `${q.progLabel || 'Знищено дронів'}: ${st.progress}/${q.need}` : `У трюмі: ${invCount(q.item)}/${q.need}`;
     return {
       title: q.giver,
       text: `«${q.title}» ще в роботі. ${prog}`,
@@ -719,4 +772,123 @@ export function sideDialog(planetId) {
     };
   }
   return { title: q.giver, text: 'Дякую, рейнджер. Сектор тебе запам’ятає.', actions: [{ label: 'Закрити', act: 'close' }] };
+}
+
+// ------------------------------------------------------------
+// v21: МАТЕМАТИКА ОРАКУЛА (Логіка) — задача з трьома відповідями.
+// Задача генерується детерміновано з seed планети + номера спроби:
+// однакова для гравця між входами, відповідь знає лише Оракул.
+// ------------------------------------------------------------
+function mathTask(seedBase, n) {
+  // прості генератори задач зростаючої складності
+  let s = seedBase + n * 7919;
+  const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return (s >>> 8) / 16777216; };
+  const kind = n % 3;
+  let text, ans;
+  if (kind === 0) {
+    // сума арифметичної прогресії
+    const a = 2 + Math.floor(rnd() * 9), d = 1 + Math.floor(rnd() * 6), k = 6 + Math.floor(rnd() * 5);
+    const last = a + d * (k - 1);
+    ans = k * (a + last) / 2;
+    text = `Сума ${k} чисел ряду ${a}, ${a + d}, ${a + 2 * d}, … (кожне наступне +${d})?`;
+  } else if (kind === 1) {
+    // наступне просте після N
+    const n0 = 20 + Math.floor(rnd() * 60);
+    let c = n0;
+    const isPrime = (x) => { for (let i = 2; i * i <= x; i++) if (x % i === 0) return false; return x > 1; };
+    do { c++; } while (!isPrime(c));
+    ans = c;
+    text = `Назви найменше просте число, більше за ${n0}.`;
+  } else {
+    // доля: залишок
+    const a = 40 + Math.floor(rnd() * 160), b = 3 + Math.floor(rnd() * 12);
+    ans = a % b;
+    text = `Оракул ділить ${a} кристалів на ${b} скринь порівну. Скільки лишиться поза скринями?`;
+  }
+  return { text, ans, n };
+}
+
+function mathDialog(q) {
+  const st = sideState(q.id);
+  const attempt = Math.min(st.progress || 0, q.need - 1);
+  const op = planetById('logica_oracle');
+  const task = mathTask(op ? op.seed : 1001, attempt);
+  // три варіанти: правильний + два сусідні
+  const opts = new Set([task.ans]);
+  while (opts.size < 3) {
+    const delta = 1 + Math.floor(Math.random() * Math.max(2, Math.round(task.ans * 0.18)));
+    opts.add(task.ans + (Math.random() < 0.5 ? -delta : delta));
+  }
+  const arr = [...opts].sort(() => Math.random() - 0.5);
+  return {
+    title: q.giver,
+    text: `Задача ${attempt + 1} з ${q.need}: ${task.text}`,
+    actions: arr.map(v => ({ label: String(v), act: 'math-answer', data: { qid: q.id, pick: v, ok: v === task.ans } })),
+  };
+}
+
+// зібрані «спогади» Силленціуму (flags.mem_<planetId>)
+export function memoryCount() {
+  const ids = ['silentium_monument', 'silentium_echo', 'silentium_lavanda', 'silentium_archive', 'silentium_tisha'];
+  return ids.filter(id => G.flags['mem_' + id]).length;
+}
+
+export function collectMemory(planetId) {
+  const ids = ['silentium_monument', 'silentium_echo', 'silentium_lavanda', 'silentium_archive', 'silentium_tisha'];
+  if (!ids.includes(planetId) || G.flags['mem_' + planetId]) return null;
+  G.flags['mem_' + planetId] = true;
+  const q = SIDE_QUESTS.find(x => x.id === 'sq_monument');
+  const st = G.quests.side['sq_monument'];
+  if (q && st && st.state === 'active' && st.progress < q.need) st.progress = Math.min(q.need, st.progress + 1);
+  const n = memoryCount();
+  save();
+  return { n, all: n >= 5 };
+}
+
+// відповідь на задачу Оракула: правильно → прогрес, всі задачі → нагорода
+export function mathAnswer(qid, pick, ok) {
+  const q = SIDE_QUESTS.find(x => x.id === qid);
+  const st = G.quests.side[qid];
+  if (!q || !st || st.state !== 'active') return null;
+  if (!ok) {
+    return { title: q.giver, text: 'Оракул мовчить довше, ніж зазвичай. «Спробуй ще — числа не минають упертість.»', actions: [{ label: 'Інша задача', act: 'retry-math', data: qid }, { label: 'Закрити', act: 'close' }] };
+  }
+  st.progress = Math.min(q.need, st.progress + 1);
+  if (st.progress >= q.need) {
+    st.state = 'done';
+    G.player.credits += q.reward.coins;
+    G.player.crystals += q.reward.crystals;
+    addXp(220);
+    save();
+    return { title: q.giver, text: `Двері Питань відчиняються. «${q.need} правильних відповідей — мова Нексуса читає тебе без перекладача.» Нагорода: ${q.reward.coins} монет + ${q.reward.crystals} кристалів.`, actions: [{ label: 'Прийняти', act: 'close' }] };
+  }
+  save();
+  return { title: q.giver, text: `«Влучно.» Задач розв’язано: ${st.progress}/${q.need}.`, actions: [{ label: 'Наступна задача', act: 'retry-math', data: qid }, { label: 'Закрити', act: 'close' }] };
+}
+
+// здача квесту спогадів → Ключ XIII
+export function completeMemoryQuest() {
+  const st = G.quests.side['sq_monument'];
+  const q = SIDE_QUESTS.find(x => x.id === 'sq_monument');
+  if (!st || st.state !== 'active' || !q || memoryCount() < q.need) return null;
+  st.state = 'done';
+  G.player.credits += q.reward.coins;
+  G.player.crystals += q.reward.crystals;
+  G.quests.keys['k13'] = true;
+  if (!G.quests.keysFound.includes('silentium_monument')) G.quests.keysFound.push('silentium_monument');
+  addXp(300);
+  save();
+  return { title: 'КЛЮЧ XIII · ПЕРШОДЖЕРЕЛО', text: 'Архів Тиші оживає. «Ти запитав правильно, рейнджер. Спогади цілісні. Ось ключ, якого не існувало — тринадцятий. Тепер ти знаєш, де Земля, і чому вона мовчить.»', actions: [{ label: 'Прийняти', act: 'close' }] };
+}
+
+// v21: приєднання/вихід зі сторони війни (Беллум)
+export function joinWarSide(side) {
+  G.warSide = side === 'B' ? 'B' : 'A';
+  save();
+  return G.warSide === 'A' ? 'ЗАЛІЗНИЙ ЛЕГІОН' : 'ПІРАТИ ПУСТОТИ';
+}
+
+export function leaveWarSide() {
+  G.warSide = null;
+  save();
 }

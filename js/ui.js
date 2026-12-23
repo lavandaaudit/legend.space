@@ -52,16 +52,16 @@ function menuInfoHtml() {
   const tip = TIPS[Math.floor(Math.random() * TIPS.length)];
   const rec = sum
     ? `<em>Рівень ${sum.level} · ${rankFor()}</em><br/>` +
-      `монети ${sum.credits} · кристали ${sum.crystals} · ключі ${sum.keys}/6<br/>` +
-      `світів ${sum.visited}/54 · стрибків ${sum.jumps} · видобуто ${sum.mined} кристалів<br/>` +
+      `монети ${sum.credits} · кристали ${sum.crystals} · ключі ${sum.keys}/${KEYS.length}<br/>` +
+      `світів ${sum.visited}/${PLANETS.length - 1} · стрибків ${sum.jumps} · видобуто ${sum.mined} кристалів<br/>` +
       `Остання точка: <em>${esc(sum.planet)}${sum.galaxy ? ' · ' + esc(sum.galaxy) : ''}</em>`
     : 'Запису ще нема — натисніть «НОВА ГРА». LEGEND-01 стоїть на Новій Прайм і чекає пілота.';
   return `
     <div class="mi-cell"><b>ЗАПИС РЕЙНДЖЕРА</b>${rec}</div>
     <div class="mi-cell"><b>ВСЕСВІТ ЛЕГЕНДИ · 2479</b>
-      9 галактик · 54 світи · 6 Зоряних Ключів<br/>
+      13 галактик · 74 світи · 7 Зоряних Ключів<br/>
       Сюжет «Загублена Земля» · 3 фінали<br/>
-      Станції · торгівля · шип'ярд · пірати · шторми<br/>
+      Станції · торгівля · шип'ярд · пірати · шторми · війна банд<br/>
       Музика: LAVANDA SPACE MUSIC (кнопка «АЛЬБОМ»)</div>
     <div class="mi-cell mi-wide"><b>КЕРУВАННЯ · КОМП'ЮТЕР</b>
       W — тяга · S — гальмо · МИШКА — курс · SHIFT — форсаж · ПРОБІЛ — вогонь · E — дія · R — автопілот · V — кабіна/зовні · M — мапа · I — інвентар · Q — завдання · T — торгівля · U — корабель · Y — шип'ярд · K — кодекс · ESC — меню</div>
@@ -83,7 +83,7 @@ export function showMenu(paused = false) {
   if (mi) mi.innerHTML = menuInfoHtml();
   $('menu-foot').textContent = hasSave()
     ? 'ЗНАЙДЕНО ЗАПИС РЕЙНДЖЕРА — ПРОДОВЖИТИ [C]'
-    : '9 ГАЛАКТИК · 54 СВІТИ · 6 ЗОРЯНИХ КЛЮЧІВ · ЗАГУБЛЕНА ЗЕМЛЯ';
+    : `${GALAXIES.length} ГАЛАКТИК · ${PLANETS.length - 1} СВІТІВ · ${KEYS.length} ЗОРЯНИХ КЛЮЧІВ · ЗАГУБЛЕНА ЗЕМЛЯ`;
 }
 export function hideMenu() { $('menu').classList.add('hidden'); }
 
@@ -144,7 +144,7 @@ export function showHelp() {
       <tr><td>ESC</td><td>закрити панель</td></tr>
     </table>
     <h3>СЮЖЕТ</h3>
-    <p>Дев'ять галактик, 54 світи, шість Зоряних Ключів і загублена Земля.
+    <p>Тринадцять галактик, 74 світи, сім Зоряних Ключів і загублена Земля.
        Поселення на планетах — процедурні: теранські квартали, шахти, храми,
        крижані станції, піратські гнізда. Торгуйте, виконуйте завдання, збирайте ключі.</p>
     <h3>МІСТА</h3>
@@ -187,7 +187,7 @@ export function hudUpdate() {
   $('hud-coins').textContent = Math.floor(G.player.credits);
   $('hud-crystals').textContent = Math.floor(G.player.crystals);
   const pas = passengerActive();
-  $('hud-mode').textContent = (inSpace ? `МАНДРІВНИК · КОСМОС · КЛЮЧІ ${keysCount()}/6` : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА')
+  $('hud-mode').textContent = (inSpace ? `МАНДРІВНИК · КОСМОС · КЛЮЧІ ${keysCount()}/${KEYS.length}` : onSurface ? 'МАНДРІВНИК · ПОВЕРХНЯ' : 'ЛЕГЕНДА')
     + (pas ? ` · ТАКСІ: ${pas.name} → ${planetById(pas.target)?.name ?? '???'}` : '');
   const keysHint = $('hud-keys');
   if (keysHint) keysHint.textContent = inSpace
@@ -331,15 +331,17 @@ function drawUniverseChart(ctx, W, H) {
   for (let i = 0; i < 130; i++) ctx.fillRect(Math.random() * W, Math.random() * H, 1.3, 1.3);
 
   // проєкція світу (x,z) → полотно: межі за центрами зон ± їх радіуси
+  // v21: ось Y додано у проєкцію (×0.6) — галактики «вгору/вниз» видно на мапі
   let minx = 1e9, maxx = -1e9, minz = 1e9, maxz = -1e9;
   for (const z of SPACE_ZONES) {
+    const pz = z.center[2] - z.center[1] * 0.6;
     minx = Math.min(minx, z.center[0] - z.radius); maxx = Math.max(maxx, z.center[0] + z.radius);
-    minz = Math.min(minz, z.center[2] - z.radius); maxz = Math.max(maxz, z.center[2] + z.radius);
+    minz = Math.min(minz, pz - z.radius); maxz = Math.max(maxz, pz + z.radius);
   }
   const pad = 34;
   const sc = Math.min((W - pad * 2) / (maxx - minx), (H - pad * 2) / (maxz - minz));
   const mx = (x) => W / 2 + (x - (minx + maxx) / 2) * sc;
-  const mz = (z) => H / 2 + (z - (minz + maxz) / 2) * sc;
+  const mz = (z, y) => H / 2 + ((z - (y || 0) * 0.6) - (minz + maxz) / 2) * sc;
 
   // тонкі сполучні лінії між сусідніми галактиками (каркас Нексуса)
   ctx.strokeStyle = 'rgba(124,224,255,0.10)';
@@ -347,14 +349,14 @@ function drawUniverseChart(ctx, W, H) {
   ctx.setLineDash([3, 5]);
   for (let i = 0; i < SPACE_ZONES.length - 1; i++) {
     const a = SPACE_ZONES[i].center, b = SPACE_ZONES[i + 1].center;
-    ctx.beginPath(); ctx.moveTo(mx(a[0]), mz(a[2])); ctx.lineTo(mx(b[0]), mz(b[2])); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(mx(a[0]), mz(a[2], a[1])); ctx.lineTo(mx(b[0]), mz(b[2], b[1])); ctx.stroke();
   }
   ctx.setLineDash([]);
 
   // галактики: кольорова хмара + точка кожної планети + підпис
   for (const gal of GALAXIES) {
     const z = SPACE_ZONES[gal.zone];
-    const gx = mx(z.center[0]), gy = mz(z.center[2]);
+    const gx = mx(z.center[0]), gy = mz(z.center[2], z.center[1]);
     const gr = Math.max(26, z.radius * sc * 0.62);
     const pal = gal.palette;
     const g = ctx.createRadialGradient(gx, gy, 2, gx, gy, gr);
@@ -367,7 +369,7 @@ function drawUniverseChart(ctx, W, H) {
     // точка кожної планети галактики (розміщення реальних позицій)
     const worlds = PLANETS.filter(p => p.galaxy === gal.id && p.pos);
     for (const p of worlds) {
-      const px = mx(p.pos.x), py = mz(p.pos.z);
+      const px = mx(p.pos.x), py = mz(p.pos.z, p.pos.y);
       const vis = G.loc.visited.includes(p.id);
       const cur = G.loc.planet === p.id;
       const pr = p.main ? 3.6 : 2.2;
@@ -443,7 +445,7 @@ function drawUniverseChart(ctx, W, H) {
   ctx.textAlign = 'left';
   ctx.fillStyle = 'rgba(214,230,247,0.6)';
   ctx.font = '10px "Segoe UI", sans-serif';
-  ctx.fillText('ВСЕСВІТ ЛЕГЕНДИ · 9 ГАЛАКТИК · ПРОЄКЦІЯ ПЛОЩИНИ X–Z', 12, 18);
+  ctx.fillText(`ВСЕСВІТ ЛЕГЕНДИ · ${GALAXIES.length} ГАЛАКТИК · ПРОЄКЦІЯ ПЛОЩИНИ X–Z`, 12, 18);
 }
 
 // v19: сюжєтні цілі поточної глави (врата, які треба сканувати)
@@ -690,8 +692,9 @@ function tplMap() {
   const gal = GALAXIES.find(g => g.id === curGal);
   const chips = GALAXIES.map(g => {
     const visitedN = PLANETS.filter(p => p.galaxy === g.id && G.loc.visited.includes(p.id)).length;
+    const totalN = PLANETS.filter(p => p.galaxy === g.id).length;
     return `<button class="gal-chip ${g.id === curGal ? 'on' : ''}" data-gal="${g.id}"
-      style="--gc:${g.palette.nebA}">${esc(g.name)}<span class="gal-chip-n">${visitedN}/6</span></button>`;
+      style="--gc:${g.palette.nebA}">${esc(g.name)}<span class="gal-chip-n">${visitedN}/${totalN}</span></button>`;
   }).join('');
 
   const worlds = PLANETS.filter(p => p.galaxy === curGal && !p.hidden);
@@ -755,7 +758,7 @@ function tplMap() {
   const modeRow = G.loc.mode !== 'surface'
     ? `<div class="map-mode-row">
         <button class="sbtn ${!uni ? 'on' : ''}" data-mapmode="gal">СЕКТОР · ${esc(gal.name)}</button>
-        <button class="sbtn ${uni ? 'on' : ''}" data-mapmode="uni">ВСЕСВІТ · 9 ГАЛАКТИК</button>
+        <button class="sbtn ${uni ? 'on' : ''}" data-mapmode="uni">ВСЕСВІТ · ${GALAXIES.length} ГАЛАКТИК</button>
       </div>` : '';
   const legend = G.loc.mode === 'surface'
     ? `<div class="map-legend">
@@ -1066,7 +1069,7 @@ function tplInv() {
       </div>
     </div>
     <div class="inv-grid">${cells}</div>
-    <div class="section-title">ЗОРЯНІ КЛЮЧІ · ${keysCount()}/6</div>
+    <div class="section-title">ЗОРЯНІ КЛЮЧІ · ${keysCount()}/${KEYS.length}</div>
     <div class="key-list">${keyCards}</div>${endCard}`;
 }
 
@@ -1087,7 +1090,7 @@ function tplQuests() {
         return `<div class="pg-row ${done ? 'done' : ''}"><b>${done ? '✔' : '◇'} ${esc(wp.beacon || 'Врата')}</b> · ${esc(wp.name)} · ${esc(gal2?.name || '')} галактика</div>`;
       }).join('')}</div>
       <div class="q-desc" style="margin-top:6px">Як виконати: Мапа [M] → знайдіть планету → «АВТОПІЛОТ» (або R у космосі → список планет). Приземліться, відкрийте ТЕЛЕФОН [P] → МІСЦЯ → «МАРШРУТ» до врат — стрілка покаже дорогу. Скануйте врата [E]. У кожному такому місті гуляє капітан — перехожі підкажуть, де він.</div>` : ''}
-      <div class="q-progress">Зібрано ключів: ${keysCount()}/6</div>
+      <div class="q-progress">Зібрано ключів: ${keysCount()}/${KEYS.length}</div>
     </div>`;
   if (pas) {
     html += `<div class="quest-card side">
@@ -1250,7 +1253,7 @@ function tplProfile() {
       <div class="ship-stat"><div class="ss-val">${G.loc.visited.length}/${PLANETS.length}</div><div class="ss-label">СВІТІВ ВІДВІДАНО</div></div>
       <div class="ship-stat"><div class="ss-val">${galsVisited}/9</div><div class="ss-label">ГАЛАКТИК</div></div>
       <div class="ship-stat"><div class="ss-val">${gal ? gal.name : '—'}</div><div class="ss-label">СЕКТОР</div></div>
-      <div class="ship-stat"><div class="ss-val">${keysCount()}/6</div><div class="ss-label">КЛЮЧІ</div></div>
+      <div class="ship-stat"><div class="ss-val">${keysCount()}/${KEYS.length}</div><div class="ss-label">КЛЮЧІ</div></div>
     </div>
     ${ending ? `<div class="artifact-card"><div class="art-name">ФІНАЛ: ${esc(ending.title)}</div>
       <div class="art-desc">${esc(ending.desc)}</div></div>` : ''}`;
@@ -1315,7 +1318,7 @@ function tplCodex() {
     <div class="section-title">ЛЕГЕНДИ СЮЖЕТУ · ${LEGENDS.filter(l => G.loc.visited.length >= l.need).length}/${LEGENDS.length}</div>
     <div class="legend-list">${legends}</div>
     <div class="section-title">ДЕВ'ЯТЬ ГАЛАКТИК</div>${gals}
-    <div class="section-title">ШІСТЬ ЗОРЯНИХ КЛЮЧІВ · ${keysCount()}/6</div><div class="key-list">${keys}</div>
+    <div class="section-title">ШІСТЬ ЗОРЯНИХ КЛЮЧІВ · ${keysCount()}/${KEYS.length}</div><div class="key-list">${keys}</div>
     <div class="section-title">ФРАКЦІЇ ВСЕСВІТУ</div>${facs}
     <div class="section-title">ФІНАЛИ</div>${ends}
     <div class="section-title">ЛЕГЕНДА ВСЕСВІТУ</div>
@@ -1323,7 +1326,9 @@ function tplCodex() {
     із власними характерами. Десь у руїнах Херона рейнджер LEGEND-01 уперше почув передачу:
     «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ'ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН».
     Мережа Нексус колись з'єднувала ці світи — її зруйнувала війна за вплив,
-    шість Зоряних Ключів розсипалися галактиками, а Землю сховано від усіх мап.
+    шість старих Зоряних Ключів розсипалися галактиками, а Землю сховано від усіх мап.
+    Відтоді всесвіт виріс: нагорі спалахують БЕЛЛУМ і ЛОГІКА, унизу дихають КАРПАТІЯ
+    й СИЛЕНЦІУМ — тринадцятий шлях, якого не було в старій передачі.
     Легенд відкриє шлях. Те, яким він буде — вирішує рейнджер.</div>`;
 }
 

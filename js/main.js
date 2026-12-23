@@ -4,14 +4,15 @@
 import { G, Bus, save, loadGame, newGame, hasSave, planetById, gain, pay, invCount,
          activateSide, tryCompleteSide, mainStage, suitMax, chooseEnding,
          acceptCityQuest, completeCityQuest, acceptPassenger,
-         nasaAccept, nasaComplete, onLanded, shipFuelMax, shipHullMax } from './systems.js';
+         nasaAccept, nasaComplete, onLanded, shipFuelMax, shipHullMax,
+         sideDialog, joinWarSide, leaveWarSide, mathAnswer, completeMemoryQuest, collectMemory } from './systems.js';
 import { UI, initUI, showLoading, setLoading, hideLoading, showMenu, hideMenu,
          toast, hudUpdate, hudSpeed, openPanel, closePanel, panelOpen, dialogOpen,
          closeDialog, showDialog, hideModal, touchMode, IS_TOUCH, openApPicker,
          showPlanetInfo, hidePlanetInfo, planetInfoOpen } from './ui.js';
 import { SpaceWorld } from './space.js';
 import { IsoWorld } from './iso.js';
-import { PLANETS } from './data.js';
+import { PLANETS, SIDE_QUESTS } from './data.js';
 import { AudioManager } from './audio.js';
 import { MAIN_QUEST } from './data.js';
 import { instAction } from './interiors.js';
@@ -98,6 +99,41 @@ Bus.on('dialog-action', (a) => {
   if (a.act === 'close') return;
   if (a.act === 'exit-surface') { leaveSurface(); return; }
   if (a.act === 'accept-side') { activateSide(a.data); return; }
+  // ---------- v21: війна Беллума, математика Оракула, спогади Силленціуму ----------
+  if (a.act === 'join-war') {
+    const name = joinWarSide(a.data);
+    showDialog({ title: 'ВИ У БОЮ', text: `Ти в строю ${name}. Ворог падає — вулиці відповідають. Воюй МЕЧЕМ [G] або ВОГНЕМ [Пробіл], тримай фронт.`, actions: [{ label: 'У бій', act: 'close' }] });
+    return;
+  }
+  if (a.act === 'leave-war') { leaveWarSide(); showDialog({ title: 'ДЕЗЕРТИР', text: 'Ти вийшов зі строю. Обидва фронти запам’ятали це мовчки.', actions: [{ label: 'Гаразд', act: 'close' }] }); return; }
+  if (a.act === 'math-answer') {
+    const res = mathAnswer(a.data.qid, a.data.pick, a.data.ok);
+    if (res) showDialog(res);
+    return;
+  }
+  if (a.act === 'retry-math') {
+    const q = SIDE_QUESTS.find(x => x.id === a.data);
+    const pl = planetById(q ? q.planet : 'logica_oracle');
+    const dlg = pl ? sideDialog(pl.id) : null;
+    if (dlg) showDialog(dlg);
+    return;
+  }
+  if (a.act === 'complete-memory') {
+    const res = completeMemoryQuest();
+    if (res) showDialog(res);
+    return;
+  }
+  if (a.act === 'collect-memory') {
+    const res = collectMemory(a.data);
+    if (res) {
+      showDialog({ title: 'СПОГАД ЗБЕРЕЖЕНО', text: res.all
+        ? `Архів зібрано повністю (${res.n}/5). Повернись до Архіваріуса Тиші на МОНУМЕНТІ — він віддасть Ключ XIII.`
+        : `Монумент віддав спогад (${res.n}/5). Наступний чекає на іншій планеті Силленціуму.`, actions: [{ label: 'Закрити', act: 'close' }] });
+    } else {
+      toast('Цей монумент уже віддав свій спогад', 2400, 'info');
+    }
+    return;
+  }
   if (a.act === 'accept-cq') { acceptCityQuest(a.data.planetId, a.data.key); return; }
   if (a.act === 'complete-cq') {
     const res = completeCityQuest(a.data.planetId, a.data.key);

@@ -1,6 +1,6 @@
 // ============================================================
 // LEGENDA SPACE — COSMIC LEGEND: база всесвіту
-// 9 галактик · 54 світи · 6 Зоряних Ключів · Загублена Земля.
+// 13 галактик · 74 світи · 7 Зоряних Ключів · Загублена Земля.
 // Всесвіт IBONARIUM GAMEWORK; палітри галактик — з референс-галереї
 // «Космічні фракції». Планети — детерміновані процедурні тіла
 // з текстурами Solar System Scope (CC BY 4.0) на ключовых мирах.
@@ -36,6 +36,15 @@ export const SPACE_ZONES = [
     palette: { fog: '#03151c', nebA: '#1cd0e0', nebB: '#0a6c86', star: '#ccf6ff', light: '#7ce0ff', accent: '#3fd6ee', ambient: '#06333e' } },
   { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-4648.0, 2324.0, 3652.0], radius: 1200,
     palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
+  // v21: розширення всесвіту 9→13 — дві галактики ВГОРУ і дві ВНИЗ (порожнеча над і під площиною)
+  { index: 9,  id: 'war',       name: 'WAR EMBER',   sub: 'Гарячий фронт',     center: [900.0, 4100.0, -500.0],    radius: 1200,
+    palette: { fog: '#170503', nebA: '#ff7a1e', nebB: '#93180a', star: '#ffd0a8', light: '#ff9a5e', accent: '#ff5522', ambient: '#4a0e04' } },
+  { index: 10, id: 'logic',     name: 'LOGIC GRID',  sub: 'Мережа алгоритмів', center: [-2600.0, 5200.0, 1500.0],  radius: 1200,
+    palette: { fog: '#02140c', nebA: '#39ff6e', nebB: '#0a8a4a', star: '#d2ffe0', light: '#7cffb8', accent: '#22ff88', ambient: '#06331e' } },
+  { index: 11, id: 'carpatia',  name: 'CARPATHIA',   sub: 'Ліс і гори',        center: [2300.0, -3100.0, 2400.0],  radius: 1200,
+    palette: { fog: '#0a1410', nebA: '#5e9a6e', nebB: '#2e5a42', star: '#e2ffd9', light: '#a8e8c0', accent: '#68d8a0', ambient: '#123824' } },
+  { index: 12, id: 'silentium', name: 'SILENTIUM',   sub: 'Архів тиші',        center: [-900.0, -4800.0, -1700.0], radius: 1200,
+    palette: { fog: '#0c0d13', nebA: '#8e9ab8', nebB: '#3e4662', star: '#ffffff', light: '#c8d2e8', accent: '#9aa8c8', ambient: '#232838' } },
 ];
 
 const SPAWN_RAW = { position: [-423.3, 124.5, -845.4], look_at: [-635.0, -62.2, -1953.4] };
@@ -75,6 +84,12 @@ export const FACTIONS = {
   'НАСА':                { color: '#fc6d26', desc: 'Агентство старої Землі. Офіційно — за повернення додому. Неофіційно — перехоплює дані Нексуса, вербує пілотів і ховає свої бази по всьому всесвіту.' },
 };
 
+// v21: сторони міської війни в галактиці Беллум (js/war.js)
+export const WAR_TEAMS = {
+  A: { name: 'ЗАЛІЗНИЙ ЛЕГІОН',  color: '#ff5a4e', faction: 'Драксійська Імперія', side: 'наступ' },
+  B: { name: 'ПІРАТИ ПУСТОТИ',   color: '#ffc86e', faction: 'Пірати Пустоти',      side: 'оборона' },
+};
+
 // ------------------------------------------------------------
 // 9 ГАЛАКТИК — колір, газ, туманності
 // palette: nebA/nebB/nebC — шари газу, star — колір зір, sun — колір місцевого сонця
@@ -99,6 +114,15 @@ export const GALAXIES = [
     mainTex: '2k_earth_daymap.jpg', mainR: 70, mainHueA: 190, mainHueB: 210, mainBanded: false },
   { id: 'fractura', name: 'ФРАКТУРА', tag: 'Розлом',         chapter: 'VIII', zone: 8, palette: SPACE_ZONES[8].palette,
     mainTex: '2k_venus_atmosphere.jpg', mainR: 76, mainHueA: 330, mainHueB: 350, mainBanded: false },
+  // v21: галактики розширення — вгору (Війна, Логіка) і вниз (Карпатія, Силленціум)
+  { id: 'bellum',    name: 'БЕЛЛУМ',    tag: 'Війна',         chapter: 'X',    zone: 9, palette: SPACE_ZONES[9].palette,
+    mainTex: '2k_venus_atmosphere.jpg', mainR: 70, mainHueA: 8,   mainHueB: 28,  mainBanded: false },
+  { id: 'logica',    name: 'ЛОГІКА',    tag: 'Мова машин',    chapter: 'XI',   zone: 10, palette: SPACE_ZONES[10].palette,
+    mainTex: '2k_mercury.jpg',  mainR: 74,  mainHueA: 130, mainHueB: 160, mainBanded: false },
+  { id: 'carpatia',  name: 'КАРПАТІЯ',  tag: 'Ліс і гори',    chapter: 'XII',  zone: 11, palette: SPACE_ZONES[11].palette,
+    mainTex: null,              mainR: 90,  mainHueA: 118, mainHueB: 142, mainBanded: false },
+  { id: 'silentium', name: 'СИЛЕНЦІУМ', tag: 'Архів тиші',    chapter: 'XIII', zone: 12, palette: SPACE_ZONES[12].palette,
+    mainTex: '2k_moon.jpg',     mainR: 82,  mainHueA: 222, mainHueB: 245, mainBanded: false },
 ];
 
 // палітра галактики = палітра її зони космосу (наші кольори SPACE-STUDIES)
@@ -213,6 +237,14 @@ export const TYPE_DEF = {
     set: ['shop1', 'shop2', 'market', 'mall', 'rinok', 'podil_merch', 'moderna'],   // v19: сет синхронізовано з папкою iso
     props: ['lamp', 'bench_r', 'awning_r', 'crate', 'crate2', 'crate3', 'container_r', 'fountain', 'lamp_b'],
     mult: { crystal: 0.95, metal: 0.95, medkit: 0.95, fuel: 0.85, chip: 0.85, battery: 0.9 },
+  },
+  // v21: альпійський біом — Карпатія: смереки, хребти, села в долинах
+  alpine: {
+    tint: '#d2ecdd', emissive: 0.12, rMin: 26, rMax: 34,
+    biome: { groundA: '#3e6e42', groundB: '#31592f', rock: '#5e6e72', decor: '#8ece7e', hazard: '#2e6e8e', hazardName: 'гірська річка' },
+    set: ['dacha1', 'pech_villa', 'old_manor', 'shop2', 'stalin', 'khrus'],
+    props: ['pine', 'tree_o', 'tree_o2', 'tree_willow', 'bush', 'mtn_rock', 'mtn_rock2', 'lamp_b', 'fence_park', 'bench_r'],
+    mult: { crystal: 0.9, metal: 0.9, medkit: 1.2, fuel: 1.0, chip: 1.0, battery: 1.1 },
   },
 };
 
@@ -401,6 +433,78 @@ const WORLD_ROWS = [
   { g: 'origin', id: 'origin_terranova', name: 'ТЕРРА НОВА', type: 'terran', orbit: 2100, angle: 0.8, y: 50, r: 31,
     station: 'Друга Земля', chief: 'Картограф Зоря', trader: 'Переселенець Надія',
     desc: 'Землеподібний світ на краю Оріджина. Шостий Ключ відкриває шлях додому.', beacon: 'Врата Терри' },
+
+  // ================================================================
+  // v21: РОЗШИРЕННЯ ВСЕСВІТУ 9→13 — глави X, XI, XII, XIII
+  // ================================================================
+
+  // X БЕЛЛУМ — галактика війни: вгору від площини
+  { g: 'bellum', id: 'bellum_rupture', name: 'РОЗЛОМ', type: 'military', main: true, orbit: 900, angle: 0.6, y: 60, r: 32,
+    station: 'Лінія Оборони', chief: 'Генерал Вир', trader: 'Квартирмайстер Залізо',
+    desc: 'Планета, розламана навпіл. Між половинами — вогонь, і жодна сторона не пам’ятає, хто стрілянув першим.', quest: 'sq_rupture' },
+  { g: 'bellum', id: 'bellum_front', name: 'ФРОНТ', type: 'military', orbit: 1400, angle: 2.2, y: -80, r: 26,
+    station: 'Траншея-17', chief: 'Сержант Грім', trader: 'Мародер Пил',
+    desc: 'Тут фронт — це професія. В окопах росте більше заліза, ніж трави.' },
+  { g: 'bellum', id: 'bellum_ember', name: 'ЖАРОВА', type: 'volcanic', orbit: 1800, angle: 3.7, y: 90, r: 28,
+    station: 'Гарнізон Згарища', chief: 'Майор Клепка', trader: 'Скупник Шлак',
+    desc: 'Вулкани воюють самі. Гарнізон лише фіксує переможців.' },
+  { g: 'bellum', id: 'bellum_scorch', name: 'ОПІКИ', type: 'desert', orbit: 1500, angle: 4.8, y: -60, r: 24,
+    station: 'Пиловий Блокпост', chief: 'Капітан Барва', trader: 'Барига Руда',
+    desc: 'Колишній курорт. Тепер сховище зброї під пісками.' },
+  { g: 'bellum', id: 'bellum_veteran', name: 'ВЕТЕРАН', type: 'ancient', orbit: 2100, angle: 5.5, y: 40, r: 25,
+    station: 'Меморіал Полів', chief: 'Старий Тихон', trader: 'Антиквар Сет',
+    desc: 'Мертвий світ-пам’ятник. Імена на камені читають уголос — щоб чули з орбіти.', quest: 'sq_veteran' },
+
+  // XI ЛОГІКА — галактика алгоритмів: вгору і вбік
+  { g: 'logica', id: 'logica_prima', name: 'ПРАЙМ', type: 'artificial', main: true, orbit: 900, angle: 1.1, y: 50, r: 33,
+    station: 'Вузол Нуль', chief: 'Архіваріус IX', trader: 'Сортован Крізь',
+    desc: 'Машини тут говорять мовою формул. Дощ із символів не вщухає з початку записів.', quest: 'sq_prima' },
+  { g: 'logica', id: 'logica_oracle', name: 'ОРАКУЛ', type: 'ancient', orbit: 1400, angle: 2.6, y: -70, r: 27,
+    station: 'Двері Питань', chief: 'Оракул Тета', trader: 'Ваговач Сума',
+    desc: 'Двері відкриваються простими числами. Кожне неправильне натискання — мовчання ще на добу.', quest: 'sq_oracle' },
+  { g: 'logica', id: 'logica_matrix', name: 'МАТРИЦЯ', type: 'artificial', orbit: 1800, angle: 3.9, y: 90, r: 29,
+    station: 'Потік-Один', chief: 'Куратор Нуль-Один', trader: 'Трендер Дельта',
+    desc: 'Планета-обчислювач. Задачі тут не розв’язують — ними дихають.' },
+  { g: 'logica', id: 'logica_zeros', name: 'НУЛІ', type: 'rocky', orbit: 1500, angle: 4.9, y: -50, r: 24,
+    station: 'Дата-Могильник', chief: 'Хранитель Паритет', trader: 'Скупник Байт',
+    desc: 'Сховище старих даних. Нулі важать більше, ніж здається.' },
+  { g: 'logica', id: 'logica_theorem', name: 'ТЕОРЕМА', type: 'ice', orbit: 2100, angle: 0.4, y: 30, r: 25,
+    station: 'Льодова Лема', chief: 'Професор Мира', trader: 'Асистент Довід',
+    desc: 'Докази вмерзають у лід. Найкрасивіші — не завершені.', quest: 'sq_theorem' },
+
+  // XII КАРПАТІЯ — ліс і гори: вниз від площини
+  { g: 'carpatia', id: 'carpatia_verh', name: 'ВЕРХОВИНА', type: 'alpine', main: true, orbit: 900, angle: 0.9, y: 40, r: 31,
+    station: 'Полонина Небо', chief: 'Толмач Данило', trader: 'Крайня Марічка',
+    desc: 'Смуги хребтів, полонини й села в долинах. Колоністи з Землі зберегли рідні гори.', quest: 'sq_verh' },
+  { g: 'carpatia', id: 'carpatia_hut', name: 'САДОБА', type: 'alpine', orbit: 1400, angle: 2.4, y: -60, r: 26,
+    station: 'Гражда Садиба', chief: 'Кміть Орест', trader: 'Сировар Текля',
+    desc: 'Села зі сотні дворів. Сир тут міняють на все — навіть на новини.' },
+  { g: 'carpatia', id: 'carpatia_smereka', name: 'СМЕРЕКА', type: 'jungle', orbit: 1800, angle: 3.6, y: 80, r: 28,
+    station: 'Лісний Кордон', chief: 'Лісовик Мокош', trader: 'Збирач Мох',
+    desc: 'Смереки до неба. Хто зайшов у глибинний ліс — виходить із піснею.' },
+  { g: 'carpatia', id: 'carpatia_tuman', name: 'ТУМАН', type: 'ocean', orbit: 1500, angle: 4.7, y: -90, r: 27,
+    station: 'Озерний Дзвін', chief: 'Тримач Кажан', trader: 'Рибалка Відро',
+    desc: 'Гірські озера в хмарах. Туман тут густіший за карту.' },
+  { g: 'carpatia', id: 'carpatia_skarb', name: 'СКАРБ', type: 'ancient', orbit: 2100, angle: 5.8, y: 20, r: 25,
+    station: 'Печера Ольха', chief: 'Опішняк Васуль', trader: 'Шукач Крайна',
+    desc: 'У печерах сховані артефакти перших колоністів. Карта тут — пісня, а ключ — пісня.', quest: 'sq_skarb' },
+
+  // XIII СИЛЕНЦІУМ — архів тиші: глибоко вниз, кільце монументів
+  { g: 'silentium', id: 'silentium_monument', name: 'МОНУМЕНТ', type: 'ancient', main: true, orbit: 900, angle: 1.3, y: 30, r: 30,
+    station: 'Кільце Архіву', chief: 'Архіваріус Тиша', trader: 'Реєстратор Полина',
+    desc: 'Тринадцятий монумент на кільці мертвих світів. Він питає — і чекає правильного питання.', quest: 'sq_monument' },
+  { g: 'silentium', id: 'silentium_echo', name: 'ВІДЛУННЯ', type: 'ancient', orbit: 1400, angle: 2.8, y: -60, r: 26,
+    station: 'Зала Голосів', chief: 'Луна Перво', trader: 'Ехо-Майстер',
+    desc: 'Тут повторюються події, які вже траплялись. І деякі, які ще ні.' },
+  { g: 'silentium', id: 'silentium_lavanda', name: 'ЛАВАНДА', type: 'terran', orbit: 1800, angle: 3.8, y: 70, r: 28,
+    station: 'Поля Спокою', chief: 'Садівниця Вета', trader: 'Олійник Квітка',
+    desc: 'Планета фіолетових полів. Ніхто не знає, хто їх посадив. Мовчить — як і все тут.', quest: 'sq_lavanda' },
+  { g: 'silentium', id: 'silentium_archive', name: 'АРХІВ', type: 'artificial', orbit: 1500, angle: 4.9, y: -40, r: 27,
+    station: 'Стек Летопису', chief: 'Бібліотекар Ом', trader: 'Каталогізатор Індекс',
+    desc: 'Сховище пам’яті про Загублену Землю. Стеки до горизонту, шлях — за алфавітом.' },
+  { g: 'silentium', id: 'silentium_tisha', name: 'ТИША', type: 'rocky', orbit: 2100, angle: 0.7, y: 10, r: 24,
+    station: 'Пост Останній', chief: 'Мовчун Сім', trader: 'Реєстратор Нуль',
+    desc: 'Світ, де звук заборонений не законом, а повагою.' },
 ];
 
 // Сонячні текстури для найбільш відповідних світів (Solar System Scope, CC BY 4.0)
@@ -439,6 +543,8 @@ export const KEYS = [
   { id: 'k4', name: 'Зоряний Ключ IV · ПАМ’ЯТЬ',  planet: 'celestia_seraph', color: '#8ef2a8', desc: 'Оживляє давні станції й архіви.' },
   { id: 'k5', name: 'Зоряний Ключ V · ОРІДЖИН',   planet: 'origin_ark', color: '#ff9a6e', desc: 'Розкриває історію Старійшин.' },
   { id: 'k6', name: 'Зоряний Ключ VI · ТЕРРА',    planet: 'origin_terranova', color: '#ff7eb0', desc: 'Відкриває координати Землі.' },
+  // v21: тринадцятий ключ — нагорода Архіву Тиші (Силленціум)
+  { id: 'k13', name: 'Зоряний Ключ XIII · ПЕРШОДЖЕРЕЛО', planet: 'silentium_monument', color: '#c8d2e8', desc: 'Ключ, якого не існувало. Архів Тиші віддає його тому, хто збере спогади всіх галактик.' },
 ];
 export const EARTH_ID = 'earth_hidden';
 
@@ -478,6 +584,7 @@ export const PLANETS = WORLD_ROWS.map((row, i) => {
       vesper: 'Терранський Союз', solaris: 'Орбітальний Синдикат', verdant: 'Старійшини',
       inferno: 'Драксійська Імперія', cryon: 'Дослідницький Альянс', obscura: 'Пірати Пустоти',
       celestia: 'Давній Орден', fractura: 'Орден Вимірів', origin: 'Штаб Нексуса',
+      bellum: 'Драксійська Імперія', logica: 'Штаб Нексуса', carpatia: 'Терранський Союз', silentium: 'Старійшини',
     }[row.g] : 'Терранський Союз',
     danger: row.main ? 1 : (row.type === 'anomaly' || row.type === 'volcanic' ? 4 : (row.type === 'ice' || row.type === 'ocean' ? 2 : 3)),
     station: (OVERRIDES[row.id] && OVERRIDES[row.id].station) || row.station,
@@ -519,6 +626,10 @@ export const ASTEROID_BELTS = [
   { galaxy: 'inferno', orbit: 1870, angleA: 3.4, angleB: 5.2, count: 40, ySpread: 280, label: 'Багрові Осколки' },
   { galaxy: 'cryon', orbit: 1950, angleA: 4.6, angleB: 6.0, count: 38, ySpread: 220, label: 'Льодяні Призми' },
   { galaxy: 'obscura', orbit: 1740, angleA: 0.2, angleB: 2.4, count: 36, ySpread: 300, label: 'Фіолетові Голки' },
+  // v21: осколки війни Беллума — уламки розламаних планет
+  { galaxy: 'bellum', orbit: 1620, angleA: 0.6, angleB: 2.6, count: 46, ySpread: 320, label: 'Уламки Розлому' },
+  { galaxy: 'bellum', orbit: 2050, angleA: 3.2, angleB: 5.4, count: 38, ySpread: 280, label: 'Прах Ветерана' },
+  { galaxy: 'silentium', orbit: 1880, angleA: 1.0, angleB: 3.0, count: 34, ySpread: 240, label: 'Срібний Пил Архіву' },
 ];
 
 // ------------------------------------------------------------
@@ -602,10 +713,10 @@ export const MAIN_QUEST = [
 
 export const ENDINGS = [
   { id: 'home',    title: 'ПОВЕРНЕННЯ ДО ДОМУ',   desc: 'Легенд веде флоти Союзу до Землі. Людство повертається додому, і реєстр Нексуса вписує нову зоряну дорогу.' },
-  { id: 'alliance',title: 'ОБ’ЄДНАНІ ГАЛАКТИКИ',  desc: 'Дев’ять галактик підписують Союзний Кодекс. Нексус стає мостом, а не зброєю.' },
-  { id: 'master',  title: 'ВОЛОДАР НЕКСУСА',      desc: 'Легенд приймає керування мережею. Двері дев’яти галактик відкриває одна рука.' },
+  { id: 'alliance',title: 'ОБ’ЄДНАНІ ГАЛАКТИКИ',  desc: 'Тринадцять галактик підписують Союзний Кодекс. Нексус стає мостом, а не зброєю.' },
+  { id: 'master',  title: 'ВОЛОДАР НЕКСУСА',      desc: 'Легенд приймає керування мережею. Двері тринадцяти галактик відкриває одна рука.' },
   { id: 'destroy', title: 'ЗНИЩИТИ НЕКСУС',       desc: 'Мережу закрито назавжди. Ніхто більше не повторить війну Старійшин.' },
-  { id: 'unknown', title: 'НЕВІДОМЕ',             desc: 'За дев’ятьма галактиками відкривається десятий шлях — і Легенд іде туди першим.' },
+  { id: 'unknown', title: 'НЕВІДОМЕ',             desc: 'За дев’ятьма галактиками відкрились ще чотири шляхи — Війна, Логіка, Ліс і Тиша. Легенд іде всіма — і тринадцятим першим.' },
 ];
 
 // Побічні завдання станцій (переприв’язані до нових світів)
@@ -616,6 +727,16 @@ export const SIDE_QUESTS = [
   { id: 'sq_thalos', planet: 'verdant_thalos',title: 'Дані з глибини',    giver: 'Гідролог Сніг', desc: 'Підводні Вежі хочуть дата-чипи для сонара. Купіть 2 і віднесіть Снігу.', need: 2, kind: 'deliver', item: 'chip', reward: { coins: 700, crystals: 35 } },
   { id: 'sq_mord',   planet: 'inferno_mord',  title: 'Чистка секторів',   giver: 'Ветеран Кора', desc: 'Піратські дрони гніздяться у руїнах Морда. Знищіть 5 дронів.', need: 5, kind: 'kill', item: null, reward: { coins: 600, crystals: 25 } },
   { id: 'sq_zero',   planet: 'cryon_zero',    title: 'Криогенні метали',  giver: 'Інженер Юн', desc: 'Заморожена Станція розвалюється. Принесіть інженеру Юну 4 одиниці металів.', need: 4, kind: 'deliver', item: 'metal', reward: { coins: 800, crystals: 30 } },
+  // v21: квести розширення — Беллум, Логіка, Карпатія, Силленціум
+  { id: 'sq_rupture', planet: 'bellum_rupture', title: 'Кров і пил',      giver: 'Генерал Вир', desc: 'Легіон і Пірати ділять Розлом. Оберіть бік у командира і знищіть 12 бійців ворога на вулицях міста.', need: 12, kind: 'kill', item: null, progLabel: 'Знищено бійців ворога', reward: { coins: 900, crystals: 40 } },
+  { id: 'sq_veteran', planet: 'bellum_veteran', title: 'Плити пам’яті',   giver: 'Старий Тихон', desc: 'Меморіал Полів потребує 6 одиниць металів на нові плити імен. Принесіть — імена чекатимуть вічно.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 650, crystals: 25 } },
+  { id: 'sq_prima',   planet: 'logica_prima',   title: 'Мова формул',     giver: 'Архіваріус IX', desc: 'Вузол Нуль перекладає мову Нексуса. Принесіть 4 дата-чипи — Архів віддасть частину висновків.', need: 4, kind: 'deliver', item: 'chip', reward: { coins: 750, crystals: 35 } },
+  { id: 'sq_oracle',  planet: 'logica_oracle',  title: 'Двері Питань',    giver: 'Оракул Тета', desc: 'Двері відкриваються числами. Розв’яжіть 3 задачі Оракула — і він віддасть фрагмент мови Нексуса.', need: 3, kind: 'math', item: null, progLabel: 'Задач розв’язано', reward: { coins: 900, crystals: 45 } },
+  { id: 'sq_theorem', planet: 'logica_theorem', title: 'Льодова лема',    giver: 'Професор Мира', desc: 'Обчислення на ТЕОРЕМІ їдять заряди. Принесіть 5 батарей — і докази відтануть.', need: 5, kind: 'deliver', item: 'battery', reward: { coins: 700, crystals: 30 } },
+  { id: 'sq_verh',    planet: 'carpatia_verh',  title: 'Полонина Небо',   giver: 'Толмач Данило', desc: 'На полонині гірські шторми. Принесіть 4 медпакети — пастухи збираються в гори.', need: 4, kind: 'deliver', item: 'medkit', reward: { coins: 600, crystals: 25 } },
+  { id: 'sq_skarb',   planet: 'carpatia_skarb', title: 'Пісня печер',     giver: 'Опішняк Васуль', desc: 'Мародери тягнуть артефакти перших колоністів із печер Ольхи. Знищіть 6 мародерів — скарб лишиться в горах.', need: 6, kind: 'kill', item: null, progLabel: 'Знищено мародерів', reward: { coins: 850, crystals: 35 } },
+  { id: 'sq_lavanda', planet: 'silentium_lavanda', title: 'Поля спокою',  giver: 'Садівниця Вета', desc: 'Лаванда світиться від сонячних батарей. Принесіть 3 кристали — і поля зацвітуть яскравіше.', need: 3, kind: 'deliver', item: 'crystal', reward: { coins: 800, crystals: 20 } },
+  { id: 'sq_monument', planet: 'silentium_monument', title: 'Тринадцятий спогад', giver: 'Архіваріус Тиша', desc: 'Архів мовчить, бо його ніхто не питає. Зберіть 5 спогадів Силленціуму (Відлуння, Лаванда, Архів, Тиша, Монумент) — і Архів віддасть Ключ XIII.', need: 5, kind: 'memory', item: null, progLabel: 'Зібрано спогадів', reward: { coins: 1200, crystals: 50 } },
 ];
 
 // Звання / підказки
@@ -631,7 +752,7 @@ export const TIPS = [
   'Порада: кожна планета купує товари за своїми цінами — торгівля приносить монети.',
   'Порада: енергобатареї перезаряджають всю зброю до повного магазину.',
   'Порада: медпакет [X] лікує костюм на поверхні планети.',
-  'Порада: шість Зоряних Ключів — шість світів зі Вратами: Херон, Елізіум, Ванта, Сераф, Арк, Терра Нова.',
+  'Порада: шість старих Зоряних Ключів — шість світів зі Вратами: Херон, Елізіум, Ванта, Сераф, Арк, Терра Нова. Сьомий чекає в Архіві Тиші.',
   'Порада: музика — це альбом LAVANDA SPACE MUSIC. Інших звуків у LEGEND.SPACE немає.',
   'Порада: поселення на планетах різні — теранські квартали, шахти, храми, крижані станції.',
   'Порада: після фіналу на Оріджині Прайм відкриється Земля.',
@@ -890,4 +1011,14 @@ TIPS.push(
   'Порада: врата на мапі [M] — золотий ромб; сюжетна ціль — пульсуюче золоте кільце.',
   'Порада: R у космосі — список УСІХ планет для автопілота; у польоті камера вільна.',
   'Порада: капітани старого флоту гуляють містом як звичайні люди — розпитайте перехожих.',
+);
+
+// ПІДКАЗКИ v21 — розширення всесвіту 9→13
+TIPS.push(
+  'Порада: над старими дев’ятьма галактиками є ще дві — БЕЛЛУМ (війна) і ЛОГІКА (мова машин). Лети угору.',
+  'Порада: під площиною галактик — КАРПАТІЯ (ліс і гори) і СИЛЕНЦІУМ (архів тиші). Лети вниз.',
+  'Порада: у містах Беллума йде війна банд 50×50 — обери бік, воюй мечем [G] чи вогнем [Пробіл].',
+  'Порада: в Оракула (Логіка) двері відкриває ряд простих чисел. Розв’язуй задачі — отримуй кристали.',
+  'Порада: у Карпатії шукай артефакти перших колоністів — вони сховані в печерах і під смереками.',
+  'Порада: Силленціум питає не про зброю, а про пам’ять. Ключ XIII — тому, хто зібрав спогади.',
 );
