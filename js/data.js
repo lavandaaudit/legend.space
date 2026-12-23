@@ -248,6 +248,15 @@ export const TYPE_DEF = {
     props: ['pine', 'tree_o', 'tree_o2', 'tree_willow', 'tree_lime', 'tree_park', 'bush', 'mtn_rock', 'mtn_rock2', 'lamp_b', 'fence_park', 'fence', 'playground', 'park_gate', 'bench_r'],
     mult: { crystal: 0.9, metal: 0.9, medkit: 1.2, fuel: 1.0, chip: 1.0, battery: 1.1 },
   },
+  // v24: біом АЛГОРИТМІВ — Логіка: графітові вежі з неоновими формулами,
+  // місто будує iso.js у СТИЛІ МАТРИЦІ (пул algo + нео-сет neo_algo_*)
+  algorithm: {
+    tint: '#93a896', emissive: 0.24, rMin: 26, rMax: 36,
+    biome: { groundA: '#2e3e34', groundB: '#24322a', rock: '#3e4e46', decor: '#4aff9e', hazard: '#1e7e4e', hazardName: 'енергетичний канал' },
+    set: ['algo', 'glass', 'moderna', 'admin4', 'holos_tower'],
+    props: ['tree_o', 'tree_park', 'bush', 'lamp_b', 'light_d', 'bcolumn', 'antenna', 'fscreen', 'bench_r', 'flowerbed'],
+    mult: { crystal: 1.1, metal: 1.0, medkit: 1.0, fuel: 1.0, chip: 1.6, battery: 1.35 },
+  },
 };
 
 // ------------------------------------------------------------
@@ -458,13 +467,13 @@ const WORLD_ROWS = [
     desc: 'Мертвий світ-пам’ятник. Імена на камені читають уголос — щоб чули з орбіти.', quest: 'sq_veteran' },
 
   // XI ЛОГІКА — галактика алгоритмів: вгору і вбік
-  { g: 'logica', id: 'logica_prima', name: 'ПРАЙМ', type: 'artificial', main: true, orbit: 900, angle: 1.1, y: 50, r: 33,
+  { g: 'logica', id: 'logica_prima', name: 'ПРАЙМ', type: 'algorithm', main: true, orbit: 900, angle: 1.1, y: 50, r: 33,
     station: 'Вузол Нуль', chief: 'Архіваріус IX', trader: 'Сортован Крізь',
     desc: 'Машини тут говорять мовою формул. Дощ із символів не вщухає з початку записів.', quest: 'sq_prima' },
   { g: 'logica', id: 'logica_oracle', name: 'ОРАКУЛ', type: 'ancient', orbit: 1400, angle: 2.6, y: -70, r: 27,
     station: 'Двері Питань', chief: 'Оракул Тета', trader: 'Ваговач Сума',
     desc: 'Двері відкриваються простими числами. Кожне неправильне натискання — мовчання ще на добу.', quest: 'sq_oracle' },
-  { g: 'logica', id: 'logica_matrix', name: 'МАТРИЦЯ', type: 'artificial', orbit: 1800, angle: 3.9, y: 90, r: 29,
+  { g: 'logica', id: 'logica_matrix', name: 'МАТРИЦЯ', type: 'algorithm', orbit: 1800, angle: 3.9, y: 90, r: 29,
     station: 'Потік-Один', chief: 'Куратор Нуль-Один', trader: 'Трендер Дельта',
     desc: 'Планета-обчислювач. Задачі тут не розв’язують — ними дихають.' },
   { g: 'logica', id: 'logica_zeros', name: 'НУЛІ', type: 'rocky', orbit: 1500, angle: 4.9, y: -50, r: 24,

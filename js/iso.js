@@ -399,7 +399,7 @@ export class IsoWorld {
     // щільність за біомом: Карпатія/альпійські — гірські краї, пустелі —
     // поодинокі останці, кристали/аномалії — майже плоскі
     // v23: ГОР БІЛЬШЕ — видимі з міста, а не тільки десь на обрії
-    const MT_BY_TYPE = { alpine: 2.0, jungle: 1.1, rocky: 1.0, ice: 1.1, volcanic: 0.9, desert: 0.8, military: 0.8, ancient: 0.7, ocean: 0.7, terran: 0.95 };
+    const MT_BY_TYPE = { alpine: 2.0, jungle: 1.1, rocky: 1.0, ice: 1.1, volcanic: 0.9, desert: 0.8, military: 0.8, ancient: 0.7, ocean: 0.7, terran: 0.95, algorithm: 0.8 };
     const mtK = isVillage ? 2.0 : (MT_BY_TYPE[p.type] || 0.6);
     const blobCount = 44 + Math.round(34 * mtK);
     for (let b = 0; b < blobCount; b++) {
@@ -986,8 +986,23 @@ export class IsoWorld {
       suburb: ['dacha1', 'attic', 'pech_villa', 'old_manor', 'solom_stal'],
       farm: ['dacha1', 'solom_stal', 'attic', 'zhek'],
     };
+    // v24: ПУЛИ МІСТА АЛГОРИТМІВ — графітові вежі з неоновими формулами
+    // домінують у КОЖНОМУ районі (стиль Матриці галактики Логіка)
+    const ALGO_POOLS = {
+      core: ['algo', 'algo', 'glass', 'algo', 'moderna'],
+      residential: ['algo', 'algo', 'moderna', 'glass', 'algo'],
+      downtown: ['algo', 'algo', 'glass', 'admin4', 'algo'],
+      industrial: ['algo', 'algo', 'holos_tower', 'algo', 'moderna'],
+      market: ['algo', 'algo', 'moderna', 'algo', 'glass'],
+      civic: ['algo', 'algo', 'admin4', 'algo', 'glass'],
+      oldtown: ['algo', 'algo', 'moderna', 'algo', 'glass'],
+      suburb: ['algo', 'glass', 'algo', 'moderna'],
+      farm: ['algo', 'algo', 'glass'],
+    };
     const poolFor = (district) => {
-      const base = isVillage ? RURAL_POOLS[district] : DISTRICT_POOLS[district];
+      const base = isVillage ? RURAL_POOLS[district]
+        : (p.type === 'algorithm' && ALGO_POOLS[district]) ? ALGO_POOLS[district]
+        : DISTRICT_POOLS[district];
       let pool = base.filter(c => BLD_POOLS[c]);
       if (pool.length === 0) pool = p.set.filter(c => BLD_POOLS[c]);
       // біом планети додає свій акцент (v14: КРІМ садових зон — передмістя

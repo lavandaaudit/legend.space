@@ -183,6 +183,10 @@ export class SpaceWorld {
     //verdant: зона 2 у космосі без тіла — будуємо головний світ тим самим рецептом
     this.buildEmeraldWorld();
 
+    // v24: головні світи НОВИХ галактик X–XIII (Беллум, Логіка, Карпатія,
+    // Силентціум) — без цього виправлення планети алгоритмів не видно в космосі
+    this.buildNewGalaxyWorlds();
+
     // головні світи гри = тіла космосу (позиції беруться зі збудованих мешів)
     this.bindMainWorlds();
     onProgress(0.4, 'ДЕВ’ЯТЬ ГАЛАКТИК НАШОГО СТИЛЮ');
@@ -317,6 +321,43 @@ export class SpaceWorld {
       p.pos = { x: entry.mesh.position.x, y: entry.mesh.position.y, z: entry.mesh.position.z };
       p.r = entry.r;
       this.planetMeshes.set(p.id, entry.mesh);
+    }
+  }
+
+  // ---------------- v24: головні світи НОВИХ галактик (X–XIII) ----------------
+  // Беллум (9), Логіка (10), Карпатія (11), Силентціум (12) — той самий
+  // рецепт, що й Environment.buildPlanets/buildEmeraldWorld: раніше ці
+  // чотири планети НЕ БУДУВАЛИСЬ у космосі взагалі (лише дані в data.js).
+  buildNewGalaxyWorlds() {
+    const rnd = mulberry(20261223);
+    for (const g of GALAXIES) {
+      if (g.zone < 9) continue;
+      const z = SPACE_ZONES[g.zone];
+      const prev = SPACE_ZONES[g.zone - 1];
+      const center = new THREE.Vector3().fromArray(z.center);
+      const approach = center.clone().sub(new THREE.Vector3().fromArray(prev.center)).normalize();
+      const geo = new THREE.SphereGeometry(g.mainR, 64, 48);
+      const tex = planetTexture(g.mainHueA, g.mainHueB, g.mainBanded);
+      const mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        color: new THREE.Color(z.palette.light),
+        emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.05,
+        roughness: 0.82, metalness: 0.02,
+      });
+      upgradeToRealTexture(mat, g.mainTex);   // реальна текстура, якщо є
+      const planet = new THREE.Mesh(geo, mat);
+      const a = Math.atan2(approach.x, approach.z) + 1 * (1.15 + rnd() * 0.7);
+      const d = 260 + rnd() * 130;
+      planet.position.set(
+        center.x + Math.sin(a) * d,
+        center.y - 50 - rnd() * 90,
+        center.z + Math.cos(a) * d
+      );
+      this.worldGroup.add(planet);
+      this.environment.anim.push({ obj: planet, fn: (t, dt) => { planet.rotation.y += dt * 0.02; } });
+      // атмосфера + кінотуманність без ореолу
+      dressPlanet(this.worldGroup, planet, g.mainR, g.mainHueA, g.mainHueB, this.environment.glow, this.environment.anim, 91 + g.zone);
+      this.environment.planetList.push({ mesh: planet, zone: g.zone, r: g.mainR });
     }
   }
 

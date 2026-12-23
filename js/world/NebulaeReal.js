@@ -201,7 +201,7 @@ function paintLagoon(ctx, S, rng) {
 // біля НОВИХ галактик (глави X–XIII) — кожна у ВЛАСНИХ кольорах
 // свого сектора, по можливості в межах прямої видимості:
 //   ember    — «Вогняна завіса» Беллуму (гаряча війна, оранжево-багрова);
-//   grid     — «Зелена мережа» Логіки (світні філаменти-формули);
+//   grid     — «Матричний дощ» Логіки (потоки символів-формул);
 //   smereka  — «Карпатський туман» (м'який зелений серпанок над
 //              силуетом хребта — ліси і гори нової батьківщини);
 //   veil     — «Срібна вуаль» Силентціуму (палі газові пасма архіву).
@@ -212,7 +212,7 @@ const NEBULAE = [
   { id: 'm8', name: 'Туманність Лагуна · M8', painter: paintLagoon, dist: 11200, size: 10200, hue: '#ff7eb0', elevDeg: 47, rotSpeed: -0.0042 },
   // v22: туманності чотирьох нових галактик — різні кольори
   { id: 'ember',   name: 'Вогняна завіса · Беллум',   painter: paintEmber,  zone: 'war',       azOff: 0.17,  dist: 11800, size: 9600, hue: '#ff7a1e', elevDeg: 44, rotSpeed: 0.0038 },
-  { id: 'grid',    name: 'Зелена мережа · Логіка',    painter: paintGrid,   zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031 },
+  { id: 'grid',    name: 'Матричний дощ · Логіка',    painter: paintMatrix,  zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031 },
   { id: 'smereka', name: 'Карпатський туман',         painter: paintMist,   zone: 'carpatia',  azOff: 0.13,  dist: 11600, size: 10200, hue: '#68d8a0', elevDeg: 38, rotSpeed: 0.0026 },
   { id: 'veil',    name: 'Срібна вуаль · Силентціум', painter: paintVeil,   zone: 'silentium', azOff: -0.13, dist: 12400, size: 9800, hue: '#9aa8c8', elevDeg: 49, rotSpeed: -0.0035 },
 ];
@@ -270,46 +270,75 @@ function paintEmber(ctx, S, rng) {
   edgeFade(ctx, S);
 }
 
-// Логіка — «ЗЕЛЕНА МЕРЕЖА»: v23 ТІЛЬКИ ГАЗ — жодних прямих філаментів
-// і ліній-полосок. РІЗНОКОЛЬОРОВИЙ емісійний газ: смарагдове ядро,
-// бірюзові пасма, блакитні поля, золотаво-янтарні клуби й фіолетова
-// периферія — світна хмара «мережі», а не креслення.
-function paintGrid(ctx, S, rng) {
+// Логіка — «МАТРИЧНИЙ ДОЩ»: v24 туманність-код галактики алгоритмів.
+// Вертикальні ПОТОКИ СИМВОЛІВ (0/1, Σ, ∫, π, √, ∞, ×) з яскравими
+// голівками й хвостами, що гаснуть — зелений «дощ» крізь темно-емальодове
+// газове тло. Жодних прямих смуг — тільки струмені символів різної довжини
+// і яскравості в три шари глибини.
+function paintMatrix(ctx, S, rng) {
   const seed = 8802;
+  // газове тло: темно-смарагдова хмара (адитивний рендер → клуби світяться)
   tintedGas(ctx, S, seed, (n, x01, y01) => {
     const d = Math.hypot((x01 - 0.5) * 1.6, (y01 - 0.5) * 1.9);
     const core = Math.exp(-d * d * 4.2);
-    const ring = Math.exp(-Math.pow((d - 0.42) * 3.4, 2));       // кільце навколо ядра
-    const v = Math.pow(Math.max(0, n - 0.30), 1.4) * Math.min(1, core * 1.8 + ring * 0.8 + 0.22);
-    // ядро смарагдове → кільце бірюзово-блакитне → окраїни фіолетово-сині
-    const r = lerp(lerp(10, 96, v * 1.7), lerp(70, 130, ring * 0.8), 0.55);
-    const g = lerp(60, 255, v * 1.9);
-    const b = lerp(30, lerp(150, 190, ring), v * 1.6);
-    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 560)];
+    const v = Math.pow(Math.max(0, n - 0.30), 1.4) * Math.min(1, core * 1.8 + 0.22);
+    const r = lerp(6, 42, v * 1.6);
+    const g = lerp(30, 130, v * 1.9);
+    const b = lerp(14, 62, v * 1.7);
+    return [Math.round(r), Math.round(g), Math.round(b), Math.round(v * 430)];
   });
-  softDot(ctx, S * 0.5, S * 0.5, S * 0.26, '40,255,120', 0.12);
-  // v23 РІЗНОКОЛЬОРОВИЙ ГАЗ — клуби в чотирьох фарбах, без жодної лінії:
-  // бірюза, блакит, золото-янтар, фіолет + малинові вузли
-  for (let i = 0; i < 120; i++) {
-    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.35) * S * 0.30;
-    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 16 + rng() * 46, lerpC([64, 226, 176], [30, 130, 120], rng()), 0.06 + rng() * 0.12);
-  }
+  softDot(ctx, S * 0.5, S * 0.5, S * 0.26, '24,180,92', 0.13);
   for (let i = 0; i < 90; i++) {
+    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.35) * S * 0.30;
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 16 + rng() * 44,
+      rng() < 0.6 ? '30,160,90' : '14,90,60', 0.07 + rng() * 0.12);
+  }
+  for (let i = 0; i < 50; i++) {
     const a = rng() * Math.PI * 2, r = S * (0.16 + rng() * 0.28);
-    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 14 + rng() * 40, lerpC([96, 168, 255], [46, 96, 190], rng()), 0.05 + rng() * 0.11);
+    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 12 + rng() * 34, '70,210,140', 0.05 + rng() * 0.10);
   }
-  for (let i = 0; i < 70; i++) {
-    const a = rng() * Math.PI * 2, r = Math.pow(rng(), 1.3) * S * 0.26;
-    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 10 + rng() * 32, lerpC([255, 208, 120], [212, 150, 60], rng()), 0.05 + rng() * 0.10);
+  // ---- МАТРИЧНИЙ ДОЩ: струмені символів у три шари глибини ----
+  const GLYPHS = '01Σ∫π√∞≈×φλΔ+01Σ01';
+  const layers = [
+    { n: 64, size: 26, aHead: 0.95, aTail: 0.16, blur: 0 },      // ближній яскравий
+    { n: 58, size: 18, aHead: 0.6,  aTail: 0.10, blur: 0 },      // середній
+    { n: 52, size: 12, aHead: 0.34, aTail: 0.06, blur: 0 },      // далекий тьмяний
+  ];
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const L of layers) {
+    for (let i = 0; i < L.n; i++) {
+      const x = rng() * S;
+      const y0 = rng() * S;
+      const len = 5 + Math.floor(rng() * 26);
+      const step = L.size * 1.12;
+      const hot = Math.floor(rng() * len);        // позиція яскравої голівки
+      for (let k = 0; k < len; k++) {
+        const y = y0 - k * step;
+        if (y < -step || y > S + step) continue;
+        const t = k / Math.max(1, len - 1);
+        const a = (k === hot ? L.aHead : L.aTail + (1 - Math.abs(t - (hot / Math.max(1, len - 1)))) * 0.14);
+        const gch = GLYPHS[Math.floor(rng() * GLYPHS.length)];
+        if (k === hot) {
+          ctx.fillStyle = `rgba(225,255,235,${a})`;
+          ctx.font = `bold ${L.size}px monospace`;
+          ctx.fillText(gch, x + (rng() - 0.5) * 3, y);
+        } else {
+          ctx.fillStyle = `rgba(70,235,130,${a})`;
+          ctx.font = `${L.size}px monospace`;
+          ctx.fillText(gch, x + (rng() - 0.5) * 3, y);
+        }
+      }
+    }
   }
-  for (let i = 0; i < 80; i++) {
-    const a = rng() * Math.PI * 2, r = S * (0.22 + rng() * 0.26);
-    softDot(ctx, S * 0.5 + Math.cos(a) * r, S * 0.5 + Math.sin(a) * r, 18 + rng() * 48, lerpC([140, 96, 200], [84, 52, 140], rng()), 0.05 + rng() * 0.10);
-  }
-  // вузли — «ядра обчислень» (м'які світні клуби, не лінії)
-  for (let i = 0; i < 26; i++) {
-    const x = S * (0.2 + rng() * 0.6), y = S * (0.2 + rng() * 0.6);
-    softDot(ctx, x, y, 6 + rng() * 14, rng() < 0.7 ? '140,255,180' : '255,224,150', 0.2 + rng() * 0.3);
+  // декілька «формул-довжин» серед дощу — цільі рядки з формулами
+  const FORMULAS = ['e^iπ+1=0', 'Σn=1..∞', '∫e^-x²dx', 'φ=(1+√5)/2'];
+  for (let i = 0; i < 5; i++) {
+    const x = S * (0.12 + rng() * 0.76);
+    const y = S * (0.12 + rng() * 0.76);
+    ctx.fillStyle = 'rgba(150,255,190,0.5)';
+    ctx.font = `bold ${Math.round(S * 0.02)}px monospace`;
+    ctx.fillText(FORMULAS[i % FORMULAS.length], x, y);
   }
   flareStar(ctx, S * 0.50, S * 0.48, 4.4, '214,255,230', true);
   for (let i = 0; i < 110; i++) {

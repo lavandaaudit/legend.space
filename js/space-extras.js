@@ -228,6 +228,74 @@ function buildRaider(fallbackGlow) {
 }
 
 // ============================================================
+// ============================================================
+// v24 «СВІТ АЛГОРИТМІВ» — ЛОГІКА: формули, що світяться
+// Текстурні генератори формул: цільові (глоу) і «розсипані»
+// (кожен символ — з власним зсувом/поворотом, пил дробинки).
+// ============================================================
+const FORMULA_STRINGS = [
+  'e^iπ+1=0', '∫e^(-x²)dx=√π', 'x=(-b±√(b²-4ac))/2a', 'a²+b²=c²',
+  'φ=(1+√5)/2', 'Σn=1..∞', 'sin²x+cos²x=1', 'lim(1+1/n)^n=e',
+  '0110100110', 'λx.x+x', 'd/dx e^x=e^x', '1+1=10',
+];
+const FORMULA_FONT = '"DejaVu Sans Mono", "Courier New", monospace';
+
+function formulaTexture(text, size = 44) {
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = `bold ${size}px ${FORMULA_FONT}`;
+  const w = Math.max(160, Math.ceil(probe.measureText(text).width) + 90);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = Math.round(size * 2.6);
+  const x = c.getContext('2d');
+  x.font = `bold ${size}px ${FORMULA_FONT}`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.shadowColor = 'rgba(57,255,110,0.95)';
+  x.shadowBlur = size * 0.5;
+  x.fillStyle = 'rgba(150,255,200,0.95)';
+  x.fillText(text, w / 2, c.height / 2);
+  x.shadowBlur = size * 0.16;
+  x.fillStyle = 'rgba(238,255,244,0.95)';
+  x.fillText(text, w / 2, c.height / 2);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+function formulaScatterTexture(text, size = 44) {
+  const probe = document.createElement('canvas').getContext('2d');
+  probe.font = `bold ${size}px ${FORMULA_FONT}`;
+  const w = Math.max(220, Math.ceil(probe.measureText(text).width) + 240);
+  const c = document.createElement('canvas');
+  c.width = w; c.height = Math.round(size * 4.2);
+  const x = c.getContext('2d');
+  x.textAlign = 'left'; x.textBaseline = 'middle';
+  let cx = (w - probe.measureText(text).width) / 2;
+  for (const ch of text) {
+    const dx = (Math.random() - 0.5) * 70;
+    const dy = (Math.random() - 0.5) * size * 1.9;
+    x.save();
+    x.translate(cx + dx, c.height / 2 + dy);
+    x.rotate((Math.random() - 0.5) * 0.9);
+    x.font = `bold ${Math.round(size * (0.55 + Math.random() * 0.55))}px ${FORMULA_FONT}`;
+    x.shadowColor = 'rgba(57,255,110,0.9)';
+    x.shadowBlur = 14;
+    x.fillStyle = `rgba(150,255,200,${0.45 + Math.random() * 0.4})`;
+    x.fillText(ch, 0, 0);
+    x.restore();
+    cx += probe.measureText(ch).width;
+  }
+  // пил розсипання
+  for (let i = 0; i < 30; i++) {
+    x.fillStyle = `rgba(70,235,130,${0.22 + Math.random() * 0.3})`;
+    x.beginPath();
+    x.arc(Math.random() * w, c.height * 0.15 + Math.random() * c.height * 0.7, 1 + Math.random() * 2.6, 0, Math.PI * 2);
+    x.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 export class SpaceExtras {
   constructor(world) {
     this.w = world;                    // посилання на SpaceWorld
@@ -254,6 +322,9 @@ export class SpaceExtras {
     this.buildStorms(parent);
     this.spawnTraffic(parent);
     this.buildMatrixRain(parent);
+    // v24 СВІТ АЛГОРИТМІВ: формули навколо планет Логіки + поля формул
+    this.buildFormulaRings(parent);
+    this.buildFormulaField(parent);
     this.built = true;
   }
 
@@ -262,21 +333,22 @@ export class SpaceExtras {
   buildMatrixRain(parent) {
     const z = SPACE_ZONES.find(s => s.id === 'logic');
     if (!z) return;
-    // текстура потоку: вертикальна смуга з «символами», що гасне донизу
-    const c = document.createElement('canvas'); c.width = 32; c.height = 128;
+    // v24: текстура ПОТОКУ СИМВОЛІВ — колонка матричних знаків з яскравою
+    // голівкою і хвостом, що гасне (замість порожньої смуги v21)
+    const c = document.createElement('canvas'); c.width = 48; c.height = 256;
     const x = c.getContext('2d');
-    const g = x.createLinearGradient(0, 0, 0, 128);
-    g.addColorStop(0, 'rgba(57,255,110,0)');
-    g.addColorStop(0.55, 'rgba(57,255,110,0.5)');
-    g.addColorStop(0.9, 'rgba(220,255,230,0.95)');
-    g.addColorStop(1, 'rgba(255,255,255,0)');
-    x.fillStyle = g; x.fillRect(12, 0, 8, 128);
-    x.fillStyle = 'rgba(220,255,230,0.85)';
-    x.font = 'bold 14px monospace';
-    const glyphs = '01ΛΣΩ∑√∞≈≠∑∫◦◆01';
-    for (let i = 0; i < 7; i++) x.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], 8, 18 + i * 17);
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    const glyphs = '01Σ∫π√∞≈λφ01Σ01';
+    const nG = 11;
+    for (let i = 0; i < nG; i++) {
+      const t = i / (nG - 1);                    // 0 = верх (хвіст) → 1 = низ (голівка)
+      const a = 0.12 + t * t * 0.75;
+      x.font = `bold ${18 - Math.floor(t * 2)}px monospace`;
+      x.fillStyle = t > 0.92 ? `rgba(235,255,242,${a})` : `rgba(87,235,140,${a})`;
+      x.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], 24, 18 + i * 22);
+    }
     const tex = new THREE.CanvasTexture(c);
-    const N = 460;
+    const N = 720;
     const pos = new Float32Array(N * 3);
     this.mrSpeed = new Float32Array(N);
     this.mrBase = new THREE.Vector3(z.center[0], z.center[1], z.center[2]);
@@ -292,7 +364,7 @@ export class SpaceExtras {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     const mat = new THREE.PointsMaterial({
-      map: tex, size: 26, transparent: true, opacity: 0.75,
+      map: tex, size: 30, transparent: true, opacity: 0.8,
       depthWrite: false, blending: THREE.AdditiveBlending, color: 0x9fffc0, sizeAttenuation: true,
     });
     this.matrixRain = new THREE.Points(geo, mat);
@@ -314,6 +386,140 @@ export class SpaceExtras {
       }
     }
     this.matrixRain.geometry.attributes.position.needsUpdate = true;
+  }
+
+  // ---------------- v24: ФОРМУЛИ НАВКОЛО ПЛАНЕТ ЛОГІКИ ----------------
+  // кожна планета галактики Логіка несе орбіти світних формул —
+  // «планети окутані алгоритмами»: спрайти з глоу-текстом кружляють тілом.
+  buildFormulaRings(parent) {
+    if (!SPACE_ZONES.some(s => s.id === 'logic')) return;
+    this.formulaRings = [];
+    const rng = mulberry(24601);
+    for (const p of PLANETS) {
+      if (p.galaxy !== 'logica') continue;
+      const mesh = this.w.planetMeshes && this.w.planetMeshes.get(p.id);
+      const center = mesh ? mesh.position.clone() : new V3(p.pos.x, p.pos.y, p.pos.z);
+      const n = p.main ? 9 : 6;
+      for (let i = 0; i < n; i++) {
+        const text = FORMULA_STRINGS[Math.floor(rng() * FORMULA_STRINGS.length)];
+        const tex = formulaTexture(text, 40);
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, transparent: true, depthWrite: false, fog: false,
+          blending: THREE.AdditiveBlending, opacity: 0.85,
+        }));
+        const orbitR = p.r * (1.55 + rng() * 1.0);
+        const scale = p.r * (0.5 + rng() * 0.4);
+        spr.scale.set(scale * 2.8, scale, 1);
+        spr.position.copy(center);
+        parent.add(spr);
+        this.formulaRings.push({
+          spr, center, orbitR,
+          tilt: (rng() - 0.5) * 1.4,
+          phase: rng() * Math.PI * 2,
+          speed: (0.1 + rng() * 0.2) * (rng() < 0.5 ? 1 : -1),
+          yAmp: orbitR * (0.2 + rng() * 0.5),
+          baseOp: 0.6 + rng() * 0.3,
+        });
+      }
+    }
+  }
+
+  updateFormulaRings(dt, elapsed) {
+    if (!this.formulaRings) return;
+    for (const f of this.formulaRings) {
+      const a = f.phase + elapsed * f.speed;
+      f.spr.position.set(
+        f.center.x + Math.cos(a) * f.orbitR,
+        f.center.y + Math.sin(a * 1.7 + f.tilt) * f.yAmp,
+        f.center.z + Math.sin(a) * f.orbitR
+      );
+      f.spr.material.opacity = f.baseOp * (0.7 + 0.3 * Math.sin(elapsed * 1.9 + f.phase * 5));
+    }
+  }
+
+  // ---------------- v24: ПОЛЕ ФОРМУЛ — «з'являються і розсипаються» ----------------
+  // під час польоту крізь зону Логіки формули проявляються попереду курсу,
+  // висять, а потім РОЗСИПАЮТЬСЯ на символи й гаснуть.
+  buildFormulaField(parent) {
+    const zone = SPACE_ZONES.find(s => s.id === 'logic');
+    if (!zone) return;
+    this.logicZone = zone;
+    this.logicCenter = new V3(zone.center[0], zone.center[1], zone.center[2]);
+    this.formulaTex = FORMULA_STRINGS.map(t => ({ in: formulaTexture(t, 46), out: formulaScatterTexture(t, 46) }));
+    this.formulaField = [];
+    for (let i = 0; i < 24; i++) {
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.formulaTex[0].in, transparent: true, depthWrite: false, fog: false,
+        blending: THREE.AdditiveBlending, opacity: 0,
+      }));
+      const sc = 20 + Math.random() * 26;
+      spr.scale.set(sc * 2.6, sc, 1);
+      spr.visible = false;
+      parent.add(spr);
+      this.formulaField.push({
+        spr, state: 'idle', t: 0, hold: 0, fi: 0, s0: sc,
+        drift: new V3(), pos: new V3(),
+      });
+    }
+  }
+
+  spawnFormula(f) {
+    const z = this.logicZone, C = this.logicCenter, sp = this.w.shipPos;
+    let p = null;
+    for (let tries = 0; tries < 9; tries++) {
+      p = new V3(
+        C.x + (Math.random() - 0.5) * 2500,
+        C.y + (Math.random() - 0.5) * 1250,
+        C.z + (Math.random() - 0.5) * 2500
+      );
+      const d = p.distanceTo(sp);
+      if (d > 260 && d < 1500) break;      // бажано попереду курсу, не під носом
+      p = null;
+    }
+    if (!p) return;
+    f.pos.copy(p);
+    f.fi = Math.floor(Math.random() * this.formulaTex.length);
+    f.spr.material.map = this.formulaTex[f.fi].in;
+    f.spr.position.copy(p);
+    f.spr.scale.set(f.s0 * 2.6, f.s0, 1);
+    f.state = 'in'; f.t = 0;
+    f.hold = 2.0 + Math.random() * 3.4;
+    f.drift.set((Math.random() - 0.5) * 9, 5 + Math.random() * 12, (Math.random() - 0.5) * 9);
+    f.spr.visible = true;
+  }
+
+  updateFormulaField(dt) {
+    if (!this.formulaField) return;
+    const near = this.logicCenter && this.w.shipPos.distanceTo(this.logicCenter) < this.logicZone.radius * 1.9;
+    for (const f of this.formulaField) {
+      if (!near) {
+        if (f.spr.visible) { f.spr.visible = false; f.spr.material.opacity = 0; f.state = 'idle'; }
+        continue;
+      }
+      f.t += dt;
+      if (f.state === 'idle') {
+        if (Math.random() < dt * 0.55) this.spawnFormula(f);
+        continue;
+      }
+      f.spr.position.addScaledVector(f.drift, dt);
+      if (f.state === 'in') {
+        const k = Math.min(1, f.t / 0.8);
+        f.spr.material.opacity = k * 0.8;
+        if (k >= 1) { f.state = 'hold'; f.t = 0; }
+      } else if (f.state === 'hold') {
+        f.spr.material.opacity = 0.68 + Math.sin(f.t * 2.4) * 0.12;
+        if (f.t > f.hold) {
+          f.state = 'out'; f.t = 0;
+          f.spr.material.map = this.formulaTex[f.fi].out;   // розсипання
+        }
+      } else if (f.state === 'out') {
+        const k = Math.min(1, f.t / 1.15);
+        f.spr.material.opacity = (1 - k) * 0.75;
+        const g = f.s0 * (1 + k * 0.55);
+        f.spr.scale.set(g * 2.6, g, 1);
+        if (k >= 1) { f.state = 'idle'; f.t = 0; f.spr.visible = false; }
+      }
+    }
   }
 
   // ---------------- ОРБІТАЛЬНІ СТАНЦІЇ (v3: реалістична обшивка) ----------------
@@ -905,6 +1111,9 @@ export class SpaceExtras {
 
     // v21: дощ матриці в зоні Логіки
     if (this.matrixRain) this.updateMatrixRain(dt);
+    // v24: формули навколо планет і поля формул («з'являються/розсипаються»)
+    if (this.formulaRings) this.updateFormulaRings(dt, elapsed);
+    if (this.formulaField) this.updateFormulaField(dt);
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {

@@ -10,6 +10,7 @@
 export const BLD_POOLS = {
   "admin3": 3,
   "admin4": 3,
+  "algo": 6,
   "attic": 2,
   "buscenter": 2,
   "clinic": 2,
