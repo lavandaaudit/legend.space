@@ -230,7 +230,11 @@ function ensureAssets(planet) {
 function tinted(name, planet) {
   const im = loadImage(name);
   if (!im || !im.width) return null;
-  const key = planet.seed + ':' + name;
+  // v20e: ключ за КОЛЬОРОМ тінту, а не за seed планети — результат малюється
+  // лише з planet.tint, тож планети одного біома честно діляться кешем
+  // (піксель-в-піксель той самий результат). Кеш обмежений кількістю
+  // біомів замість кількості відвіданих планет — без евікції.
+  const key = lighten(planet.tint, 0.62) + ':' + name;
   if (TINTED[key] !== undefined) return TINTED[key];
   const c = document.createElement('canvas');
   c.width = im.width; c.height = im.height;
@@ -254,7 +258,7 @@ function neoImage(name) {
 function turretSprite(name, planet) {
   const im = loadTurretSprite(name);
   if (!im || !im.width) return null;
-  const key = 'tw:' + planet.seed + ':' + name;
+  const key = 'tw:' + lighten(planet.tint, 0.8) + ':' + name;
   if (TINTED[key] !== undefined) return TINTED[key];
   const c = document.createElement('canvas');
   c.width = im.width; c.height = im.height;

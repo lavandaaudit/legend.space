@@ -170,7 +170,7 @@ function framesFor(pal, modes) {
     }
     // v20: знімки кадрів у ImageBitmap — спрайти героя не деградують
     // у «білі квадрати» за довгих сесій
-    f.forEach((c, i) => snapInto(f, i, { pin: true }));   // v20d: набір незмінний — pin (LRU не висловлює)
+    f.forEach((c, i) => snapInto(f, i));
     out[d] = f;
   }
   return out;
@@ -193,7 +193,7 @@ export function buildNpcFrames() {
     const f = [];
     for (let ph = 0; ph < 2; ph++) f.push(mkPlayerFrame('front', ph, 'walk', NPCPAL[role]));
     // v20: знімки в ImageBitmap (та сама защита від «білих квадратів»)
-    f.forEach((c, i) => snapInto(f, i, { pin: true }));   // v20d: набір незмінний — pin (LRU не висловлює)
+    f.forEach((c, i) => snapInto(f, i));
     out[role] = f;
   }
   return out;

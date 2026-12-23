@@ -318,7 +318,7 @@ for (const mdl in CARS) {
 }
 
 // v20: знімки в ImageBitmap — спрайти машин не деградують у «білі квадрати»
-snapAll(SPRITES, { pin: true });   // v20d: машини незмінні — pin
+snapAll(SPRITES);
 
 /** Спрайт машини: model ('vaz'…'taxi'), variant (0..3), dir ('se'|'sw'|'ne'|'nw'), damaged. */
 export function carSprite(model, variant = 0, dir = 'se', damaged = false) {
