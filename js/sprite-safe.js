@@ -79,6 +79,10 @@ export function snapInto(store, key) {
   if (!c || typeof c.getContext !== 'function') return c;
   // v21: CPU-заякорені джерела не деградують — знімок зайвий
   if (c.__cpuSafe) return c;
+  // v26: в автоматизованих середовищах (headless-браузери, navigator.webdriver)
+  // ImageBitmap-знімки під SwiftShader деградують одразу — лишаємо CPU-канваси.
+  // У реальних браузерах (гравець) поведінка не змінюється.
+  if (typeof navigator !== 'undefined' && navigator.webdriver) return c;
   if (PENDING.has(c) || typeof createImageBitmap !== 'function') return c;
   PENDING.add(c);
   const p = createImageBitmap(c);

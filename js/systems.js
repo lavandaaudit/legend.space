@@ -336,6 +336,8 @@ export function tryCompleteSide(id) {
     removeInv(q.item, q.need);
   } else if (q.kind === 'kill') {
     if (st.progress < q.need) return { ok: false, msg: `Знищено дронів: ${st.progress}/${q.need}.` };
+  } else if (q.kind === 'breakthrough') {   // v26: прорив фронту Беллума
+    if (st.progress < q.need) return { ok: false, msg: `${q.progLabel || 'Проривів'}: ${st.progress}/${q.need}.` };
   }
   st.state = 'done';
   gain(q.reward);
@@ -761,7 +763,9 @@ export function sideDialog(planetId) {
         ] : [{ label: 'Закрити', act: 'close' }],
       };
     }
-    const prog = q.kind === 'kill' ? `${q.progLabel || 'Знищено дронів'}: ${st.progress}/${q.need}` : `У трюмі: ${invCount(q.item)}/${q.need}`;
+    const prog = (q.kind === 'kill' || q.kind === 'breakthrough')
+      ? `${q.progLabel || (q.kind === 'breakthrough' ? 'Проривів зроблено' : 'Знищено дронів')}: ${st.progress}/${q.need}`
+      : `У трюмі: ${invCount(q.item)}/${q.need}`;
     return {
       title: q.giver,
       text: `«${q.title}» ще в роботі. ${prog}`,

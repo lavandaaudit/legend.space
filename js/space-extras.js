@@ -325,6 +325,8 @@ export class SpaceExtras {
     // v24 СВІТ АЛГОРИТМІВ: формули навколо планет Логіки + поля формул
     this.buildFormulaRings(parent);
     this.buildFormulaField(parent);
+    // v26 ГАЛАКТИКА ВІЙНИ: розломані планети Беллума + мусор + труни
+    this.buildWarRifts(parent);
     this.built = true;
   }
 
@@ -518,6 +520,262 @@ export class SpaceExtras {
         const g = f.s0 * (1 + k * 0.55);
         f.spr.scale.set(g * 2.6, g, 1);
         if (k >= 1) { f.state = 'idle'; f.t = 0; f.spr.visible = false; }
+      }
+    }
+  }
+
+  // ============================================================
+  // v26 «ГАЛАКТИКА ВІЙНИ» — БЕЛЛУМ: планети, розломані навпіл.
+  // Вогняний шов крізь тіло, пожежі на поверхні, уламки й труни
+  // кораблів навколо, обстріл (трасери на планету), вибухи.
+  // ============================================================
+  warCrackTexture() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+    const x = c.getContext('2d');
+    const jag = (amp, seed) => {
+      x.beginPath();
+      for (let i = 0; i <= 64; i++) {
+        const px = i / 64 * 512;
+        const py = 64 + Math.sin(i * 0.7 + seed) * amp + Math.sin(i * 2.3 + seed * 2) * amp * 0.4;
+        if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+      }
+    };
+    // зовнішнє оранжеве сяйво
+    x.lineCap = 'round';
+    jag(14, 1); x.strokeStyle = 'rgba(255,120,30,0.16)'; x.lineWidth = 44; x.stroke();
+    jag(14, 1); x.strokeStyle = 'rgba(255,140,44,0.30)'; x.lineWidth = 26; x.stroke();
+    jag(12, 2); x.strokeStyle = 'rgba(255,170,60,0.55)'; x.lineWidth = 14; x.stroke();
+    // ядро шва — біло-жовте розпечене
+    jag(10, 2); x.strokeStyle = 'rgba(255,224,150,0.9)'; x.lineWidth = 6; x.stroke();
+    jag(8, 3);  x.strokeStyle = 'rgba(255,250,230,0.95)'; x.lineWidth = 2.6; x.stroke();
+    // вогненні бризки
+    for (let i = 0; i < 26; i++) {
+      const px = Math.random() * 512, py = 64 + (Math.random() - 0.5) * 34;
+      x.fillStyle = `rgba(255,${150 + Math.random() * 80 | 0},60,${0.35 + Math.random() * 0.4})`;
+      x.beginPath(); x.arc(px, py, 1 + Math.random() * 2.6, 0, Math.PI * 2); x.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  warRockTexture() {
+    const c = document.createElement('canvas'); c.width = 96; c.height = 96;
+    const x = c.getContext('2d');
+    const cx = 48, cy = 48;
+    x.beginPath();
+    for (let i = 0; i <= 10; i++) {
+      const a = i / 10 * Math.PI * 2;
+      const r = 26 + Math.random() * 16;
+      const px = cx + Math.cos(a) * r, py = cy + Math.sin(a) * r * 0.8;
+      if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
+    }
+    x.closePath();
+    x.fillStyle = '#4a4038'; x.fill();
+    x.strokeStyle = '#2a2420'; x.lineWidth = 3; x.stroke();
+    // грані
+    for (let i = 0; i < 5; i++) {
+      x.fillStyle = `rgba(${110 + Math.random() * 40 | 0},${92 + Math.random() * 30 | 0},74,0.5)`;
+      x.beginPath();
+      x.moveTo(cx, cy);
+      const a = Math.random() * Math.PI * 2;
+      x.lineTo(cx + Math.cos(a) * 20, cy + Math.sin(a) * 16);
+      x.lineTo(cx + Math.cos(a + 1) * 18, cy + Math.sin(a + 1) * 14);
+      x.closePath(); x.fill();
+    }
+    // обгорілі краї
+    x.strokeStyle = 'rgba(255,120,40,0.5)'; x.lineWidth = 2;
+    x.beginPath(); x.arc(cx + 12, cy + 6, 22, 0.4, 1.6); x.stroke();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  warStreakTexture() {
+    const c = document.createElement('canvas'); c.width = 24; c.height = 160;
+    const x = c.getContext('2d');
+    const g = x.createLinearGradient(0, 0, 0, 160);
+    g.addColorStop(0, 'rgba(255,140,50,0)');
+    g.addColorStop(0.7, 'rgba(255,180,90,0.55)');
+    g.addColorStop(1, 'rgba(255,240,210,0.95)');
+    x.fillStyle = g;
+    x.fillRect(9, 0, 6, 160);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  buildWarRifts(parent) {
+    const zone = SPACE_ZONES.find(z => z.id === 'war');
+    if (!zone) return;
+    this.warZone = zone;
+    this.warCenter = new V3(zone.center[0], zone.center[1], zone.center[2]);
+    this.warRifts = [];    // шви планет
+    this.warFires = [];    // пожежі на поверхнях
+    this.warDebris = [];   // уламки навколо планет
+    this.warWrecks = [];   // труни кораблів
+    this.warStreaks = [];  // обстріл планет (лінії)
+    this.warFlashCd = 0;
+    this.warStreakCd = 0.5;
+    this.warTex = { crack: this.warCrackTexture(), rock: this.warRockTexture(), streak: this.warStreakTexture() };
+    const rng = mulberry(2601);
+    for (const p of PLANETS) {
+      if (p.galaxy !== 'bellum') continue;
+      const mesh = this.w.planetMeshes && this.w.planetMeshes.get(p.id);
+      const center = mesh ? mesh.position.clone() : new V3(p.pos.x, p.pos.y, p.pos.z);
+      // 1) ВОГНЯНИЙ ШОВ — планета розломана навпіл
+      const seam = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.warTex.crack, transparent: true, depthWrite: false, fog: false,
+        depthTest: false,               // v26: шов видно ПОВЕРХ диска планети
+        blending: THREE.AdditiveBlending, opacity: 0.85,
+      }));
+      seam.scale.set(p.r * 2.7, p.r * 0.7, 1);
+      seam.material.rotation = 0.42 + (rng() - 0.5) * 0.6;
+      seam.position.copy(center);
+      seam.renderOrder = 5;
+      parent.add(seam);
+      this.warRifts.push({ spr: seam, base: 0.72 + rng() * 0.25, phase: rng() * 9, planet: p.id, rot: seam.material.rotation });
+      // 2) ПОЖЕЖІ НА ПОВЕРХНІ — оранжеві осередки по диску
+      const nF = p.main ? 8 : 5;
+      for (let i = 0; i < nF; i++) {
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: this.glow, color: '#ff8a3a', transparent: true, depthWrite: false, fog: false,
+          depthTest: false,               // v26: пожежі світять крізь диск — «планета в вогні»
+          blending: THREE.AdditiveBlending, opacity: 0.5,
+        }));
+        spr.scale.setScalar(p.r * (0.3 + rng() * 0.34));
+        spr.renderOrder = 4;
+        spr.position.copy(center);
+        parent.add(spr);
+        this.warFires.push({
+          spr, center, r: p.r,
+          dir: new V3(rng() * 2 - 1, (rng() - 0.5) * 1.4, rng() * 2 - 1).normalize(),
+          base: 0.3 + rng() * 0.3, phase: rng() * 9, spd: 1.4 + rng() * 2.4,
+        });
+      }
+      // 3) УЛАМКИ — поле мусора навколо планети
+      const nD = p.main ? 15 : 9;
+      for (let i = 0; i < nD; i++) {
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: this.warTex.rock, transparent: true, depthWrite: false, fog: false, opacity: 0.96,
+        }));
+        const sc = p.r * (0.1 + rng() * 0.14);
+        spr.scale.set(sc * (0.8 + rng() * 0.6), sc * (0.7 + rng() * 0.5), 1);
+        parent.add(spr);
+        this.warDebris.push({
+          spr, center, orbitR: p.r * (1.45 + rng() * 1.5),
+          phase: rng() * Math.PI * 2, speed: (0.03 + rng() * 0.08) * (rng() < 0.5 ? 1 : -1),
+          yAmp: p.r * (0.25 + rng() * 0.6), tilt: rng() * Math.PI * 2,
+        });
+      }
+      // 4) ТРУНИ КОРАБЛІВ — темні остови у мусорі
+      const nW = p.main ? 3 : 2;
+      for (let i = 0; i < nW; i++) {
+        const wreck = buildRaider(this.glow);
+        tintObject(wreck, '#26221f', 0.9);
+        wreck.scale.setScalar(wreck.scale.x * (0.8 + rng() * 0.7));
+        parent.add(wreck);
+        this.warWrecks.push({
+          mesh: wreck, center, orbitR: p.r * (1.7 + rng() * 1.3),
+          phase: rng() * Math.PI * 2, speed: 0.02 + rng() * 0.05,
+          yAmp: p.r * (0.3 + rng() * 0.7), tilt: rng() * Math.PI * 2,
+          spin: (V3) => {},
+        });
+      }
+    }
+  }
+
+  updateWarRifts(dt, elapsed) {
+    if (!this.warRifts) return;
+    const w = this.w;
+    const near = this.warCenter && w.shipPos.distanceTo(this.warCenter) < this.warZone.radius * 2.4;
+    // шви пульсують і повільно «дихають» поворотом
+    for (const s of this.warRifts) {
+      s.spr.material.opacity = s.base * (0.82 + Math.sin(elapsed * 1.7 + s.phase) * 0.18);
+      s.spr.material.rotation = s.rot + Math.sin(elapsed * 0.16 + s.phase) * 0.14;
+    }
+    // пожежі трипають
+    for (const f of this.warFires) {
+      const flick = 0.62 + Math.sin(elapsed * f.spd + f.phase) * 0.38;
+      f.spr.material.opacity = f.base * flick;
+      f.spr.position.set(
+        f.center.x + f.dir.x * f.r * 1.02,
+        f.center.y + f.dir.y * f.r * 1.02,
+        f.center.z + f.dir.z * f.r * 1.02
+      );
+    }
+    // уламки дрейфують навколо планет
+    for (const d of this.warDebris) {
+      const a = d.phase + elapsed * d.speed;
+      d.spr.position.set(
+        d.center.x + Math.cos(a) * d.orbitR,
+        d.center.y + Math.sin(a * 1.3 + d.tilt) * d.yAmp,
+        d.center.z + Math.sin(a) * d.orbitR
+      );
+      d.spr.material.rotation = a * 2.4 + d.tilt;
+    }
+    // труни пливуть повільно
+    for (const wr of this.warWrecks) {
+      const a = wr.phase + elapsed * wr.speed;
+      wr.mesh.position.set(
+        wr.center.x + Math.cos(a) * wr.orbitR,
+        wr.center.y + Math.sin(a * 1.2 + wr.tilt) * wr.yAmp,
+        wr.center.z + Math.sin(a) * wr.orbitR
+      );
+      wr.mesh.rotation.x = wr.tilt + elapsed * 0.06;
+      wr.mesh.rotation.y = a * 1.4;
+      wr.mesh.rotation.z = wr.tilt * 0.5;
+      for (const nl of wr.mesh.userData.navLights || []) { nl.s.material.opacity = 0.18; }   // мертві кораблі — тліючі маяки
+    }
+    if (!near) return;
+    // обстріл: трасери падають на планети Беллума
+    this.warStreakCd -= dt;
+    if (this.warStreakCd <= 0) {
+      this.warStreakCd = 0.3 + Math.random() * 0.7;
+      const bellum = PLANETS.filter(p => p.galaxy === 'bellum');
+      if (bellum.length) {
+        const p = bellum[Math.floor(Math.random() * bellum.length)];
+        const mesh = this.w.planetMeshes && this.w.planetMeshes.get(p.id);
+        const center = mesh ? mesh.position.clone() : new V3(p.pos.x, p.pos.y, p.pos.z);
+        const a1 = Math.random() * Math.PI * 2;
+        const dir = new V3(Math.cos(a1), 0.5 + Math.random() * 0.6, Math.sin(a1)).normalize();
+        const from = center.clone().addScaledVector(dir, p.r * 3.4);
+        const to = center.clone().addScaledVector(
+          new V3(Math.random() - 0.5, (Math.random() - 0.5) * 0.7, Math.random() - 0.5).normalize(), p.r * 0.98);
+        const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+        const line = new THREE.Line(geo, new THREE.LineBasicMaterial({
+          color: 0xffb060, transparent: true, opacity: 0.85,
+          blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+        this.w.scene.add(line);
+        this.warStreaks.push({ line, from, to, t: 0, dur: 0.7 });
+      }
+    }
+    for (let i = this.warStreaks.length - 1; i >= 0; i--) {
+      const s = this.warStreaks[i];
+      s.t += dt;
+      const k = Math.min(1, s.t / s.dur);
+      const pts = [s.from, s.from.clone().lerp(s.to, k * k)];
+      s.line.geometry.setFromPoints(pts);
+      s.line.material.opacity = 0.85;
+      if (k >= 1) {
+        this.explode(s.to, '#ffb27c');
+        this.w.scene.remove(s.line);
+        s.line.geometry.dispose();
+        this.warStreaks.splice(i, 1);
+      }
+    }
+    // періодичні вибухи на поверхнях
+    this.warFlashCd -= dt;
+    if (this.warFlashCd <= 0) {
+      this.warFlashCd = 1.1 + Math.random() * 2.2;
+      const bellum = PLANETS.filter(p => p.galaxy === 'bellum');
+      if (bellum.length) {
+        const p = bellum[Math.floor(Math.random() * bellum.length)];
+        const mesh = this.w.planetMeshes && this.w.planetMeshes.get(p.id);
+        const center = mesh ? mesh.position.clone() : new V3(p.pos.x, p.pos.y, p.pos.z);
+        const dir = new V3(Math.random() - 0.5, (Math.random() - 0.5) * 0.8, Math.random() - 0.5).normalize();
+        this.explode(center.clone().addScaledVector(dir, p.r * 1.04), '#ff8a44');
       }
     }
   }
@@ -1002,7 +1260,7 @@ export class SpaceExtras {
   }
 
   // ---------------- ПІРАТИ ----------------
-  spawnPirates(count, nearPos) {
+  spawnPirates(count, nearPos, silent = false) {
     for (let i = 0; i < count; i++) {
       const mesh = buildRaider(this.glow);
       const a = Math.random() * Math.PI * 2;
@@ -1016,7 +1274,11 @@ export class SpaceExtras {
         fireCd: 1.2 + Math.random(), flash: 0,
       });
     }
-    if (count > 0) toast('ПІРАТСЬКИЙ РЕЙД — ЧЕРВОНІ МАЯКИ НА ГОРИЗОНТІ · ВОГОНЬ [ПРОБІЛ / F]', 3600, 'bad');
+    if (count > 0 && !silent) toast('ПІРАТСЬКИЙ РЕЙД — ЧЕРВОНІ МАЯКИ НА ГОРИЗОНТІ · ВОГОНЬ [ПРОБІЛ / F]', 3600, 'bad');
+    else if (count > 0 && !this._warPackWarned) {
+      this._warPackWarned = true;
+      toast('ФРОНТ ПІРАТІВ БЕЛЛУМА — РЕЙДЕРИ АТУЮВАЛИ ТВОЙ СЕКТОР · ВОГОНЬ [ПРОБІЛ / F]', 4200, 'bad');
+    }
   }
 
   clearEnemies() {
@@ -1114,6 +1376,8 @@ export class SpaceExtras {
     // v24: формули навколо планет і поля формул («з'являються/розсипаються»)
     if (this.formulaRings) this.updateFormulaRings(dt, elapsed);
     if (this.formulaField) this.updateFormulaField(dt);
+    // v26: галактика війни — розломи, мусор, обстріл планет
+    if (this.warRifts) this.updateWarRifts(dt, elapsed);
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {
@@ -1191,13 +1455,23 @@ export class SpaceExtras {
     for (const e of this.enemies) updateNavLights(e.mesh.userData.navLights, elapsed);
 
     // пірати-ромери: частіше і в БІЛЬШОСТІ галактик (v22)
-    this.roamCd -= dt;
-    if (this.roamCd <= 0 && !w.jump && this.enemies.length === 0 && !this.docked) {
-      this.roamCd = 13 + Math.random() * 11;
-      const gal = this.currentGalaxy();
-      const risky = gal && ['obscura', 'inferno', 'fractura', 'bellum'].includes(gal.id);
-      if (risky ? Math.random() < 0.85 : Math.random() < 0.45) {
-        this.spawnPirates(2 + Math.floor(Math.random() * 2), w.shipPos);
+    // v26 БЕЛЛУМ: піратський фронт — зграї по 3-6 рейдерів тиснуть
+    // постійно, поки гравець у зоні війни («багато піратів»)
+    this.warPackCd = (this.warPackCd || 0) - dt;
+    const gal = this.currentGalaxy();
+    if (gal && gal.id === 'bellum' && !w.jump && !this.docked) {
+      if (this.enemies.length < 9 && this.warPackCd <= 0) {
+        this.warPackCd = 6.5 + Math.random() * 5.5;
+        this.spawnPirates(3 + Math.floor(Math.random() * 4), w.shipPos, true);
+      }
+    } else {
+      this.roamCd -= dt;
+      if (this.roamCd <= 0 && !w.jump && this.enemies.length === 0 && !this.docked) {
+        this.roamCd = 13 + Math.random() * 11;
+        const risky = gal && ['obscura', 'inferno', 'fractura'].includes(gal.id);
+        if (risky ? Math.random() < 0.85 : Math.random() < 0.45) {
+          this.spawnPirates(2 + Math.floor(Math.random() * 2), w.shipPos);
+        }
       }
     }
 

@@ -6,9 +6,17 @@
 // garage, hangar, hist4, ind_hangar, magazin, tec_hall, villa_r,
 // warehouse_b) ЗНЯТО з маніфесту: гра будує міста ТІЛЬКИ з ассетів,
 // які реально є в папці. Кількість = кількість файлів bld_<cat>_<i>.
+// v26: НОВІ АСЕТИ ВІЙНИ — руїни міст (ruin1/ruin2/ruin3, bunker,
+// wfac, church_r) і військові пропси war_* (без прапорів).
 // ============================================================
 export const BLD_POOLS = {
   "admin3": 3,
+  "bunker": 2,
+  "church_r": 1,
+  "ruin1": 3,
+  "ruin2": 2,
+  "ruin3": 2,
+  "wfac": 2,
   "admin4": 3,
   "algo": 6,
   "attic": 2,
@@ -114,5 +122,25 @@ export const PROPS = [
     "tree_o",
     "tree_o2",
     "tree_park",
-    "tree_willow"
+    "tree_willow",
+    // v26: військові пропси галактики війни (Беллум) — руїни, техніка,
+    // фортифікація. Жодних прапорів/національної символіки.
+    "war_ammo",
+    "war_apc",
+    "war_block",
+    "war_board",
+    "war_bus_wreck",
+    "war_car_wreck",
+    "war_check",
+    "war_deadtree",
+    "war_flagpole",
+    "war_hedgehog",
+    "war_pole",
+    "war_rubble",
+    "war_sandbag",
+    "war_stop",
+    "war_tank",
+    "war_tank_wreck",
+    "war_tower",
+    "war_truck"
 ];

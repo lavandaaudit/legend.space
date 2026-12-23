@@ -62,6 +62,12 @@ export const CITY_WEATHERS = {
     sky: ['#34497e', '#546ab0', '#8496c8'], night: ['#050a18', '#0a1428', '#122038'],
     cloud: 0.12, shade: 1.0, particles: 'meteor', wind: 0.2,
   },
+  // v26: війна — сепійне небо в диму, важкі темні хмари, похмурість
+  smog: {
+    name: 'ВОЄННИЙ ДИМ', icon: '☁',
+    sky: ['#3a3026', '#544434', '#786048'], night: ['#060402', '#0a0604', '#100b06'],
+    cloud: 0.92, shade: 0.6, tint: 'rgba(120,84,44,0.16)', fogVeil: 0.42, wind: 0.5,
+  },
 };
 
 // допустима погода за типом світу
@@ -110,7 +116,9 @@ export class CityAtmos {
   constructor(planet) {
     rebuildCloudSprites();   // свіжі спрайти хмар на кожне місто (лікує деградацію канвасів)
     const rnd = mulberry(hashStr('atmos:' + planet.id));
-    const pool = WEATHER_BY_TYPE[planet.type] || WEATHER_BY_TYPE.terran;
+    // v26: місто війни (Беллум) живе під ВОЄННИМ ДИМОМ — інша погода не буває
+    const pool = planet.galaxy === 'bellum' ? ['smog']
+      : (WEATHER_BY_TYPE[planet.type] || WEATHER_BY_TYPE.terran);
     this.pool = pool;
     this.cur = pool[Math.floor(rnd() * pool.length)];
     this.next = null;

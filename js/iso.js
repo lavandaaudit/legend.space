@@ -262,7 +262,8 @@ function tinted(name, planet) {
 }
 function neoImage(name) {
   // КІБЕРПАНКОВІ АСЕТИ v7 — БЕЗ тінтування планети: кольори рівно як на превью
-  return loadImageIn(name, 'neo');
+  // v26: квест-локації війни (Беллум) — руїни з assets/iso без тінту
+  return loadImageIn(name, name.startsWith('bld_') ? 'iso' : 'neo');
 }
 function turretSprite(name, planet) {
   const im = loadTurretSprite(name);
@@ -335,6 +336,8 @@ export class IsoWorld {
     // швидкий повторний land після відновлення сейву), спершу коректно гасимо
     if (this.active) this.exit();
     this.planet = p;
+    // v26: чи це місто галактики війни (Беллум) — руїни, фронт, дим
+    const isBellum = p.galaxy === 'bellum';
     ensureAssets(p);
     preloadNpcSprites();
     const rnd = mulberry(hashStr(planetId) ^ 0x4E9B2C71);   // v23: нова сіль — ВСІ світи перегенеровано: квартали різних розмірів, парки, гори
@@ -783,7 +786,10 @@ export class IsoWorld {
     if (isVillage) treePool = TREE_VILLAGE;
     else if (p.type === 'jungle') treePool = TREE_JUNGLE;
     else {
-      const own = (p.props || []).filter(nm => PROPS.includes(nm) && (nm.startsWith('tree_') || nm === 'pine'));
+      // v26: у Беллумі гаї вигоріли — мертві дерева та кущі
+      const own = p.galaxy === 'bellum'
+        ? ['war_deadtree', 'war_deadtree', 'bush'].filter(nm => PROPS.includes(nm))
+        : (p.props || []).filter(nm => PROPS.includes(nm) && (nm.startsWith('tree_') || nm === 'pine'));
       if (own.length >= 2) treePool = own;
     }
     const groveTree = (nm, x, y, tall) => {
@@ -888,7 +894,10 @@ export class IsoWorld {
       this.buildings.push({ kind: 'poi', x: spot.x, y: spot.y, label: def.name.toUpperCase(), poiDesc: def.desc });
       this.pois.push({ x: spot.x + 0.5, y: spot.y + 0.5, name: def.name, desc: def.desc, district: def.d });
       // декор визначного місця: 3-5 пропсів навколо
-      const propsOk = def.props.filter(pr => PROPS.includes(pr));
+      // v26: у місті війни «визначні місця» також без зелені
+      const propsOk = isBellum
+        ? ['war_rubble', 'war_deadtree', 'war_hedgehog', 'war_sandbag', 'war_block'].filter(pr => PROPS.includes(pr))
+        : def.props.filter(pr => PROPS.includes(pr));
       const nP = 3 + Math.floor(rnd() * 3);
       for (let i2 = 0; i2 < nP && propsOk.length; i2++) {
         const ox2 = Math.round((rnd() - 0.5) * 4), oy2 = Math.round((rnd() - 0.5) * 4);
@@ -986,6 +995,20 @@ export class IsoWorld {
       suburb: ['dacha1', 'attic', 'pech_villa', 'old_manor', 'solom_stal'],
       farm: ['dacha1', 'solom_stal', 'attic', 'zhek'],
     };
+    // v26: ПУЛИ МІСТА ВІЙНИ (Беллум) — руїни в КОЖНОМУ районі:
+    // зруйновані панельки, цегла, зламані вежі, бункери, заводи-згарища,
+    // церква зі зламаним куполом. Місто, яке фронт розірвав навпіл.
+    const WAR_POOLS = {
+      core: ['ruin1', 'ruin3', 'ruin1', 'ruin2', 'bunker', 'ruin1'],
+      residential: ['ruin1', 'ruin1', 'ruin2', 'ruin1', 'bunker'],
+      downtown: ['ruin3', 'ruin1', 'ruin3', 'ruin1', 'ruin2'],
+      industrial: ['wfac', 'wfac', 'ruin1', 'ruin2', 'bunker'],
+      market: ['ruin2', 'ruin1', 'ruin2', 'ruin1', 'bunker'],
+      civic: ['church_r', 'ruin1', 'bunker', 'ruin1', 'ruin2'],
+      oldtown: ['ruin2', 'church_r', 'ruin2', 'ruin1', 'ruin2'],
+      suburb: ['ruin2', 'ruin1', 'ruin2', 'bunker'],
+      farm: ['ruin2', 'ruin1', 'bunker'],
+    };
     // v24: ПУЛИ МІСТА АЛГОРИТМІВ — графітові вежі з неоновими формулами
     // домінують у КОЖНОМУ районі (стиль Матриці галактики Логіка)
     const ALGO_POOLS = {
@@ -1001,6 +1024,7 @@ export class IsoWorld {
     };
     const poolFor = (district) => {
       const base = isVillage ? RURAL_POOLS[district]
+        : (p.galaxy === 'bellum' && WAR_POOLS[district]) ? WAR_POOLS[district]
         : (p.type === 'algorithm' && ALGO_POOLS[district]) ? ALGO_POOLS[district]
         : DISTRICT_POOLS[district];
       let pool = base.filter(c => BLD_POOLS[c]);
@@ -1013,8 +1037,9 @@ export class IsoWorld {
       }
       // v22: АРХІТЕКТУРНИЙ ПІДПИС ПЛАНЕТІ — дві категорії з її сети
       // домінують (×3 вага): одне місто панельне, друге — сталеве/цегляне…
+      // v26: Беллум — підпис лише з руїн (нетронуті будинки не «виють»)
       if (!isVillage) {
-        const own = p.set.filter(c => BLD_POOLS[c]);
+        const own = (isBellum ? ['ruin1', 'ruin2', 'ruin3', 'wfac', 'bunker'] : p.set).filter(c => BLD_POOLS[c]);
         if (own.length) {
           const sigA = own[hashStr(planetId + 'sigA') % own.length];
           const sigB = own[hashStr(planetId + 'sigB') % own.length];
@@ -1044,12 +1069,21 @@ export class IsoWorld {
     // пул біома (3 набори × 12 = 36 унікальних).
     const neoSheets = neoSheetsFor(p.type);
     const questPool = [];
-    for (const s of neoSheets) for (let i = 0; i < NEO_COUNT; i++) questPool.push('neo_' + s + '_' + i);
+    // v26: Беллум — квест-локації це ВІЙСЬКОВІ ОБ'ЄКТИ (командний бункер,
+    // склад боєприпасів, госпіталь…), зібрані з нових асетів-руїн
+    if (isBellum) {
+      questPool.push('bld_bunker_0', 'bld_bunker_1', 'bld_wfac_0', 'bld_wfac_1',
+        'bld_church_r_0', 'bld_ruin3_0', 'bld_ruin3_1', 'bld_ruin1_0',
+        'bld_ruin1_1', 'bld_ruin1_2', 'bld_ruin2_0', 'bld_ruin2_1');
+    } else for (const s of neoSheets) for (let i = 0; i < NEO_COUNT; i++) questPool.push('neo_' + s + '_' + i);
     for (let i = questPool.length - 1; i > 0; i--) {
       const j = Math.floor(rnd() * (i + 1));
       [questPool[i], questPool[j]] = [questPool[j], questPool[i]];
     }
-    const qNames = NEO_QUEST_NAMES[neoSheets[0]] || NEO_QUEST_NAMES.city;
+    // v26: назви локацій війни для квестових будівель Беллума
+    const WAR_QUEST_NAMES = ['Командний Бункер', 'Склад Боєприпасів', 'Госпіталь Червоного Хреста',
+      'Вузол Зв’язку', 'База Дронів', 'Ремонтний Цех', 'Штаб Легіону', 'Польовий Госпіталь'];
+    const qNames = isBellum ? WAR_QUEST_NAMES : (NEO_QUEST_NAMES[neoSheets[0]] || NEO_QUEST_NAMES.city);
     const questBlocks = blocks.filter(b => !b.zone);
     for (let i = questBlocks.length - 1; i > 0; i--) {
       const j = Math.floor(rnd() * (i + 1));
@@ -1108,7 +1142,8 @@ export class IsoWorld {
       // практично в футпринті. Частка за районами: ядро 16%, середмістя 10.5%,
       // садові зони 5% — в середньому по карті рівно ~10%.
       // v22: Карпатія — БЕЗ кіберпанк-веж (село з хащами).
-      const neoShare = isVillage ? 0 : district === 'core' ? 0.16
+      // v26: у містах Беллума нео-веж не буде — тільки руїни війни
+      const neoShare = (isVillage || isBellum) ? 0 : district === 'core' ? 0.16
         : (district === 'suburb' || district === 'farm') ? 0.05 : 0.105;
       if (neoDecoPool.length && rnd() < neoShare) {
         this.houses.push({
@@ -1193,11 +1228,14 @@ export class IsoWorld {
     const CITY_R = 138;   // v14: радіус суцільної забудови (×2 місто: 92 → 138)
     // дворові пропси: дерева/кущі/лавки на вільному тайлі двору —
     // зелень є в КОЖНОМУ світі, навіть на безрослинних планетах
+    // v26: місто війни — у дворах замість зелені: обломки, їжаки, мішки,
+    // биті стовпи, мертві дерева. Війна випалила сади Беллума.
+    const WAR_YARD_PROPS = ['war_rubble', 'war_rubble', 'war_deadtree', 'war_block', 'war_hedgehog', 'war_sandbag', 'war_pole', 'war_ammo', 'bush'];
     const yardProp = (x, y) => {
       if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
       const i = y * MAP + x;
       if (tiles[i] !== 0 || used.has(x + ':' + y)) return;
-      const pool = rnd() < 0.62 ? YARD_PROPS : p.props;
+      const pool = isBellum ? WAR_YARD_PROPS : (rnd() < 0.62 ? YARD_PROPS : p.props);
       const nm = pool[Math.floor(rnd() * pool.length)];
       if (!nm || !PROPS.includes(nm)) return;
       used.add(x + ':' + y);
@@ -1220,7 +1258,7 @@ export class IsoWorld {
     const parkPlant = (x, y, treeBias) => {
       if (x < 2 || y < 2 || x >= MAP - 2 || y >= MAP - 2) return;
       if (used.has(x + ':' + y)) return;
-      const pool = rnd() < (treeBias || 0.7) ? YARD_PROPS : p.props;
+      const pool = isBellum ? WAR_YARD_PROPS : (rnd() < (treeBias || 0.7) ? YARD_PROPS : p.props);
       const nm = pool[Math.floor(rnd() * pool.length)];
       if (!nm || !PROPS.includes(nm)) return;
       used.add(x + ':' + y);
@@ -1625,7 +1663,8 @@ export class IsoWorld {
         // на тротуарах — тільки зелень/лавки (без промислових «карток»)
         // v11: дерева вищі за героя (зріст героя знову ~3.9 TH)
         // v22: околиці села — хщі (карпатський підлісок щільний)
-        const nm = YARD_PROPS[Math.floor(rnd() * YARD_PROPS.length)];
+        // v26: вуличне зелення Беллума — обгоріле (мертві дерева, руїни)
+        const nm = (isBellum ? WAR_YARD_PROPS : YARD_PROPS)[Math.floor(rnd() * (isBellum ? WAR_YARD_PROPS : YARD_PROPS).length)];
         if (nm && PROPS.includes(nm)) {
           const tree = nm.startsWith('tree_') || nm === 'pine';
           let s;
@@ -1813,7 +1852,8 @@ export class IsoWorld {
     // v14: ×2 місто — рухомих авто ~×2.4, припаркованих ~×1.8:
     // трафік і паркування по всих нових кварталах
     const nCars = 112 + Math.floor(rnd() * 40);
-    for (let i = 0; i < nCars; i++) {
+    // v26: у Беллумі рухомий цивільний трафік зупинився — війна
+    for (let i = 0; i < (isBellum ? 0 : nCars); i++) {
       const rt = roadTiles[Math.floor(rnd() * roadTiles.length)];
       // напрямок — уздовж осі дороги (з розмітки), права смуга
       const rdi = roadDir[rt.y * MAP + rt.x];
@@ -1852,7 +1892,8 @@ export class IsoWorld {
         dx, dy,
         speed: 0,
         model: pickCarModel(rnd), variant: Math.floor(rnd() * 4),
-        damaged: rnd() < 0.3,
+        // v26: у місті війни припарковані авто — переважно спалені
+        damaged: isBellum ? rnd() < 0.85 : rnd() < 0.3,
         waitT: 0, parked: true,
       });
     }
@@ -2504,7 +2545,10 @@ export class IsoWorld {
     // ---------- 11. ХАЩІ — ЩІЛЬНИЙ ЛІС ПО ВСЬОМУ СВІТУ ----------
     // патчами (значеневий шум): хащі 40% + підлісок, рідколісся, полонини.
     // Села тримають чистими (сади всередині — крок 7), стежки — вільні.
-    const TREE_POOL = ['pine', 'pine', 'pine', 'tree_o', 'tree_o2', 'tree_lime', 'tree_park'].filter(nm => PROPS.includes(nm));
+    // v26: хащі Беллума вигоріли — мертві дерева замість смерек
+    const TREE_POOL = ((p.galaxy === 'bellum')
+      ? ['war_deadtree', 'war_deadtree', 'bush']
+      : ['pine', 'pine', 'pine', 'tree_o', 'tree_o2', 'tree_lime', 'tree_park']).filter(nm => PROPS.includes(nm));
     const BUSH_OK = PROPS.includes('bush');
     const addTreeProp = (nm, x, y, tall) => {
       if (!PROPS.includes(nm)) return;

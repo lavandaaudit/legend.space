@@ -153,6 +153,7 @@ const WX_CFG = {
   sand:    { n: 18, tone: 2, spd: 16, al: 0.55, shadow: 0.10, gust: 1 },
   aurora:  { n: 9,  tone: 0, spd: 5,  al: 0.50, shadow: 0.10 },
   meteor:  { n: 9,  tone: 0, spd: 5,  al: 0.55, shadow: 0.10 },
+  smog:    { n: 36, tone: 2, spd: 7,  al: 0.92, shadow: 0.30 },   // v26: важкий дим війни
 };
 
 export class IsoSky {

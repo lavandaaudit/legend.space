@@ -227,8 +227,10 @@ export const TYPE_DEF = {
   military: {
     tint: '#e8b8a8', emissive: 0.14, rMin: 24, rMax: 32,
     biome: { groundA: '#6e5a4a', groundB: '#584638', rock: '#3e3026', decor: '#c98a5e', hazard: '#c94a1e', hazardName: 'мінне поле' },
-    set: ['solom_stal', 'kpi_block', 'stalin', 'zhek', 'shop1', 'left_panel'],   // v19: сет синхронізовано з папкою iso
-    props: ['barr', 'barric_win', 'barric_win2', 'barric_door', 'antenna', 'cone', 'tank', 'barr_s', 'fence'],
+    // v26: руїни війни — зруйновані панельки, цегла, вежі, бункери,
+    // заводи-згарища, церква зі зламаним куполом (Беллум та всі військові світи)
+    set: ['ruin1', 'ruin2', 'ruin3', 'bunker', 'wfac', 'church_r', 'kpi_block', 'stalin', 'solom_stal'],
+    props: ['war_tank', 'war_tank_wreck', 'war_apc', 'war_truck', 'war_sandbag', 'war_hedgehog', 'war_check', 'war_block', 'war_rubble', 'war_pole', 'war_stop', 'war_ammo', 'war_tower', 'war_board', 'war_deadtree', 'barric_win', 'barric_win2', 'cone', 'barr_s'],
     mult: { crystal: 0.85, metal: 1.3, medkit: 1.2, fuel: 1.15, chip: 0.95, battery: 1.25 },
   },
   trade: {
@@ -740,6 +742,8 @@ export const SIDE_QUESTS = [
   { id: 'sq_zero',   planet: 'cryon_zero',    title: 'Криогенні метали',  giver: 'Інженер Юн', desc: 'Заморожена Станція розвалюється. Принесіть інженеру Юну 4 одиниці металів.', need: 4, kind: 'deliver', item: 'metal', reward: { coins: 800, crystals: 30 } },
   // v21: квести розширення — Беллум, Логіка, Карпатія, Силленціум
   { id: 'sq_rupture', planet: 'bellum_rupture', title: 'Кров і пил',      giver: 'Генерал Вир', desc: 'Легіон і Пірати ділять Розлом. Оберіть бік у командира і знищіть 12 бійців ворога на вулицях міста.', need: 12, kind: 'kill', item: null, progLabel: 'Знищено бійців ворога', reward: { coins: 900, crystals: 40 } },
+  // v26: квест прориву крізь обстріл — ракети, бомбардувальники, дрони
+  { id: 'sq_front',  planet: 'bellum_front',  title: 'Прорив фронту',    giver: 'Сержант Грім', desc: 'Місто розрізане фронтом навпіл: ракети, бомбардувальники й дрони накривають обидві половини. Пройди крізь обстріл і дійди до командного пункту ворога — 3 прориви, і фронт вважатиме тебе своїм.', need: 3, kind: 'breakthrough', item: null, progLabel: 'Проривів зроблено', reward: { coins: 1100, crystals: 45 } },
   { id: 'sq_veteran', planet: 'bellum_veteran', title: 'Плити пам’яті',   giver: 'Старий Тихон', desc: 'Меморіал Полів потребує 6 одиниць металів на нові плити імен. Принесіть — імена чекатимуть вічно.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 650, crystals: 25 } },
   { id: 'sq_prima',   planet: 'logica_prima',   title: 'Мова формул',     giver: 'Архіваріус IX', desc: 'Вузол Нуль перекладає мову Нексуса. Принесіть 4 дата-чипи — Архів віддасть частину висновків.', need: 4, kind: 'deliver', item: 'chip', reward: { coins: 750, crystals: 35 } },
   { id: 'sq_oracle',  planet: 'logica_oracle',  title: 'Двері Питань',    giver: 'Оракул Тета', desc: 'Двері відкриваються числами. Розв’яжіть 3 задачі Оракула — і він віддасть фрагмент мови Нексуса.', need: 3, kind: 'math', item: null, progLabel: 'Задач розв’язано', reward: { coins: 900, crystals: 45 } },
