@@ -192,15 +192,27 @@ export class CityAtmos {
     return null;
   }
 
+  // v28 ПЕРФОРМАНС: blended() викликається мінімум 4 рази за кадр
+  // (update/drawSky/drawWeatherFX/drawNightTint) і будував новий об'єкт +
+  // новий Set з ключами щоразу. Кеш: перебудова лише при зміні погоди або
+  // кроці змішування (20 кроків на перехід) — 60-кратна економія алокацій.
   blended() {
     if (!this.next) return CITY_WEATHERS[this.cur];
+    const step = Math.round(this.blend * 20);
+    const ck = this.cur + '|' + this.next + '|' + step;
+    if (this._blendCache && this._blendKey === ck) return this._blendCache;
     const A = CITY_WEATHERS[this.cur], B = CITY_WEATHERS[this.next];
     const out = {};
-    for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) {
+    const seen = {};
+    for (const k in A) seen[k] = 1;
+    for (const k in B) seen[k] = 1;
+    for (const k in seen) {
       const a = A[k], b = B[k];
       out[k] = (typeof a === 'number' && typeof b === 'number') ? lerp(a, b, this.blend)
         : (this.blend > 0.5 ? b : a);
     }
+    this._blendCache = out;
+    this._blendKey = ck;
     return out;
   }
 

@@ -57,9 +57,29 @@ export function preloadNpcSprites() {
   listed = true;
 }
 
+// v28 ПЕРФОРМАНС: npcFramesFor будував 4 нові масиви + об'єкт для КОЖНОГО
+// NPC на екрані щокадру (~190 NPC × 60 fps). Кадри персонажа статичні —
+// кешуємо за char; карта недозавантажених кадрів переганяється lazy.
+const _frCache = new Map();
 export function npcFramesFor(char) {
   if (!listed) preloadNpcSprites();
-  const out = {};
+  let out = _frCache.get(char);
+  if (out) {
+    // оновити недозавантажені кадри (once loaded), не перебираючи все щокадру
+    let pending = false;
+    for (const d of DIRS) {
+      const arr = out[d];
+      for (let i = 0; i < FRAMES; i++) {
+        if (!arr[i]) {
+          const im = IMG[`q_${char}_${d}${i}`];
+          if (imgReady(im)) arr[i] = im;
+          else pending = true;
+        }
+      }
+    }
+    return out;
+  }
+  out = {};
   for (const d of DIRS) {
     const arr = [];
     for (let i = 0; i < FRAMES; i++) {
@@ -69,6 +89,7 @@ export function npcFramesFor(char) {
     }
     out[d] = arr;
   }
+  _frCache.set(char, out);
   return out;
 }
 

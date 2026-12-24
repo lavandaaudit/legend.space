@@ -192,7 +192,22 @@ Bus.on('dialog-action', (a) => {
 });
 
 Bus.on('open-menu', () => openMenu(true));
-Bus.on('state-changed', () => hudUpdate());
+// v28 ПЕРФОРМАНС: 'state-changed' мав ДВА слухачі з hudUpdate() (тут і в
+// ui.js initUI) — при неперервних подіях (чорні діри/шторми б'ють щокадру)
+// HUD перебудовував innerHTML 120 разів/с. Тепер: один слухач + брудний
+// прапорець із флешем 100 мс — око не бачить, DOM живе спокійно.
+let _hudDirty = false, _hudFlush = 0;
+function hudSchedule() {
+  _hudDirty = true;
+  if (_hudFlush) return;
+  _hudFlush = setTimeout(() => {
+    _hudFlush = 0;
+    if (_hudDirty) { _hudDirty = false; hudUpdate(); }
+  }, 100);
+}
+Bus.on('state-changed', hudSchedule);
+// миттєвий флаш при показі HUD (відкриття меню/панелей — свіжі дані одразу)
+Bus.on('hud-show', () => { if (_hudFlush) { clearTimeout(_hudFlush); _hudFlush = 0; } _hudDirty = false; hudUpdate(); });
 
 // v19: АВТОПІЛОТ — вибір цілі зі СПИСКУ ВСІХ ПЛАНЕТ
 Bus.on('ap-select', () => {

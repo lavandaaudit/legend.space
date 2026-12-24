@@ -219,11 +219,19 @@ export class IsoSky {
     const spd = c.spd * w.mul;
     // популяція
     const want = Math.round(c.n);
-    let live = 0; for (const cl of this.clouds) if (!cl.dead) live++;
+    let live = 0;
+    for (const cl of this.clouds) if (!cl.dead) live++;
     if (live < want && this.clouds.length < want + 2) this._spawn(false);
     else if (live > want) {
-      const cand = this.clouds.filter(cl => !cl.dead);
-      if (cand.length) cand[(Math.random() * cand.length) | 0].dead = true;
+      // v28: колишній filter() будував новий масив щокадру; тепер —
+      // вибір k-ї живої хмари двома проходами без алокацій
+      const k = (Math.random() * live) | 0;
+      let seen = 0;
+      for (const cl of this.clouds) {
+        if (cl.dead) continue;
+        if (seen === k) { cl.dead = true; break; }
+        seen++;
+      }
     }
     // дрейф — v20: ВІТЕР ДВОВИМІРНИЙ (власний напрямок міста), ніякої
     // прив'язки до руху гравця/камери: хмари пливуть туди, куди дме вітер.

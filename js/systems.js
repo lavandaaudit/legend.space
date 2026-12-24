@@ -12,8 +12,17 @@ export const Bus = {
 };
 
 export const SAVE_KEY = 'legenda-save-v2';
+let _planetMap = null;   // v28: кеш id → планета (скидається ніколи — PLANETS статичні)
 
-export function planetById(id) { return PLANETS.find(p => p.id === id); }
+export function planetById(id) {
+  // v28: O(1) Map замість .find по 75 планетах — planetById/planetPos
+  // викликаються з гарячих per-frame циклів (prompts, атмосфера, маршрути)
+  if (!_planetMap) {
+    _planetMap = new Map();
+    for (const p of PLANETS) _planetMap.set(p.id, p);
+  }
+  return _planetMap.get(id);
+}
 export function planetPos(id) {
   const p = planetById(id);
   if (!p) return null;
@@ -93,12 +102,28 @@ export function loadGame() {
     G.ready = true;
     G.started = true;
     return true;
-  } catch (e) { console.error('save parse error', e); return false; }
+  } catch (e) {
+    console.error('save parse error', e);
+    // v28: побитий сейв раніше мовчки залишав мертву кнопку «ПРОДОВЖИТИ»
+    try { Bus.emit('toast', { text: 'ЗАПИС ГРИ ПОШКОДЖЕНО — почніть НОВУ ГРУ або Скинути прогрес у налаштуваннях', cls: 'bad', dur: 6000 }); } catch (_) {}
+    return false;
+  }
 }
 
+let _lastSaveWarn = 0;
 export function save() {
   if (!G.ready) return;
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify(G)); } catch (e) {}
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(G));
+  } catch (e) {
+    // v28: QuotaExceededError / приватний режим раніше проковтувались мовчки —
+    // гравець губив прогрес без жодного натяку. Раз на 20 с кажемо про проблему.
+    const now = Date.now();
+    if (now - _lastSaveWarn > 20000) {
+      _lastSaveWarn = now;
+      try { Bus.emit('toast', { text: 'НЕ ВДАЛОСЯ ЗБЕРЕГТИ ГРУ — сховище браузера переповнене або недоступне', cls: 'bad', dur: 5000 }); } catch (_) {}
+    }
+  }
 }
 export function wipeSave() { localStorage.removeItem(SAVE_KEY); }
 
@@ -266,7 +291,13 @@ export function shipHullMax() {
   const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
   return 100 + G.ship.hull * 40 + (meta ? meta.hull : 0);
 }
-export function suitMax() { return (100 + G.ship.shield * 15); }
+export function suitMax() {
+  // v28: раніше ignore і бонус рівнів (addXp дає +8 hpMax/рівень), і щит
+  // корабля з SHIPS («ЗЕНІТ-ПРАЙМ» обіцяв +25, «ТИРАН» +30 — не працювало).
+  // Зараз: база + бонус рівнів + апгрейди щита + статичний щит корабля.
+  const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
+  return 100 + (G.player.level - 1) * 8 + G.ship.shield * 15 + (meta ? (meta.shield || 0) : 0);
+}
 export function shipEngineBonus() {
   const meta = SHIPS.find(s => s.id === (G.ship.model || 'legend01'));
   return meta ? meta.engine : 0;
@@ -325,6 +356,23 @@ export function questProgress(questId, n = 1) {
   Bus.emit('state-changed'); save();
   return true;
 }
+
+// v28: прогрес лінії НАСА. Раніше iso.js/space-extras.js викликали
+// questProgress('nq3', ...) — а стан НАСА живе в G.nasa, тому G.quests.side['nq3']
+// НІКОЛИ не існував і весь прогрес (сканування Врат, знищення дронів) губився:
+// лінія НАСА була тупиковою після nq1, нагороди 900+1600 монет недосяжні.
+export function nasaProgress(n = 1) {
+  if (G.nasa.done) return false;
+  const q = nasaQuest();
+  if (!q || q.kind === 'deliver') return false;   // deliver-квести рахує nasaComplete через інвентар
+  if (G.nasa.progress >= q.need) return false;
+  G.nasa.progress = Math.min(G.nasa.progress + n, q.need);
+  if (G.nasa.progress >= q.need) {
+    Bus.emit('toast', { text: `НАСА: «${q.title}» — дані зібрано, здайте звіт агентці`, cls: 'good', dur: 4200 });
+  }
+  Bus.emit('state-changed'); save();
+  return true;
+}
 export function tryCompleteSide(id) {
   const q = SIDE_QUESTS.find(x => x.id === id);
   const st = G.quests.side[id];
@@ -365,7 +413,7 @@ function grantKey(keyId, planetId) {
   const key = keyById(keyId);
   if (!G.quests.keys[keyId]) {
     G.quests.keys[keyId] = true;
-    Bus.emit('toast', { text: `ОТРИМАНО АРТЕФАКТ: ${key ? key.name : keyId} (${keysCount()}/6)`, cls: 'good', dur: 5200 });
+    Bus.emit('toast', { text: `ОТРИМАНО АРТЕФАКТ: ${key ? key.name : keyId} (${keysCount()}/${KEYS.length})`, cls: 'good', dur: 5200 });
   }
   if (planetId && !G.quests.keysFound.includes(planetId)) G.quests.keysFound.push(planetId);
   addXp(150);

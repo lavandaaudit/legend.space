@@ -394,6 +394,7 @@ function makeMats(paintKey, tint) {
 let GEO_CACHE = null;
 function geoCache() {
   if (!GEO_CACHE) {
+    // v28: усі геометрії кеша — SHARED між кораблями; disposeGroup() їх не чіпає
     GEO_CACHE = {
       sphereHi: new THREE.SphereGeometry(1, 24, 18),
       torusThin: new THREE.TorusGeometry(1, 0.05, 8, 40),
@@ -404,6 +405,7 @@ function geoCache() {
       tipGun: capsuleZ(0.12, 1.3),
       tipLight: new THREE.SphereGeometry(0.16, 12, 10),
     };
+    for (const k of Object.keys(GEO_CACHE)) GEO_CACHE[k].__sharedGeo = true;
   }
   return GEO_CACHE;
 }
@@ -553,4 +555,20 @@ export function buildMiniFleetShip(designId, tint, scale = 0.32) {
   const s = buildFleetShip(designId, { tint });
   s.scale.setScalar(scale);
   return s;
+}
+
+// v28: повне звільнення GPU-ресурсів процедурної моделі (геометрія +
+// матеріали). three.js НЕ звільняє буфери при просто remove() зі сцени:
+// без dispose кожен замінений корабель, піат і трафік-свап тікав у
+// відеопам'ять до перезавантаження сторінки. НЕ застосовувати до GLB-клонів
+// (вони шарять геометрію з шаблоном).
+export function disposeGroup(root) {
+  if (!root) return;
+  root.traverse((o) => {
+    // __sharedGeo: геометрія з модульного кеша (sphereHi/antenna/…) — живить
+    // усі кораблі одночас, диспозити її можна тільки разом з грою
+    if (o.geometry && !o.geometry.__sharedGeo) o.geometry.dispose();
+    const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+    for (const m of mats) m.dispose();
+  });
 }

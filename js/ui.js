@@ -216,11 +216,28 @@ export function hudUpdate() {
   } else q.classList.add('hidden');
 }
 
-export function hudSpeed(v) { $('hud-speed').textContent = 'ШВИДКІСТЬ ' + String(Math.round(v)).padStart(3, '0'); }
+let _lastSpeed = -1;
+export function hudSpeed(v) {
+  // v28: текст швидкості оновлюється з кожним кадром — DOM-запис лишаємо
+  // тільки коли значення реально змінилося
+  const s = Math.round(v);
+  if (s === _lastSpeed) return;
+  _lastSpeed = s;
+  $('hud-speed').textContent = 'ШВИДКІСТЬ ' + String(s).padStart(3, '0');
+}
 
+let _lastPrompt = null;
 export function prompt(text) {
+  // v28 ПЕРФОРМАНС: prompt() викликався ЩОКАДРУ з новим рядком (автопілот,
+  // посадка, місто) → парсинг innerHTML 60-120 разів/с. Тепер пишемо в DOM
+  // лише коли текст реально змінився; prompt(null) не кліпає клас щокадру.
   const el = $('hud-prompt');
-  if (!text) { el.classList.add('hidden'); return; }
+  if (!text) {
+    if (_lastPrompt !== null) { _lastPrompt = null; el.classList.add('hidden'); }
+    return;
+  }
+  if (_lastPrompt === text) return;
+  _lastPrompt = text;
   el.classList.remove('hidden');
   el.innerHTML = text;
 }
@@ -235,6 +252,9 @@ const TYPE_LABELS = {
   toxic: 'ТОКСИЧНИЙ СВІТ', gas: 'ГАЗОВИЙ ГІГАНТ', rocky: 'СКЕЛИСТИЙ СВІТ',
   crystal: 'КРИСТАЛІЧНИЙ СВІТ', ancient: 'ДАВНІ РУЇНИ', artificial: 'ШТУЧНИЙ СВІТ',
   anomaly: 'АНОМАЛІЯ', trade: 'ТОРГОВИЙ ВУЗОЛ', military: 'ВІЙСЬКОВА БАЗА',
+  // v28: біоми розширення v21 не мали підписів — досьє планети писало
+  // «СВІТ ЛЕГЕНДИ» для Верховини/Хатини (Карпатія) і Прайма/Матриці (Логіка)
+  alpine: 'АЛЬПІЙСЬКИЙ СВІТ', algorithm: 'СВІТ АЛГОРИТМІВ',
 };
 
 export function planetInfoOpen() {
@@ -1251,7 +1271,7 @@ function tplProfile() {
       <div class="ship-stat"><div class="ss-val">${G.kills.total}</div><div class="ss-label">ДРОНІВ ЗНИЩЕНО</div></div>
       <div class="ship-stat"><div class="ss-val">${G.stats.mined}</div><div class="ss-label">КРИСТАЛІВ ВИДОБУТО</div></div>
       <div class="ship-stat"><div class="ss-val">${G.loc.visited.length}/${PLANETS.length}</div><div class="ss-label">СВІТІВ ВІДВІДАНО</div></div>
-      <div class="ship-stat"><div class="ss-val">${galsVisited}/9</div><div class="ss-label">ГАЛАКТИК</div></div>
+      <div class="ship-stat"><div class="ss-val">${galsVisited}/${GALAXIES.length}</div><div class="ss-label">ГАЛАКТИК</div></div>
       <div class="ship-stat"><div class="ss-val">${gal ? gal.name : '—'}</div><div class="ss-label">СЕКТОР</div></div>
       <div class="ship-stat"><div class="ss-val">${keysCount()}/${KEYS.length}</div><div class="ss-label">КЛЮЧІ</div></div>
     </div>
@@ -1263,7 +1283,8 @@ function tplProfile() {
 // ---------- ЛЕГЕНДИ СЮЖЕТУ: відкриваються з прогресом мандрів ----------
 const LEGENDS = [
   { need: 0, t: 'I · МОВЧАННЯ ЗЕМЛІ', d: '2479 рік. Земля мовчить уже триста років. Колонії вижили поодинці й виросли у дев\'ять галактик із власними характерами: у когось — торгівля й храми, у когось — піратські причали та смагляні ринки. Ніхто вже не пам\'ятає, де саме кружляє блакитна колиска людства.' },
-  { need: 1, t: 'II · РУЇНИ ХЕРОНА', d: 'У руїнах Херона рейнджер LEGEND-01 уперше почув передачу, що повторювалася тисячу років: «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ\'ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН». Голос був жіночий. І він знав ваше ім\'я.' },
+  // v28: рання глава II відкривалась одразу (стартовий visited=1) — спойлер
+  { need: 2, t: 'II · РУЇНИ ХЕРОНА', d: 'У руїнах Херона рейнджер LEGEND-01 уперше почув передачу, що повторювалася тисячу років: «ЗЕМЛЯ ІСНУЄ. НЕКСУС ПОЛАМАНО. ШІСТЬ КЛЮЧІВ. ДЕВ\'ЯТЬ ГАЛАКТИК. ЗНАЙДІТЬ ОРІДЖИН». Голос був жіночий. І він знав ваше ім\'я.' },
   { need: 3, t: 'III · СМЕРТЬ НЕКСУСУ', d: 'Мережа Нексус колись з\'єднувала дев\'ять галактик — стрибки тривали годину, ринки жили одним днем. Потім почалася війна за вплив на вузли. Нексус розвалився за один рік. Кожна галактика закрилася у своєму секторі й вигадала собі окрему історію.' },
   { need: 5, t: 'IV · КОМАНДИР РОУЕН', d: 'Роуен колись вів конвої крізь Нексус до самої Землі. Тепер він сидить у штабі Веспера і чекає, хто першим збере всі Шість. «Корабель ти вже знайшов, рейнджере. Тепер знайди причину».' },
   { need: 7, t: 'V · ШІСТЬ ЗОРЯНИХ КЛЮЧІВ', d: 'Шість Ключів — це не метал, це коди доступу до ядра Нексусу. Їх розсипалося галактиками після війни: один у музеї, один у піратського барона, один його взагалі вважають легендою. Кожен Ключ відмикає не двері — відмикає правду.' },
@@ -1317,8 +1338,8 @@ function tplCodex() {
   return `
     <div class="section-title">ЛЕГЕНДИ СЮЖЕТУ · ${LEGENDS.filter(l => G.loc.visited.length >= l.need).length}/${LEGENDS.length}</div>
     <div class="legend-list">${legends}</div>
-    <div class="section-title">ДЕВ'ЯТЬ ГАЛАКТИК</div>${gals}
-    <div class="section-title">ШІСТЬ ЗОРЯНИХ КЛЮЧІВ · ${keysCount()}/${KEYS.length}</div><div class="key-list">${keys}</div>
+    <div class="section-title">ГАЛАКТИКИ ВСЕСВІТУ · ${GALAXIES.length}</div>${gals}
+    <div class="section-title">ЗОРЯНІ КЛЮЧІ · ${keysCount()}/${KEYS.length}</div><div class="key-list">${keys}</div>
     <div class="section-title">ФРАКЦІЇ ВСЕСВІТУ</div>${facs}
     <div class="section-title">ФІНАЛИ</div>${ends}
     <div class="section-title">ЛЕГЕНДА ВСЕСВІТУ</div>
@@ -1563,7 +1584,8 @@ export function touchMode(mode) {
 // ---------------- Ініціалізація UI ----------------
 export function initUI() {
   Bus.on('toast', (t) => toast(t.text, t.dur || 3600, t.cls || ''));
-  Bus.on('state-changed', () => { if (!$('hud').classList.contains('hidden')) hudUpdate(); });
+  // v28: 'state-changed' обробляється ОДНИМ слухачем у main.js (троттлінг 100 мс)
+  // — раніше тут був другий слухач з hudUpdate(): подвійний перебір HUD щоразу.
 
   // ---------- стрічка підказок (v3: більше підказок) ----------
   const hintEl = $('hud-hint');

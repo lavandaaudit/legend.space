@@ -27,7 +27,7 @@ import { prompt, toast, TouchState, panelOpen, dialogOpen, hudSpeed } from './ui
 import { SpaceExtras } from './space-extras.js';
 import { loadGLTF, tintObject } from './space-extras.js';
 import { addNavLights, updateNavLights } from './space-extras.js';
-import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS } from './fleet3d.js';
+import { buildFleetShip, SHIP_MODEL_TO_DESIGN, FLEET_PAINTS, FLEET_DESIGNS, disposeGroup } from './fleet3d.js';
 import { Cockpit } from './cockpit.js';
 import { SHIPS, NATION_TINT } from './data.js';
 import { shipGLTF } from './shipfiles.js';
@@ -543,26 +543,43 @@ export class SpaceWorld {
   setShipVisual(shipId) {
     if (!this.ship) return;
     const meta = SHIPS.find(s => s.id === shipId);
-    const designId = SHIP_MODEL_TO_DESIGN[shipId] || shipId;
+    // v28 ФІКС: G.ship.model зберігає SHIPS.id ('bob','aurora','orion3'…),
+    // а SHIP_MODEL_TO_DESIGN був проключений на model-назви ('Bob','Aurora'…):
+    // 25 із 26 кораблів провалювались у фолбек FLEET_DESIGNS.legend01 —
+    // весь куплений флот літав корпусом LEGEND-01. Тепер дивимось meta.model.
+    const designId = meta
+      ? (SHIP_MODEL_TO_DESIGN[meta.model || shipId] || meta.model || 'legend01')
+      : (SHIP_MODEL_TO_DESIGN[shipId] || shipId);
     const oldGroup = this.shipModelGroup;
-    if (oldGroup) { this.ship.remove(oldGroup); this.shipModelGroup = null; }
+    if (oldGroup) {
+      this.ship.remove(oldGroup);
+      // v28: звільняємо GPU-буфери процедурної моделі; GLB-клони шарять
+      // геометрію з шаблоном — їх диспозити НЕ можна (зламає наступний клон)
+      if (this._shipModelIsProc) disposeGroup(oldGroup);
+      this.shipModelGroup = null;
+    }
     const tint = meta ? (NATION_TINT[meta.nation] || null) : null;
     const model = buildFleetShip(designId, { tint });
+    this._shipModelIsProc = true;
     this.ship.add(model);
     this.shipModelGroup = model;
 
-    // GLB-модель гравця («Second Hand Star Fighter»): якщо вже готова —
-    // замінюємо корпус одразу; якщо ще летить — підміна прийде в колбеку
-    shipGLTF.onTemplates('hero', (tpls) => {
-      if (!this.shipModelGroup) return;
-      this.shipModelGroup.clear();
-      const inst = tpls[0].clone(true);
-      this.shipModelGroup.add(inst);
-      const bb = new THREE.Box3().setFromObject(this.shipModelGroup);
-      const len = (bb.max.z - bb.min.z) || 6;
-      this.engineGlow.position.set(0, 0, bb.max.z + len * 0.06);
-      this.engineGlow.scale.setScalar(Math.max(1.8, len * 0.28));
-    });
+    // GLB-модель гравця («Second Hand Star Fighter») — ЛИШЕ для LEGEND-01.
+    // v28 фікс: раніше GLB-заміна накочувалась на КОЖЕН корабель — щойно
+    // куплений «Тиран-Прайм» перетворювався на начинку героя.
+    if (shipId === 'legend01') {
+      shipGLTF.onTemplates('hero', (tpls) => {
+        if (!this.shipModelGroup) return;
+        this.shipModelGroup.clear();
+        const inst = tpls[0].clone(true);
+        this._shipModelIsProc = false;   // клон шарить геометрію шаблона
+        this.shipModelGroup.add(inst);
+        const bb = new THREE.Box3().setFromObject(this.shipModelGroup);
+        const len = (bb.max.z - bb.min.z) || 6;
+        this.engineGlow.position.set(0, 0, bb.max.z + len * 0.06);
+        this.engineGlow.scale.setScalar(Math.max(1.8, len * 0.28));
+      });
+    }
 
     // світло двигуна: колір лівреї + позиція за кормою дизайну
     const paintKey = FLEET_DESIGNS[designId]?.paint || 'Терранський Союз';
@@ -726,12 +743,16 @@ export class SpaceWorld {
   }
 
   emergencyJump() {
+    // v28 ФІКС: аварійний стрибок не відстиковував корабель — після нього
+    // extras.docked вказував на стару станцію: тяга мертва, [E] відкриває
+    // меню станції за сотні юнітів від неї. Та сама логіка, що в startJump.
+    if (this.extras && this.extras.docked) this.extras.undock();
     if (G.player.credits < 250) { toast('АВАРІЙНИЙ СТРИБОК КОШТУЄ 250 МОНЕТ', 3000, 'warn'); return; }
     G.player.credits -= 250;
     let best = null, bd = Infinity;
     for (const p of PLANETS) {
       if (p.hidden && !G.quests.earthUnlocked) continue;
-      const pos = planetPos(p.id);
+      const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
       const dd = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
       if (dd < bd) { bd = dd; best = p.id; }
     }
@@ -755,7 +776,7 @@ export class SpaceWorld {
     if (this.jump) return;
     let nearP = null, nd = Infinity;
     for (const p of PLANETS) {
-      const pos = planetPos(p.id);
+      const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
       const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z) - p.r;
       if (d < nd) { nd = d; nearP = p; }
     }
@@ -848,20 +869,33 @@ export class SpaceWorld {
       if (this.jump) this.updateJump(dt);
       else this.updateFlight(dt);
       // РОЗШИРЕНИЙ КОСМОС: станції/шторми/діри/трафік/бій
-      this.extras.update(dt, elapsed);
-      // ВИД: кабіна від першої особи (за замовчуванням) або корабель ззаду [V]
+      // v28 ФІКС: у меню (frozen) простріли/діри/шторми продовжували бити
+      // корабель (на 25% швидкості). На паузі розширений космос спить.
+      if (!this.frozen) this.extras.update(dt, elapsed);
+      // ВИД: кабіна від першої особи (за замовленням) або корабель ззаду [V]
       if (this.cockpitMode) this.updateCockpit(dt);
       else this.updateCamera(dt);
       this.updatePrompts();
       this.updateDust(dt);
       if (!this.cockpitMode) this.updateTrail(dt);   // шлейф видно лише ззовні
-      // живі дані на приборній дошці + клас тіла для HUD
-      this.updateCockpitData(dt);
-      document.body.classList.toggle('in-cockpit', this.cockpitMode);
-      // червона спалах на пошкодження
+      // живі дані на приборній дошці — ТІЛЬКИ коли кабіна видима.
+      // v28: у зовнішньому виді прибирайка невидима, а updateCockpitData
+      // алокував об'єкт даних щокадру і гнав 10 Гц канваси задарма.
+      if (this.cockpitMode) this.updateCockpitData(dt);
+      if (this._lastCockpitMode !== this.cockpitMode) {
+        this._lastCockpitMode = this.cockpitMode;
+        document.body.classList.toggle('in-cockpit', this.cockpitMode);
+      }
+      // червона спалах на пошкодження — DOM пишемо лише при переході 0↔світло
       this.dmgFlash = Math.max(0, this.dmgFlash - dt * 1.4);
-      const flashEl = document.getElementById('dmg-flash');
-      if (flashEl) flashEl.style.opacity = this.dmgFlash > 0.02 ? Math.min(0.55, this.dmgFlash) : 0;
+      const fl = Math.min(0.55, this.dmgFlash);
+      const on = fl > 0.02;
+      if (on !== this._flashOn || (on && Math.abs(fl - (this._lastFl || 0)) > 0.08)) {
+        this._flashOn = on;
+        this._lastFl = fl;
+        if (!this._flashEl) this._flashEl = document.getElementById('dmg-flash');
+        if (this._flashEl) this._flashEl.style.opacity = on ? fl : 0;
+      }
     } else {
       // фон меню: корабель м'яко висить біля точки старту
       if (this.ship) this.ship.position.copy(this.shipPos);
@@ -923,7 +957,7 @@ export class SpaceWorld {
       this.nearestTimer = 0.5;
       let nd = Infinity, name = '—';
       for (const p of PLANETS) {
-        const pos = planetPos(p.id);
+        const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
         const dd = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
         if (dd < nd) { nd = dd; name = p.name; }
       }
@@ -1123,7 +1157,7 @@ export class SpaceWorld {
     // Пошкоджень і відскоків немає — тільки світло й легке нагрівання скла.
     this.atmosGlideCd -= dt;
     for (const p of PLANETS) {
-      const pos = planetPos(p.id);
+      const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
       const dx = this.shipPos.x - pos.x, dy = this.shipPos.y - pos.y, dz = this.shipPos.z - pos.z;
       const d = Math.hypot(dx, dy, dz);
       const shell = p.r * 1.04 + 6;       // межа твердої поверхні
@@ -1239,6 +1273,9 @@ export class SpaceWorld {
     const p = planetById(id);
     if (!p || p.hidden) return;
     if (G.loc.mode !== 'space') { toast('Автопілот працює тільки в космосі', 2400, 'warn'); return; }
+    // v28 ФІКС: у пришвартованому стані автопілот мовчки ігнорувався
+    // (гілка docked у updateFlight не дає тяги). Відстиковуємо, як у startJump.
+    if (this.extras && this.extras.docked) { this.extras.undock(); toast('ВІДШТИВУВАННЯ — автопілот набирає курс', 2600); }
     this.apTarget = p;
     this.autopilot = true;
     this.apPhase = 'course';
@@ -1252,7 +1289,7 @@ export class SpaceWorld {
   // м'яке ведення курсу: пропорційне кермування до бажаного напряму
   autopilotSteer() {
     const p = this.apTarget;
-    const pos = planetPos(p.id);
+    const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
     if (!pos) { this.toggleAutopilot(false); return { steerX: 0, steerY: 0, thrust: 0 }; }
     const rel = new V3(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
     const d = rel.length();
@@ -1408,17 +1445,22 @@ export class SpaceWorld {
   }
 
   updatePrompts() {
+    // v28: перший ранній вихід — під час стрибка жодні інші промпти не мають
+    // сенсу; раніше він стояв ПІСЛЯ extras.promptFor() — при події «пірати
+    // переривають стрибок» за кадр промпт кліпався двічі.
+    if (this.jump) return;
     // РОЗШИРЕННИЙ КОСМОС має свої підказки: станції, діри, шторми, бій
     const exPrompt = this.extras.promptFor();
     if (exPrompt) { prompt(exPrompt); return; }
-    if (this.jump) return;
     if (this.extras.enemies.length > 0) {
       prompt(`<span class="pk">ПРОБІЛ / F</span> ВОГОНЬ · ПІРАТІВ ЛИШИЛОСЬ: ${this.extras.enemies.length}`);
       return;
     }
     let nearP = null, nd = Infinity;
+    // v28: planetPos(p.id) = O(n) .find на КАЖДУ планету за кадр (~2 800
+    // порівнянь/кадр). p.pos — те саме значення за O(1).
     for (const p of PLANETS) {
-      const pos = planetPos(p.id);
+      const pos = p.pos;
       const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z) - p.r;
       if (d < nd) { nd = d; nearP = p; }
     }
@@ -1447,7 +1489,7 @@ export class SpaceWorld {
   nearPlanetDanger() {
     let nd = Infinity, danger = 2;
     for (const p of PLANETS) {
-      const pos = planetPos(p.id);
+      const pos = p.pos;   // v28: без O(n).find (planetPos повертав p.pos)
       const d = Math.hypot(this.shipPos.x - pos.x, this.shipPos.y - pos.y, this.shipPos.z - pos.z);
       if (d < nd) { nd = d; danger = p.danger || 2; }
     }

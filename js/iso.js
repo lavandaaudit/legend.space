@@ -11,7 +11,7 @@ import { PLANETS, GOODS, WEAPONS, SIDE_QUESTS, CITIZEN_NAMES, CITIZEN_ROLES, SMA
 import { G, Bus, planetById, addInv, addXp, useMedkit, invCount, checkKillQuests,
          interactMain, chiefDialog, sideDialog, suitMax, save, gain,
          cityQuestsOf, ensureCityQuest, acceptCityQuest, completeCityQuest,
-         acceptPassenger, passengerActive, nasaDialog, questProgress, mainStage } from './systems.js';
+         acceptPassenger, passengerActive, nasaDialog, nasaProgress, questProgress, mainStage } from './systems.js';
 import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel, IS_TOUCH } from './ui.js';
 import { BLD_POOLS, PROPS } from './iso-assets.js';
 import { neoSheetsFor, NEO_PURPOSE, NEO_COUNT, NEO_QUEST_NAMES, NEO_LANDMARKS } from './iso-neo.js';
@@ -394,8 +394,10 @@ export class IsoWorld {
 
     const tiles = new Uint8Array(MAP * MAP);       // 0 ґрунт, 1 гора, 2 hazard, 3 дорога, 4 тротуар
     const roadDir = new Uint8Array(MAP * MAP);     // 1 гориз (W-E), 2 верт (N-S), 3 обидва
-    const variant = new Uint8Array(MAP * MAP);
-    for (let i = 0; i < MAP * MAP; i++) variant[i] = Math.floor(rnd() * 3);
+    // v28: масив variant заповнювався 102 400 значень і НІКОЛИ не читався —
+    // алеrnd() тут споживається детерміновано, тому лишаємо споживання,
+    // прибираємо лише 200 КБ алокації на кожну посадку
+    for (let i = 0; i < MAP * MAP; i++) rnd();
 
     const cx = MAP / 2, cy = MAP / 2;
     this.cx = cx; this.cy = cy;
@@ -690,6 +692,17 @@ export class IsoWorld {
     this.institutions = [];
     this.lamps = [];
     this.interior = null;
+    // v28: раніше gangs/drones/taxi/pad/_cqAnchors скидались тільки в enterVillage().
+    // Через це місто-А «протікало» в місто-Б: бійці банд продовжували бігати
+    // й агресити біля спавна, привид таксі блокував виклик нового, корабель
+    // малювався на космодромі ПОПЕРЕДНЬОГО міста, квест-анкери вели у чужі квартали.
+    this.gangs = [];
+    this.drones = [];
+    this.taxi = null;
+    this.pad = null;          // кеш космодрому — обов'язково скинути (малювався зі старого міста)
+    this._cqAnchors = null;   // анкери міських квестів
+    this._staticDepth = null; // відсортований список статичних об'єктів (v28)
+    this._rmCache = null;     // кеш спрайтів дорожньої розмітки (v28)
 
     const used = new Set();
     const tileFree = (x, y) => {
@@ -2102,6 +2115,8 @@ export class IsoWorld {
     this.atmos = new CityAtmos(p);
     // ---------- ЗАПЕЧЕНЕ ЗЕМЛЯ: весь світ одразу (без відкривання) ----------
     this.bakeGround();
+    // v28: статичний depth-список для render() — сортуємо один раз
+    this.rebuildStaticDepth();
 
     const qN = this.houses.filter(h => h.quest).length;
     const archName = { quarters: 'квартальний мегаполіс', radial: 'радіальний мегаполіс', twin: 'двійне місто (2 ядра)', ribbon: 'стрічкове місто-бульвар', village: 'гірське село: хащі · річки · хребти' }[this.archetype] || this.archetype;
@@ -2123,8 +2138,15 @@ export class IsoWorld {
     if (p.biome && p.biome.hazard) { p.biome.hazard = '#2e6e8e'; p.biome.hazardName = 'гірська річка'; }
     const tiles = new Uint8Array(MAP * MAP);
     const roadDir = new Uint8Array(MAP * MAP);
-    const variant = new Uint8Array(MAP * MAP);
-    for (let i = 0; i < MAP * MAP; i++) variant[i] = Math.floor(rnd() * 3);
+    this.riverTiles = 0;
+    this.buildings = []; this.houses = []; this.rocks = []; this.decor = [];
+    this.npcs = []; this.cars = []; this.turrets = []; this.nodes = [];
+    this.enemies = []; this.tracers = []; this.institutions = []; this.lamps = [];
+    this.gangs = []; this.drones = []; this.taxi = null;
+    this.interior = null;
+    this.pois = [];
+    // v28: село теж споживає rnd() під «variant» без користі — лишаємо детермінізм
+    for (let i = 0; i < MAP * MAP; i++) rnd();
     const cx = MAP / 2, cy = MAP / 2;
     this.cx = cx; this.cy = cy;
     this.tiles = tiles; this.roadDir = roadDir;
@@ -2929,6 +2951,8 @@ export class IsoWorld {
     // ---------- АТМОСФЕРА + ЗЕМЛЯ ----------
     this.atmos = new CityAtmos(p);
     this.bakeGround();
+    // v28: статичний depth-список для render() — сортуємо один раз
+    this.rebuildStaticDepth();
 
     const nMtn = (() => { let c = 0; for (let i = 0; i < MAP * MAP; i++) if (tiles[i] === 1) c++; return c; })();
     const mtnPct = Math.round(100 * nMtn / (MAP * MAP));
@@ -3153,7 +3177,32 @@ export class IsoWorld {
     return q ? q.giver : 'Квест-пост';
   }
 
-  exit() { this.active = false; this.interior = null; }
+  exit() {
+    this.active = false;
+    this.interior = null;
+    // v28 ПЕРФОРМАНС/ПАМ'ЯТЬ: раніше все місто лишалося жити у пам'яті
+    // під час польоту в космосі — куски запеченої землі (~100 МБ
+    // ImageBitmap), 4-6 тис. будинків, 3-5 тис. пропсів, натовп, авто.
+    // На мобільних це давало GC-паузи і тиск на відеопам'ять. Звільняємо
+    // все важке; enter() перегенерує місто детермініновано за seed.
+    for (const ch of (this.groundChunks || [])) closeSnap(ch.c);
+    this.groundChunks = null;
+    this.houses = [];
+    this.rocks = [];
+    this.decor = [];
+    this.npcs = [];
+    this.cars = [];
+    this.nodes = [];
+    this.enemies = [];
+    this.tracers = [];
+    this.gangs = [];
+    this.drones = [];
+    this.lamps = [];
+    this._staticDepth = null;
+    this._rmCache = null;
+    // tiles/solid (Uint8Array 102 400) лишаємо — вони потрібні системам
+    // збереження/телефону і важать лише 200 КБ; buildings лишаємо для UI.
+  }
 
   tileAt(x, y) {
     if (x < 0 || y < 0 || x >= MAP || y >= MAP) return 1;
@@ -3168,6 +3217,7 @@ export class IsoWorld {
 
   // ================= ОНОВЛЕННЯ =================
   update(dt) {
+    this._lastDt = dt;   // v28: реальний dt для атмосферних частинок (дощ/сніг/пісок)
     if (!this.active) return;
     this.t += dt;
     const p = this.planet;
@@ -3240,8 +3290,16 @@ export class IsoWorld {
     }
 
     // ---------- ПЕРЕХОЖІ / КАПІТАН (v19: ходять своїм районом, не скупчуються) ----------
+    // v28: список перехожих будуємо ОДИН РАЗ за кадр (не в середині циклу) —
+    // «вікно сусідів» нижче працює за індексами без indexOf у циклі
+    const wl = this._walkWin || (this._walkWin = []);
+    wl.length = 0;
+    for (const o of this.npcs) if (o.kind === 'walker' || o.kind === 'captain') wl.push(o);
+    const wn = wl.length;
+    let wi = -1;
     for (const n of this.npcs) {
       if (n.kind !== 'walker' && n.kind !== 'captain') continue;
+      wi++;   // порядок this.npcs відповідає порядку wl (філтр унікальний за kind)
       const roam = n.kind === 'captain' ? (n.roamR || 16) : (n.roamR || 24);
       n.walkT += dt * (Math.hypot(n.vx, n.vy) > 0.05 ? 4.5 : 1.2);
       n.wanderT -= dt;
@@ -3263,12 +3321,20 @@ export class IsoWorld {
       if (n.vx || n.vy) {
         const sp = 1.2 * dt;
         let nx = n.x + n.vx * sp, ny = n.y + n.vy * sp;
-        // легке розштовхування — перехожі не зливаються в одну точку
-        for (const o of this.npcs) {
-          if (o === n || o.kind !== 'walker' && o.kind !== 'captain') continue;
-          const ddx = n.x - o.x, ddy = n.y - o.y;
-          const dd2 = ddx * ddx + ddy * ddy;
-          if (dd2 > 0.0001 && dd2 < 0.5) { nx += ddx * 0.35 * dt; ny += ddy * 0.35 * dt; }
+        // легке розштовхування — перехожі не зливаються в одну точку.
+        // v28 ПЕРФОРМАНС: раніше кожен перехожий перевіряв УСІХ npcs
+        // (~200×200 = 40 тис. ітерацій щокадру). Тепер — «вікно сусідів»:
+        // кожен перевіряє наступні 10 перехожих у списку (по колу): 2 тис.
+        // ітерацій; перехожі гуляють групами за індексом спавну, тому
+        // сусіди в списку — сусіди і на вулиці.
+        if (wn > 1) {
+          for (let k = 1; k <= 10; k++) {
+            const o = wl[(wi + k) % wn];
+            if (o === n) continue;
+            const ddx = n.x - o.x, ddy = n.y - o.y;
+            const dd2 = ddx * ddx + ddy * ddy;
+            if (dd2 > 0.0001 && dd2 < 0.5) { nx += ddx * 0.35 * dt; ny += ddy * 0.35 * dt; }
+          }
         }
         const t = this.tileAt(nx, ny);
         const si = Math.floor(ny) * MAP + Math.floor(nx);
@@ -3276,7 +3342,7 @@ export class IsoWorld {
         // v19: межа гуляння — свій район (roamR від дому), не 40 тайлів від центру
         if ((t === 0 || t === 4) && !(this.solid && this.solid[si])) {
           n.x = nx; n.y = ny;
-        } else { n.wanderT = 0; }
+        } else { n.wanderT = 0.3 + Math.random() * 0.5; }   // v28: не перевибір напряму щокадру — не «тремтять» біля стін
         const vert = n.vx + n.vy, horiz = n.vx - n.vy;
         n.dir = Math.abs(vert) >= Math.abs(horiz) ? (vert > 0 ? 'F' : 'B') : (horiz > 0 ? 'R' : 'L');
       }
@@ -3436,8 +3502,19 @@ export class IsoWorld {
     }
 
     this.player.flash = Math.max(0, this.player.flash - dt);
-    this.render();
-    this.updatePrompt();
+    // v28 ПЕРФОРМАНС: рендер щокадру, але на ПАУЗІ (меню/ESC — main.js
+    // передає dt=0.0001) місто НЕ перерисовується 60 разів/с за непрозорим
+    // меню — раніше повний кадр міста малювався просто так.
+    // ОПИТУВАННЯ сцени (updatePrompt → nearestInteract: ~350 кандидатів +
+    // сортування + запис innerHTML у DOM) троттлиться до ~8 Гц.
+    if (dt > 0.001) {
+      this.render();
+      this._promptT = (this._promptT || 0) + dt;
+      if (this._promptT >= 0.125) {
+        this._promptT = 0;
+        this.updatePrompt();
+      }
+    }
   }
 
   playerDown() {
@@ -3523,7 +3600,9 @@ export class IsoWorld {
         const st = qs[key];
         if (st.type === 'kill' && st.state === 'active' && st.progress < st.need) st.progress++;
       }
-      questProgress('sq_mord', 1);
+      // v28 ФІКС: sq_mord («Чистка секторів») — квест строго прив'язаний до
+      // inferno_mord. Раніше банди ЛЮБОГО світу просували лічильник.
+      if (p.id === 'inferno_mord') questProgress('sq_mord', 1);
       // v21: kill-квести інших планет (напр. «Пісня печер» — Карпатія)
       const sq = SIDE_QUESTS.find(q => q.planet === p.id && q.kind === 'kill' && q.id !== 'sq_mord');
       if (sq) questProgress(sq.id, 1);
@@ -3546,8 +3625,13 @@ export class IsoWorld {
       const st = qs[key];
       if (st.type === 'kill' && st.state === 'active' && st.progress < st.need) st.progress++;
     }
-    questProgress('sq_mord', 1);
-    questProgress('nq3', 1);
+    // v28 ФІКС: раніше тут стояли безумовні questProgress('sq_mord',1) і
+    // questProgress('nq3',1). Наслідки: sq_mord рахувався ДВІЧІ на Моррі
+    // (checkKillQuests + безумовний виклик) і НА ВСІХ інших світах;
+    // nq3 писав у G.quests.side['nq3'], якого ніколи не існувало → лінія
+    // НАСА була тупиковою після nq1. Тепер: sq_mord гейтується планетою
+    // (checkKillQuests вище), НАСА — через nasaProgress() у G.nasa.
+    nasaProgress(1);
     if (!byTurret) addXp(10 + p.danger * 6);
     const roll = Math.random();
     if (roll < 0.35) addInv('crystal', 1 + Math.floor(Math.random() * 2));
@@ -3752,6 +3836,10 @@ export class IsoWorld {
           }
         }
         const res = interactMain(p.id, 'beacon');
+        // v28 ФІКС НАСА: nq2 («Сканування Врат для агентства», kind 'scan')
+        // взагалі не мав шляху інкременту — G.nasa.progress ніколи не ріс.
+        // Тепер будь-яке сканування маяка зараховується в активну НАСА-лінію.
+        nasaProgress(1);
         if (res) Bus.emit('dialog', res);
         else {
           Bus.emit('dialog', {
@@ -4097,21 +4185,39 @@ export class IsoWorld {
     const groups = this._wdGroups || (this._wdGroups = ['tint', 'imgs', 'ground', 'clouds', 'cars', 'npc', 'frames', 'ship']);
     const g = groups[(this._wdIdx = ((this._wdIdx || 0) + 1) % groups.length)];
     let healed = null;
+    // v28 ПЕРФОРМАНС: вотчдог раніше прощупував ЦІЛІ групи за один виклик
+    // (TINTED ~100+ і IMG ~250 ключів — кожен sourceHealth = новий канвас +
+    // getImageData) → періодичні фризи на 15-40 мс. Тепер бюджет 24 ключі
+    // на виклик із round-robin позицією — той самий обхід за ~10 викликів,
+    // але без мікрозависань.
+    const BUDGET = 24;
     try {
       if (g === 'tint') {
         // тінтовані будівлі/пропси/турелі: запис скидається — перегенерується
         // ліниво з CPU-джерела на першому ж запиті рендера
-        for (const k of Object.keys(TINTED)) {
+        const keys = Object.keys(TINTED);
+        const pos = this._wdPos && this._wdPos[g] || 0;
+        let probed = 0;
+        for (let i = 0; i < keys.length && probed < BUDGET; i++) {
+          const k = keys[(pos + i) % keys.length];
           const v = TINTED[k];
           if (!v || !v.width || !v.height) continue;
+          probed++;
           if (sourceHealth(v) === 'opaque') { delete TINTED[k]; healed = 'тінт ' + k.split(':').pop(); }
         }
+        this._wdPos = this._wdPos || {};
+        this._wdPos[g] = (pos + probed) % Math.max(1, keys.length);
       } else if (g === 'imgs') {
         // сирі картинки-джерела: перезавантаження — onload перенесе пікселі
         // у свіжий CPU-канвас (anchorToCpu)
-        for (const k of Object.keys(IMG)) {
+        const keys = Object.keys(IMG);
+        const pos = this._wdPos && this._wdPos[g] || 0;
+        let probed = 0;
+        for (let i = 0; i < keys.length && probed < BUDGET; i++) {
+          const k = keys[(pos + i) % keys.length];
           const v = IMG[k];
           if (!imgReady(v)) continue;
+          probed++;
           if (sourceHealth(v) === 'opaque') {
             const sep = k.indexOf(':');
             const dir = k.slice(0, sep), name = k.slice(sep + 1);
@@ -4123,10 +4229,16 @@ export class IsoWorld {
             healed = 'картинка ' + name;
           }
         }
+        this._wdPos = this._wdPos || {};
+        this._wdPos[g] = (pos + probed) % Math.max(1, keys.length);
       } else if (g === 'ground') {
         // куски запеченої землі — непрозорі повністю, тому окремий тест
-        // колірної розмаїтості (земля здорової міста має десятки кольорів)
-        if ((this.groundChunks || []).length && (this.groundChunks || []).some(ch => !groundChunkHealthy(ch.c))) {
+        // колірної розмаїтості (земля здорової міста має десятки кольорів).
+        // v28: раніше ОДИН «підозрілий» кусок (кут мапи з одним кольором
+        // скель) запускав повне перезапікання ~100 МБ на 200-400 мс прямо
+        // посеред гри. Тепер — щонайменше 2 куски зразу.
+        const badChunks = (this.groundChunks || []).filter(ch => !groundChunkHealthy(ch.c));
+        if (badChunks.length >= 2 && !panelOpen() && !dialogOpen()) {
           this.bakeGround();
           healed = 'земля';
         }
@@ -4176,6 +4288,22 @@ export class IsoWorld {
   }
 
   // ================= РЕНДЕР =================
+  // v28: одноразове сортування статичних об'єктів міста за глибиною (x+y).
+  // Викликається наприкінці enter()/enterVillage() і після воєнних додань.
+  // Раніше render() щокадру складав і сортував масив із УСІХ об'єктів міста
+  // (~4-15 тис. push + sort 60 разів на секунду — одна з головних причин
+  // «тормозить в місті»). Тепер тут нічого не алокується й не сортується.
+  rebuildStaticDepth() {
+    const st = [];
+    for (const bd of this.buildings) { bd._dk = 'b'; st.push(bd); }
+    for (const h of this.houses) { h._dk = 'h'; st.push(h); }
+    for (const r of this.rocks) { r._dk = 'r'; st.push(r); }
+    for (const d of this.decor) { d._dk = 'd'; st.push(d); }
+    for (const t of this.turrets) { t._dk = 't'; st.push(t); }
+    st.sort((a, b) => (a.x + a.y) - (b.x + b.y));
+    this._staticDepth = st;
+  }
+
   resize() {
     const c = this.canvas;
     // v21: мобільний DPR-кламп — телефон рендерить у ×1.25 замість ×2
@@ -4269,7 +4397,14 @@ export class IsoWorld {
     // дешева перевірка «тайл на екрані» (без alloc tileScreen):
     // sx = ox + (x-y)*(TW/2)*scale, sy = oy + (x+y)*(TH/2)*scale
     const HD = (TW / 2) * scale, VD = (TH / 2) * scale;
+    // v28 ПЕРФОРМАНС: у чіткому проході лишаємо тільки тайли, де різкість
+    // ДИСНО видна оці — гори (градієнт), hazard (пульс), дороги/тротуари
+    // (розмітка й бордюри). Плейн ґрунт (t=0) — суцільні кольорові ромби,
+    // які bakeGround малює ідентично: раніше на них ішло ~50-70% усього
+    // чіткого проходу (beginPath×4 + fill на тайл, тисячі за кадр на DPR×2).
+    const tilesArr = this.tiles;
     for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
+      if (tilesArr[y * MAP + x] === 0) continue;      // плейн ґрунт — покриває запікання
       const sx = ox + (x - y) * HD, sy = oy + (x + y) * VD;
       if (sx < -HD || sx > W + HD || sy > H + VD || sy < -VD - 64 * scale) continue;
       this.drawTile(ctx, x, y, ox, oy, scale);
@@ -4283,28 +4418,47 @@ export class IsoWorld {
     if (this.war) drawWarGround(ctx, this, ox, oy, scale);
 
     // об'єкти за глибиною (з відсіканням поза екраном)
-    const objs = [];
+    // v28 ПЕРФОРМАНС: статика (будівлі/будинки/скелі/декор/турелі ~4-15 тис.
+    // об'єктів) сортується ОДИН РАЗ на місто — rebuildStaticDepth(). Раніше
+    // щокадру: 12 циклів push нових об'єктів-записів {z,kind,o} (~3 тис.
+    // алокацій/кадр → GC-смики) + сортування всього масиву. Тепер у кадрі
+    // лише мала динаміка (авто/NPC/банди/дрони/вузли/вороги/гравець ~200-300
+    // записів із ПУЛУ, без алокацій), яка зливається зі статикою за z.
     const M = 320;
+    const HDp = (TW / 2) * scale, VDp = (TH / 2) * scale;
     const onScr = (x, y) => {
-      const sx = ox + (x - y) * (TW / 2) * scale;
-      const sy = oy + (x + y) * (TH / 2) * scale;
+      const sx = ox + (x - y) * HDp;
+      const sy = oy + (x + y) * VDp;
       return sx > -M && sx < W + M && sy > -M - 240 && sy < H + M;
     };
-    for (const bd of this.buildings) if (onScr(bd.x, bd.y)) objs.push({ z: bd.x + bd.y, kind: 'b', o: bd });
-    for (const h of this.houses) if (onScr(h.x, h.y)) objs.push({ z: h.x + h.y, kind: 'h', o: h });
-    for (const r of this.rocks) if (onScr(r.x, r.y)) objs.push({ z: r.x + r.y, kind: 'r', o: r });
-    for (const d of this.decor) if (onScr(d.x, d.y)) objs.push({ z: d.x + d.y, kind: 'd', o: d });
-    for (const t of this.turrets) if (onScr(t.x, t.y)) objs.push({ z: t.x + t.y, kind: 't', o: t });
-    for (const c of this.cars) if (onScr(c.x, c.y)) objs.push({ z: c.x + c.y, kind: 'c', o: c });
-    for (const n of this.npcs) if (onScr(n.x, n.y)) objs.push({ z: n.x + n.y, kind: 'n', o: n });
+    // високі вежі (maxH до 23 TH ≈ 1030px при scale 1.4): база за нижнім
+    // краєм екрана, але верх ще видно. Раніше такі вежі «стрибали» на краю.
+    const onScrTall = (x, y, extra) => {
+      const sx = ox + (x - y) * HDp;
+      const sy = oy + (x + y) * VDp;
+      return sx > -M && sx < W + M && sy > -M - 240 && sy < H + M + extra;
+    };
+    const dynArr = this._dynArr || (this._dynArr = []);
+    const pool = this._dynPool || (this._dynPool = []);
+    dynArr.length = 0;
+    let di2 = 0;
+    const addDyn = (z, kind, o) => {
+      let rec = pool[di2];
+      if (!rec) { rec = { z: 0, kind: null, o: null }; pool[di2] = rec; }
+      rec.z = z; rec.kind = kind; rec.o = o;
+      dynArr.push(rec);
+      di2++;
+    };
+    for (const c of this.cars) if (onScr(c.x, c.y)) addDyn(c.x + c.y, 'c', c);
+    for (const n of this.npcs) if (onScr(n.x, n.y)) addDyn(n.x + n.y, 'n', n);
     // v19: банди, амбієнтні дрони і таксі — теж у глибинному сортуванні
-    for (const gm of this.gangs) if (!gm.dead && onScr(gm.x, gm.y)) objs.push({ z: gm.x + gm.y, kind: 'g', o: gm });
-    for (const d of this.drones) if (onScr(d.x, d.y)) objs.push({ z: d.x + d.y, kind: 'dr', o: d });
-    if (this.taxi && this.taxi.car && onScr(this.taxi.car.x, this.taxi.car.y)) objs.push({ z: this.taxi.car.x + this.taxi.car.y, kind: 'c', o: this.taxi.car });
-    for (const nd of this.nodes) if (nd.amount > 0 && onScr(nd.x, nd.y)) objs.push({ z: nd.x + nd.y, kind: 'nd', o: nd });
-    for (const e of this.enemies) if (!e.dead && onScr(e.x, e.y)) objs.push({ z: e.x + e.y, kind: 'e', o: e });
-    objs.push({ z: this.player.x + this.player.y, kind: 'p', o: this.player });
-    objs.sort((a, c) => a.z - c.z);
+    for (const gm of this.gangs) if (!gm.dead && onScr(gm.x, gm.y)) addDyn(gm.x + gm.y, 'g', gm);
+    for (const d of this.drones) if (onScr(d.x, d.y)) addDyn(d.x + d.y, 'dr', d);
+    if (this.taxi && this.taxi.car && onScr(this.taxi.car.x, this.taxi.car.y)) addDyn(this.taxi.car.x + this.taxi.car.y, 'c', this.taxi.car);
+    for (const nd of this.nodes) if (nd.amount > 0 && onScr(nd.x, nd.y)) addDyn(nd.x + nd.y, 'nd', nd);
+    for (const e of this.enemies) if (!e.dead && onScr(e.x, e.y)) addDyn(e.x + e.y, 'e', e);
+    addDyn(this.player.x + this.player.y, 'p', this.player);
+    dynArr.sort((a, c) => a.z - c.z);
     // v13: bbox героя на екрані (стопи = tileScreen гравця). Будівлі з Z більшим
     // за героя малюються ПІСЛЯ нього, тобто ПЕРЕД ним (перекривають): якщо їх
     // спрайт накриває цей bbox — малюємо з HOUSE_FADE, героя видно крізь будівлю
@@ -4318,20 +4472,49 @@ export class IsoWorld {
       y0: hpy - (riding ? 48 : 72) * scale, y1: hpy + 10 * scale,
     };
     const pz = this.player.x + this.player.y;
-    for (const it of objs) {
-      const inFront = it.z > pz;
-      if (it.kind === 'b') this.drawBuilding(ctx, it.o, ox, oy, scale, inFront);
-      else if (it.kind === 'h') this.drawHouse(ctx, it.o, ox, oy, scale, inFront);
-      else if (it.kind === 'r') this.drawProp(ctx, it.o, ox, oy, scale, 1.15);
-      else if (it.kind === 'd') this.drawProp(ctx, it.o, ox, oy, scale, 1);
-      else if (it.kind === 't') this.drawTurret(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'c') this.drawCar(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'n') this.drawNpc(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'nd') this.drawNode(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'e') this.drawEnemy(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'g') this.drawGang(ctx, it.o, ox, oy, scale);
-      else if (it.kind === 'dr') this.drawDroneAmbient(ctx, it.o, ox, oy, scale);
-      else this.drawPlayer(ctx, it.o, ox, oy, scale);
+    const drawIt = (kind, o, zz) => {
+      const inFront = zz > pz;
+      if (kind === 'b') this.drawBuilding(ctx, o, ox, oy, scale, inFront);
+      else if (kind === 'h') this.drawHouse(ctx, o, ox, oy, scale, inFront);
+      else if (kind === 'r') this.drawProp(ctx, o, ox, oy, scale, 1.15);
+      else if (kind === 'd') this.drawProp(ctx, o, ox, oy, scale, 1);
+      else if (kind === 't') this.drawTurret(ctx, o, ox, oy, scale);
+      else if (kind === 'c') this.drawCar(ctx, o, ox, oy, scale);
+      else if (kind === 'n') this.drawNpc(ctx, o, ox, oy, scale);
+      else if (kind === 'nd') this.drawNode(ctx, o, ox, oy, scale);
+      else if (kind === 'e') this.drawEnemy(ctx, o, ox, oy, scale);
+      else if (kind === 'g') this.drawGang(ctx, o, ox, oy, scale);
+      else if (kind === 'dr') this.drawDroneAmbient(ctx, o, ox, oy, scale);
+      else this.drawPlayer(ctx, o, ox, oy, scale);
+    };
+    // — злиття: статика вже відсортована; динаміка мала й відсортована —
+    const st = this._staticDepth || [];
+    const stN = st.length;
+    let si = 0;
+    for (let di = 0; di < dynArr.length; di++) {
+      const it = dynArr[di];
+      while (si < stN) {
+        const so = st[si];
+        const sz = so.x + so.y;
+        if (sz > it.z) break;
+        si++;
+        if (so.dead) continue;                          // зруйновані пропси не малюємо
+        if (so._dk === 'h') {
+          if (so.maxH > 9) { if (!onScrTall(so.x, so.y, so.maxH * TH * scale)) continue; }
+          else if (!onScr(so.x, so.y)) continue;
+        } else if (!onScr(so.x, so.y)) continue;
+        drawIt(so._dk, so, sz);
+      }
+      drawIt(it.kind, it.o, it.z);
+    }
+    for (; si < stN; si++) {
+      const so = st[si];
+      if (so.dead) continue;
+      if (so._dk === 'h') {
+        if (so.maxH > 9) { if (!onScrTall(so.x, so.y, so.maxH * TH * scale)) continue; }
+        else if (!onScr(so.x, so.y)) continue;
+      } else if (!onScr(so.x, so.y)) continue;
+      drawIt(so._dk, so, so.x + so.y);
     }
     this.heroBox = null;   // поза головним циклом глибини прозорість не застосовується
 
@@ -4443,7 +4626,7 @@ export class IsoWorld {
     // ---------- ніч: затемнення → світло → погода ----------
     if (this.atmos) this.atmos.drawNightTint(ctx, W, H);
     this.drawNightLights(ctx, ox, oy, scale);
-    if (this.atmos) this.atmos.drawWeatherFX(ctx, W, H, this.t, 1 / 60);
+    if (this.atmos) this.atmos.drawWeatherFX(ctx, W, H, this.t, this._lastDt || 1 / 60);   // v28: реальний dt замість жорсткого 1/60
 
     if (this.player.flash > 0) {
       ctx.fillStyle = `rgba(255,60,40,${this.player.flash * 0.9})`;
@@ -4477,13 +4660,24 @@ export class IsoWorld {
     lg.fillStyle = `rgba(4,7,18,${(0.74 * k).toFixed(3)})`;
     lg.fillRect(0, 0, W, H);
     lg.globalCompositeOperation = 'destination-out';
+    // v28 ПЕРФОРМАНС: один закешований радіальний спрайт замість
+    // createRadialGradient на КОЖНУ лампочку/машину/вікно щокадру
+    // (раніше ~150-250 нових градієнтних об'єктів за кадр уночі → GC).
+    const holeSpr = this._holeSprite || (this._holeSprite = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(0,0,0,1)');
+      gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+      return c;
+    })());
     const hole = (x, y, r, str = 0.9) => {
       if (r <= 0 || x < -r || x > W + r || y < -r || y > H + r) return;
-      const gr = lg.createRadialGradient(x, y, 1, x, y, r);
-      gr.addColorStop(0, `rgba(0,0,0,${str})`);
-      gr.addColorStop(1, 'rgba(0,0,0,0)');
-      lg.fillStyle = gr;
-      lg.beginPath(); lg.arc(x, y, r, 0, Math.PI * 2); lg.fill();
+      lg.globalAlpha = str;
+      lg.drawImage(holeSpr, x - r, y - r, r * 2, r * 2);
     };
     // фонарі вулиць — великі теплі плями
     for (const l of this.lamps) {
@@ -4517,6 +4711,7 @@ export class IsoWorld {
     // приглушена), без наскрізних протикань і без білого additive —
     // так промінь ПІДСВІЧУЄ те, на що свічеш, а не ЗАСВІЧУЄ його.
     if (this.torch) {
+      lg.globalAlpha = 1;   // v28: hole() лишає globalAlpha — конус малюється з власною альфою
       const dirs = { F: [1, 1], B: [-1, -1], L: [-1, 1], R: [1, -1] };
       const dv = dirs[this.heroDir] || [1, 1];
       const ang = Math.atan2((dv[0] + dv[1]) * 0.5, dv[0] - dv[1]);
@@ -4557,6 +4752,7 @@ export class IsoWorld {
       hole(sx, py, 50 * scale, 0.36);
     }
     // таксі/машини з героєм усередині не потрібні — герой на даху і так видно
+    lg.globalAlpha = 1;               // v28: hole() лишає alpha — скинути перед конусом
     lg.globalCompositeOperation = 'source-over';
     ctx.drawImage(this._lightC, 0, 0);
 
@@ -4576,14 +4772,26 @@ export class IsoWorld {
       }
     }
     // фонарі
+    // v28: теплий ореол фонаря — закешований спрайт (замість градієнта на
+    // лампочку за кадр); alpha тримаємо глобальною, колір — у спрайті
+    const warmSpr = this._warmSprite || (this._warmSprite = (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 1, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,214,140,1)');
+      gr.addColorStop(1, 'rgba(255,190,110,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+      return c;
+    })());
     for (const l of this.lamps) {
       if (!near(l.x, l.y, 26)) continue;
       const { sx, sy } = this.tileScreen(l.x, l.y, ox, oy, scale);
-      const gl = ctx.createRadialGradient(sx, sy - 26 * scale, 0, sx, sy - 26 * scale, 48 * scale);
-      gl.addColorStop(0, `rgba(255,214,140,${0.62 * k})`);
-      gl.addColorStop(1, 'rgba(255,190,110,0)');
-      ctx.fillStyle = gl;
-      ctx.beginPath(); ctx.arc(sx, sy - 26 * scale, 48 * scale, 0, Math.PI * 2); ctx.fill();
+      const R = 48 * scale;
+      ctx.globalAlpha = 0.62 * k;
+      ctx.drawImage(warmSpr, sx - R, sy - 26 * scale - R, R * 2, R * 2);
+      ctx.globalAlpha = 1;
       ctx.fillStyle = `rgba(255,236,180,${0.9 * k})`;
       ctx.beginPath(); ctx.arc(sx, sy - 26 * scale, 3 * scale, 0, Math.PI * 2); ctx.fill();
     }
@@ -4989,11 +5197,37 @@ export class IsoWorld {
     ctx.globalAlpha = 1;
 
     // чітка розмітка/бордюри просто під ногами
-    if (t === 3 || t === 4) this.roadMarkings(ctx, x, y, sx, sy, tw, th, scale);
+    // v28 ПЕРФОРМАНС: розмітка статична за місто — рендеримо тайл розмітки
+    // в невеликий офскрін-канвас ОДИН РАЗ (ключ: тайл + масштаб), далі —
+    // дешевий drawImage. Раніше roadMarkings виконував до ~20 stroke-ів
+    // на дорожній тайл ЩОКАДРУ — тисячі stroke-ів щосекунди на DPR×2.
+    if (t === 3 || t === 4) this.blitRoadMarkings(ctx, x, y, sx, sy, tw, th, scale);
     if (t === 0 && sh > 0.9) {
       ctx.fillStyle = b.decor;
       ctx.fillRect(sx - 2 * scale, sy + th * 0.42, 4 * scale, 4 * scale);
     }
+  }
+
+  // v28: спрайт-кеш дорожньої розмітки (бордюри + осьова + зебри)
+  blitRoadMarkings(ctx, x, y, sx, sy, tw, th, scale) {
+    const sKey = Math.round(scale * 100);
+    let m = this._rmCache;
+    if (!m) { m = this._rmCache = new Map(); }
+    let bucket = m.get(sKey);
+    if (!bucket) { bucket = new Map(); m.set(sKey, bucket); }
+    const key = x * 1000 + y;
+    let c = bucket.get(key);
+    if (!c) {
+      c = document.createElement('canvas');
+      c.width = Math.ceil(tw) + 16;
+      c.height = Math.ceil(th) + 16;
+      const g = c.getContext('2d');
+      // top-вершина ромба всередині канваса: (tw/2+8, 8)
+      this.roadMarkings(g, x, y, tw / 2 + 8, 8, tw, th, scale);
+      if (bucket.size > 1400) bucket.clear();   // простий ліміт пам'яті
+      bucket.set(key, c);
+    }
+    ctx.drawImage(c, sx - tw / 2 - 8, sy - 8);
   }
 
   drawHouse(ctx, h, ox, oy, scale, inFront = false) {

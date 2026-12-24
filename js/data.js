@@ -334,6 +334,7 @@ const WORLD_ROWS = [
   { g: 'inferno', id: 'inferno_vulcan', name: 'ВУЛКАН', type: 'volcanic', orbit: 1500, angle: 0.9, y: 90, r: 28,
     station: 'Заводські Поля', chief: 'Майстер Ковад', trader: 'Скупник Шлак',
     desc: 'Індустріальний вулканічний світ. Імперія кує тут свої флоти.', quest: 'sq_vulcan' },
+  // v28: sq_vulcan тепер існує в SIDE_QUESTS (раніше була мертва ссилка — NPC не мав діалогу)
   { g: 'inferno', id: 'inferno_scorn', name: 'СКОРН', type: 'military', orbit: 1850, angle: 2.3, y: -100, r: 27,
     station: 'Військова Фортеця', chief: 'Полковник Гейл', trader: 'Інтендант Стал',
     desc: 'Фортеця імперії. Радари, бараки, і жодної зайвої деталі декору.' },
@@ -343,7 +344,7 @@ const WORLD_ROWS = [
   { g: 'inferno', id: 'inferno_ashen', name: 'ЕШЕН', type: 'toxic', orbit: 1750, angle: 4.9, y: -40, r: 25,
     station: 'Попеляста Колонія', chief: 'Пріор Ір', trader: 'Зольник Прах',
     desc: 'Колонія попелу. Небо сіре, вантажівки білі, надії чорні.' },
-  { g: 'inferno', id: 'inferno_rift', name: 'РОЗЛОМ', type: 'anomaly', orbit: 2050, angle: 1.3, y: 120, r: 23,
+  { g: 'inferno', id: 'inferno_rift', name: 'ТРІЩИНА', type: 'anomaly', orbit: 2050, angle: 1.3, y: 120, r: 23,
     station: 'Розвідвузол', chief: 'Провідник Тінь', trader: 'Торгівець Ір',
     desc: 'Простір тріскається тут по швах. Дрони губляться в повітрі.' },
 
@@ -457,7 +458,9 @@ const WORLD_ROWS = [
     desc: 'Планета, розламана навпіл. Між половинами — вогонь, і жодна сторона не пам’ятає, хто стрілянув першим.', quest: 'sq_rupture' },
   { g: 'bellum', id: 'bellum_front', name: 'ФРОНТ', type: 'military', orbit: 1400, angle: 2.2, y: -80, r: 26,
     station: 'Траншея-17', chief: 'Сержант Грім', trader: 'Мародер Пил',
-    desc: 'Тут фронт — це професія. В окопах росте більше заліза, ніж трави.' },
+    desc: 'Тут фронт — це професія. В окопах росте більше заліза, ніж трави.',
+    // v28: фікс — sq_front («Прорив фронту») була недосяжна: у рядка не було поля quest
+    quest: 'sq_front' },
   { g: 'bellum', id: 'bellum_ember', name: 'ЖАРОВА', type: 'volcanic', orbit: 1800, angle: 3.7, y: 90, r: 28,
     station: 'Гарнізон Згарища', chief: 'Майор Клепка', trader: 'Скупник Шлак',
     desc: 'Вулкани воюють самі. Гарнізон лише фіксує переможців.' },
@@ -739,6 +742,8 @@ export const SIDE_QUESTS = [
   { id: 'sq_orbis',  planet: 'solaris_orbis', title: 'Метал для біржі',   giver: 'Брокер Нає', desc: 'Кільцева Біржа будує новий ангар. Принесіть 6 одиниць рідкісних металів.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 450, crystals: 10 } },
   { id: 'sq_thalos', planet: 'verdant_thalos',title: 'Дані з глибини',    giver: 'Гідролог Сніг', desc: 'Підводні Вежі хочуть дата-чипи для сонара. Купіть 2 і віднесіть Снігу.', need: 2, kind: 'deliver', item: 'chip', reward: { coins: 700, crystals: 35 } },
   { id: 'sq_mord',   planet: 'inferno_mord',  title: 'Чистка секторів',   giver: 'Ветеран Кора', desc: 'Піратські дрони гніздяться у руїнах Морда. Знищіть 5 дронів.', need: 5, kind: 'kill', item: null, reward: { coins: 600, crystals: 25 } },
+  // v28: sq_vulcan — відновлена лінія для inferno_vulcan (раніше рядок посилався на неіснуючий квест)
+  { id: 'sq_vulcan', planet: 'inferno_vulcan', title: 'Заготовки імперії', giver: 'Майстер Ковад', desc: 'Заводи Вулкана стоять без металу: імперія кує флоти, а каравани не приходять. Принесіть майстру Коваду 6 одиниць металу — і ковадло загориться знову.', need: 6, kind: 'deliver', item: 'metal', reward: { coins: 750, crystals: 30 } },
   { id: 'sq_zero',   planet: 'cryon_zero',    title: 'Криогенні метали',  giver: 'Інженер Юн', desc: 'Заморожена Станція розвалюється. Принесіть інженеру Юну 4 одиниці металів.', need: 4, kind: 'deliver', item: 'metal', reward: { coins: 800, crystals: 30 } },
   // v21: квести розширення — Беллум, Логіка, Карпатія, Силленціум
   { id: 'sq_rupture', planet: 'bellum_rupture', title: 'Кров і пил',      giver: 'Генерал Вир', desc: 'Легіон і Пірати ділять Розлом. Оберіть бік у командира і знищіть 12 бійців ворога на вулицях міста.', need: 12, kind: 'kill', item: null, progLabel: 'Знищено бійців ворога', reward: { coins: 900, crystals: 40 } },

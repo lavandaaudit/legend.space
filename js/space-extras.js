@@ -10,14 +10,24 @@ import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 import { PLANETS, GALAXIES, SPACE_ZONES, BLACK_HOLES, ACID_STORMS,
          NATION_TINT, TURRET_MODELS, FACTIONS } from './data.js';
-import { G, Bus, planetById, planetPos, addXp, addInv, save, questProgress } from './systems.js';
+import { G, Bus, planetById, planetPos, addXp, addInv, save, questProgress, nasaProgress, shipHullMax } from './systems.js';
 import { prompt, toast } from './ui.js';
-import { buildFleetShip } from './fleet3d.js';
+import { buildFleetShip, disposeGroup } from './fleet3d.js';
 import { shipGLTF } from './shipfiles.js';
 
 const V3 = THREE.Vector3;
+let ZONE_CENTERS = null;   // v28: кеш центрів 13 зон (для currentGalaxy/_nearZone)
 
+// v28 ФІКС (CRITICAL): раніше рядок відкату при нульовому корпусі викликав
+// shipHullMax(), який не був імпортований → ReferenceError щокадру, коли
+// корпус падав до 0 (чорні діри, кислотні шторми): аварійне відкатовання
+// до станції НІКОЛИ не спрацьовувало, консоль спамилась помилками.
+
+// v28 ПЕРФОРМАНС: glowTexture() створював новий 128×128 канвас-текстуру
+// на КОЖНИЙ виклик — у трафіку це 60 текстур на сесію. Кешуємо одну.
+let _glowTex = null;
 function glowTexture() {
+  if (_glowTex) return _glowTex;
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const x = c.getContext('2d');
@@ -29,6 +39,7 @@ function glowTexture() {
   x.fillRect(0, 0, 128, 128);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  _glowTex = t;
   return t;
 }
 
@@ -1225,6 +1236,9 @@ export class SpaceExtras {
       nm.quaternion.copy(t.mesh.quaternion);
       this._trafficParent.add(nm);
       this._trafficParent.remove(t.mesh);
+      // v28: стара процедурна модель трафіку — dispose (GLB-клони шарять
+      // шаблон — their теж не чіпаємо)
+      if (!t.mesh.userData.isGlb) disposeGroup(t.mesh);
       // v22: не губимо бортові вогні після підміни корпусу
       addNavLights(nm, this.glow, { inv: 1 / (nm.scale.x || 1) });
       t.mesh = nm;
@@ -1282,7 +1296,8 @@ export class SpaceExtras {
   }
 
   clearEnemies() {
-    for (const e of this.enemies) this.w.worldGroup.remove(e.mesh);
+    // v28: пірати — процедурні моделі: звільняємо GPU-буфери, а не тільки remove
+    for (const e of this.enemies) { this.w.worldGroup.remove(e.mesh); disposeGroup(e.mesh); }
     this.enemies = [];
   }
 
@@ -1372,12 +1387,17 @@ export class SpaceExtras {
     const w = this.w;
 
     // v21: дощ матриці в зоні Логіки
-    if (this.matrixRain) this.updateMatrixRain(dt);
-    // v24: формули навколо планет і поля формул («з'являються/розсипаються»)
-    if (this.formulaRings) this.updateFormulaRings(dt, elapsed);
+    // v28 ПЕРФОРМАНС: декоративні системи (дощ формул/матриці/розломи) —
+    // 720-точкові CPU-цикли + needsUpdate щокадру, хоча видно їх лише
+    // у своїх зонах. Гейтуємо відстанню до центру зони.
+    if (this.matrixRain) {
+      if (this._nearZone('logica', 1.3)) this.updateMatrixRain(dt);
+    }
+    // v24: формули навколо планет і поля формул
+    if (this.formulaRings && this._nearZone('fractura', 1.35)) this.updateFormulaRings(dt, elapsed);
     if (this.formulaField) this.updateFormulaField(dt);
     // v26: галактика війни — розломи, мусор, обстріл планет
-    if (this.warRifts) this.updateWarRifts(dt, elapsed);
+    if (this.warRifts && this._nearZone('bellum', 1.4)) this.updateWarRifts(dt, elapsed);
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {
@@ -1479,11 +1499,25 @@ export class SpaceExtras {
     this.updateCombat(dt);
   }
 
+  // v28: чи гравець близько до центру зони галактики (гейт декоративних
+  // систем — щоб CPU-цикли не крутились, коли їх ніхто не бачить)
+  _nearZone(galId, mult = 1.3) {
+    const g = GALAXIES.find(x => x.id === galId);
+    if (!g) return true;
+    const z = SPACE_ZONES[g.zone];
+    const c = ZONE_CENTERS || (ZONE_CENTERS = SPACE_ZONES.map(q => new V3().fromArray(q.center)));
+    return this.w.shipPos.distanceTo(c[z.index ?? SPACE_ZONES.indexOf(z)]) < z.radius * mult;
+  }
+
   currentGalaxy() {
+    // v28: раніше будувався новий Vector3 для всіх 13 зон ЩОКАДРУ —
+    // центри кешуються один раз (SPACE_ZONES статичні)
+    if (!ZONE_CENTERS) {
+      ZONE_CENTERS = SPACE_ZONES.map(z => new V3().fromArray(z.center));
+    }
     let best = null, bd = Infinity;
     for (const g of GALAXIES) {
-      const z = SPACE_ZONES[g.zone];
-      const c = new V3().fromArray(z.center);
+      const c = ZONE_CENTERS[g.zone];
       const d = this.w.shipPos.distanceTo(c);
       if (d < bd) { bd = d; best = g; }
     }
@@ -1569,11 +1603,17 @@ export class SpaceExtras {
       G.kills.total++;
       addInv('crystal', 1 + Math.floor(Math.random() * 3));
       addXp(22);
-      questProgress('sq_mord', 1);
-      questProgress('nq3', 1);
+      // v28 ФІКС: безумовний questProgress('sq_mord', 1) писав у квест,
+      // прив'язаний до inferno_mord, з КОСМОСУ будь-якого сектора; а
+      // nq3 писав у G.quests.side, якого не існує → НАСА стояла. Тепер:
+      // лінк НАСА — через nasaProgress (кіл-квест агентства «у секторі»).
+      nasaProgress(1);
       toast(`ПІРАТА ЗБИТО — +${coins} монет`, 2400, 'good');
       save();
       Bus.emit('state-changed');
+      // v28: піат мав процедурну модель (buildFleetShip) — без dispose
+      // GPU-буфери тікали на кожну смерть (рейди спавнять піратів вічно)
+      disposeGroup(e.mesh);
     }
     if (this.enemies.length === 0 && this._hadEnemies) {
       this._hadEnemies = false;
