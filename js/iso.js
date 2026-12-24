@@ -24,6 +24,9 @@ import { INSTITUTIONS, pickInstitutions, buildInteriorRoom, instAction, ROOM_W, 
 import { snapInto, closeSnap, mkCanvas, imgReady, sourceHealth } from './sprite-safe.js';
 import { probeCloudSprites } from './iso-clouds.js';
 import { spawnWarCity, updateWar, drawWarGround, drawWarAir, warDeath } from './war.js';
+// v29 СЮЖЕТ «СЕРЦЕ КОСМОСУ»: загадники, архівні термінали, інформатори,
+// голоси галактик, сюжетні ланцюги й детективні справи (js/story.js)
+import { spawnStoryNpcs, storyTalk, STORY_NPC_KINDS, STORY_PROMPTS, STORY_LABELS, STORY_MARKS } from './story.js';
 
 const TW = 64, TH = 32;
 const SPR = 1.5;               // базовий масштаб спрайтів (тайл 64px, сет Kenney — 32px)
@@ -1876,6 +1879,11 @@ export class IsoWorld {
       }
     }
 
+    // v29 СЮЖЕТ: сюжетні NPC спавнимо ПІСЛЯ розмітки solid і виштовхування —
+    // findFreeSpot у story.js шукає точку подалі від будівель (при однаковій
+    // дистанції E раніше відкривав будівлю замість NPC)
+    try { spawnStoryNpcs(this, p, rnd, { px, py, plazaC }); } catch (e) { console.warn('story spawn', e); }
+
     // перехожі (натовп) — місто живе
     // v22: ЩЕ РІВНІШИЙ РОЗПОДІЛ — 10% центр, 8% площа, 82% по кварталах
     // УСІХ районів (з вагою на околиці); у кожного свій «дім» і радіус
@@ -2740,6 +2748,9 @@ export class IsoWorld {
         }
       }
     }
+
+    // v29 СЮЖЕТ: сюжетні NPC у селах — спавн після виштовхування (іні вільні точки)
+    try { spawnStoryNpcs(this, p, rnd, { px, py, plazaC }); } catch (e) { console.warn('story spawn v', e); }
 
     // ---------- 13. ГРОМАДЯНИ-КВЕСТОДАВЦІ — ПО СЕЛАХ ----------
     const charForRoles = (roleId) => {
@@ -3764,6 +3775,7 @@ export class IsoWorld {
       else if (n.kind === 'passenger') prompt(`<span class="pk">E</span> Пасажир ${n.name} → ${planetById(n.target)?.name || '???'}`);
       else if (n.kind === 'nasa') prompt(`<span class="pk">E</span> Агентка НАСА · розмова`);
       else if (n.kind === 'captain') prompt(`<span class="pk">E</span> Капітан ${n.name.replace('Капітан ', '')} · розмова`);
+      else if (STORY_PROMPTS[n.kind]) prompt(`<span class="pk">E</span> ${STORY_PROMPTS[n.kind](n)}`);   // v29 СЮЖЕТ
       else if (n.kind === 'citizen') prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
       else if (n.kind === 'walker') prompt(`<span class="pk">E</span> РОЗПИТАТИ перехожого`);
       else prompt(`<span class="pk">E</span> Говорити · ${n.name}`);
@@ -3907,6 +3919,8 @@ export class IsoWorld {
       }
     } else if (near.type === 'npc') {
       const n = near.obj;
+      // v29 СЮЖЕТ: загадник/кодер/інформатор/голос/ланцюг/детектив — свій рушій
+      if (STORY_NPC_KINDS.includes(n.kind)) { storyTalk(this, n); return; }
       if (n.kind === 'chief') {
         const res = interactMain(p.id, 'chief');
         Bus.emit('dialog', res || chiefDialog(p.id));
@@ -5761,6 +5775,13 @@ export class IsoWorld {
     if (n.kind === 'nasa') {
       this.label(ctx, 'НАСА', sx, sy - HEAD, scale);
     }
+    // v29 СЮЖЕТ: маркери сюжетних NPC над головою
+    if (STORY_MARKS[n.kind]) {
+      ctx.fillStyle = (n.kind === 'detective' || n.kind === 'chain') ? '#ffd76e' : '#8ef2a8';
+      ctx.font = `700 ${13 * scale}px "Segoe UI", sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(STORY_MARKS[n.kind], sx, sy - HEAD - 17 * scale);
+    }
     if (n.kind === 'captain') {
       // капітан — жовта табличка (він і є шукана людина)
       ctx.font = `700 ${11 * scale}px "Segoe UI", sans-serif`;
@@ -5776,8 +5797,8 @@ export class IsoWorld {
       ctx.stroke();
       ctx.fillStyle = '#ffd76e';
       ctx.fillText(nm, sx, sy - HEAD);
-    } else if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen')) {
-      this.label(ctx, n.name, sx, sy - HEAD, scale);
+    } else if (n.name && (n.kind === 'chief' || n.kind === 'quest' || n.kind === 'citizen' || STORY_LABELS[n.kind] !== undefined)) {
+      this.label(ctx, STORY_LABELS[n.kind] || n.name, sx, sy - HEAD, scale);
     }
   }
 

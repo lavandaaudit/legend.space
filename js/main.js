@@ -16,6 +16,8 @@ import { PLANETS, SIDE_QUESTS } from './data.js';
 import { AudioManager } from './audio.js';
 import { MAIN_QUEST } from './data.js';
 import { instAction } from './interiors.js';
+// v29 СЮЖЕТ «СЕРЦЕ КОСМОСУ»: розгалужені діалоги, головоломки, детективи, події
+import { storyAction } from './story.js';
 
 // ---------------- WebGL ----------------
 function webglAvailable() {
@@ -189,6 +191,8 @@ Bus.on('dialog-action', (a) => {
     if (res) showDialog({ title: 'Здавання завдання', text: res.msg, actions: [{ label: 'Гаразд', act: 'close' }] });
     return;
   }
+  // ---------- v29 СЮЖЕТ: розгалужені діалоги, пазли, детективи, події ----------
+  if (a.act && a.act.startsWith('st-')) { storyAction(a); return; }
 });
 
 Bus.on('open-menu', () => openMenu(true));

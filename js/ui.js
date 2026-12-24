@@ -1160,6 +1160,10 @@ function tplQuests() {
     </div>`;
   }
   if (!any) html += `<div class="inv-empty">Станції ще не давали завдань. Поговоріть із квест-постами на поверхнях планет.</div>`;
+  // v29 СЮЖЕТ: детективні справи, історії галактик, тайни світу (без циклічного імпорту — через хук story.js)
+  if (window.__story && window.__story.questHtml) {
+    try { html += window.__story.questHtml(); } catch (e) { console.warn('story panel', e); }
+  }
   return html;
 }
 
