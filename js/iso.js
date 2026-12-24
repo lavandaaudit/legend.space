@@ -16,12 +16,13 @@ import { prompt, toast, TouchState, panelOpen, dialogOpen, openPanel, IS_TOUCH }
 import { BLD_POOLS, PROPS } from './iso-assets.js';
 import { neoSheetsFor, NEO_PURPOSE, NEO_COUNT, NEO_QUEST_NAMES, NEO_LANDMARKS } from './iso-neo.js';
 import { buildHeroFrames, buildNpcFrames } from './legend-hero.js';
-import { preloadNpcSprites, tintedNpcFrame, npcFramesFor, Q_CHARS } from './iso-npcs.js';
-import { carSprite, pickCarModel } from './iso-cars.js';
+import { preloadNpcSprites, tintedNpcFrame, npcFramesFor, Q_CHARS, probeNpcFrames } from './iso-npcs.js';
+import { carSprite, pickCarModel, probeCarSprites } from './iso-cars.js';
 import { CityAtmos, CITY_WEATHERS } from './city-atmos.js';
-import { shipGLTF } from './shipfiles.js';
+import { shipGLTF, probeShipSprite } from './shipfiles.js';
 import { INSTITUTIONS, pickInstitutions, buildInteriorRoom, instAction, ROOM_W, ROOM_H } from './interiors.js';
-import { snapInto, closeSnap } from './sprite-safe.js';
+import { snapInto, closeSnap, mkCanvas, imgReady, sourceHealth } from './sprite-safe.js';
+import { probeCloudSprites } from './iso-clouds.js';
 import { spawnWarCity, updateWar, drawWarGround, drawWarAir, warDeath } from './war.js';
 
 const TW = 64, TH = 32;
@@ -48,10 +49,11 @@ function quatMetaFor(char) {
   const im = fr && fr.F && fr.F[0];
   // v12: поки спрайт не завантажено — НЕ кешуємо (раніше null кешувався
   // назавжди, і NPC назавжди малювались у паддінг-фолбеку ×1.5 = гіганти)
-  if (!im || !im.width) return undefined;
-  const c = document.createElement('canvas');
-  c.width = im.width; c.height = im.height;
-  const x = c.getContext('2d');
+  // v27: перевірка imgReady — «напівзавантажений» кадр (розміри з метаданих,
+  // пікселів ще нема) дав би вічну хибну мету зросту NPC
+  if (!imgReady(im)) return undefined;
+  const c = mkCanvas(im.width, im.height);
+  const x = c.g;
   x.drawImage(im, 0, 0);
   const d = x.getImageData(0, 0, c.width, c.height).data;
   let y0 = c.height, y1 = -1;
@@ -155,9 +157,12 @@ const CONTENT_H = {};
 function contentH(spr, name) {
   if (CONTENT_H[name] !== undefined) return CONTENT_H[name];
   try {
-    const c = document.createElement('canvas');
-    c.width = spr.width; c.height = spr.height;
-    const x = c.getContext('2d');
+    // v27: міряльний канвас — CPU-заякорений (mkCanvas), і міряємо ЛИШЕ
+    // готове джерело: «напівзавантажений» <img> дав би вічну хибну висоту
+    // контенту (будинки назавжди мінімального зросту)
+    if (!imgReady(spr)) return spr.height;
+    const c = mkCanvas(spr.width, spr.height);
+    const x = c.g;
     x.drawImage(spr, 0, 0);
     const d = x.getImageData(0, 0, c.width, c.height).data;
     let y0 = c.height, y1 = -1;
@@ -174,6 +179,27 @@ function contentH(spr, name) {
 
 let HERO_FR = null;
 function heroFrames() { if (!HERO_FR) HERO_FR = buildHeroFrames(); return HERO_FR; }
+
+// v27: ЗДОРОВ'Я КУСКА ЗЕМЛІ (для вотчдога). Земля — суцільно непрозорий канвас,
+// тому sourceHealth («opaque») для неї — НОРМА. Здорову землю перевіряємо за
+// колірною розмаїтістю: тайли ґрунту/дороги/тротуари/розмітка дають десятки
+// квантованих кольорів; деградований кусок (GPU-евікція) — одну бліду плашку.
+function groundChunkHealthy(src) {
+  try {
+    if (!src || !src.width || !src.height) return false;
+    const N = 48;
+    const c = mkCanvas(N, N);
+    c.g.drawImage(src, 0, 0, N, N);
+    const d = c.g.getImageData(0, 0, N, N).data;
+    const seen = new Set();
+    for (let i = 0; i < N * N; i++) {
+      const r = d[i * 4] & 0xF0, g2 = d[i * 4 + 1] & 0xF0, b = d[i * 4 + 2] & 0xF0;
+      seen.add((r << 8) | (g2 << 4) | b);
+      if (seen.size >= 12) return true;   // розмаїтість є — кусок живий
+    }
+    return false;   // менше 12 кольорів — земля деградувала в суцільну плашку
+  } catch (e) { return true; }   // перевірка не вдалась — не вважати деградацією
+}
 
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -198,15 +224,31 @@ function lighten(hex, k = 0.55) {
 }
 
 // ---------- спрайтовий кеш (глобальний між посадками) ----------
-const IMG = {};                 // name -> Image
+const IMG = {};                 // name -> Image (у завантаженні) | CPU-канвас (після)
 const TINTED = {};              // `${seed}:${name}` -> canvas
+
+// v27: переносить пікселі готового <img> у CPU-заякорений канвас (mkCanvas).
+// Сирі <img> більше НІКОЛИ не малюються напряму: бекінг-стора зображення на
+// GPU може бути викинута без відновлення (мобільний Chrome) — drawImage тоді
+// малює суцільну бліду плашку замість вмісту («білі прямокутники»). Пікселі
+// в системній пам'яті не евіктуються — джерело стає вічним і стабільним.
+function anchorToCpu(im) {
+  try {
+    const c = mkCanvas(im.naturalWidth || im.width, im.naturalHeight || im.height);
+    c.g.imageSmoothingEnabled = false;
+    c.g.drawImage(im, 0, 0);
+    return c;
+  } catch (e) { return im; }   // старі браузери — лишається <img> (гарда imgReady далі страхує)
+}
 
 function loadImageIn(name, dir) {
   const key = dir + ':' + name;
   if (IMG[key] !== undefined) return IMG[key];
   const im = new Image();
   IMG[key] = im;
-  im.onload = () => { IMG[key] = im; };
+  // v27: після завантаження пікселі одразу переносяться в CPU-канвас —
+  // далі скрізь малюється тільки стабільне джерело (ніколи не «бліде»)
+  im.onload = () => { IMG[key] = anchorToCpu(im); };
   // v21: спрайти сконвертовані у .webp (-80% ваги); фолбек на .png
   im.onerror = () => {
     if (!im.dataset.fb) {
@@ -238,16 +280,24 @@ function ensureAssets(planet) {
 }
 function tinted(name, planet) {
   const im = loadImage(name);
-  if (!im || !im.width) return null;
+  // v27: ГАРДА ГОТОВНОСТІ ПІКСЕЛІВ — тінт будуємо ЛИШЕ з повністю завантаженої
+  // картинки (complete && naturalWidth > 0 / CPU-канвас). Стара перевірка
+  // (!im.width) пропускала «напівзавантажений» <img> (розміри вже з метаданих,
+  // тіла ще нема) → drawImage малював порожньо → multiply заливав ВЕСЬ канвас
+  // блідим тінтом планети → destination-in не вирізав альфу → у TINTED
+  // НАЗАВЖДИ запікався суцільний «білий прямокутник» розміру будівлі.
+  // Поки ассет не готовий — будівля просто ще не намальована (без плашки),
+  // і з'являється одразу щойно файл догрузився.
+  if (!imgReady(im)) return null;
   // v20e: ключ за КОЛЬОРОМ тінту, а не за seed планети — результат малюється
   // лише з planet.tint, тож планети одного біома честно діляться кешем
   // (піксель-в-піксель той самий результат). Кеш обмежений кількістю
   // біомів замість кількості відвіданих планет — без евікції.
   const key = lighten(planet.tint, 0.62) + ':' + name;
   if (TINTED[key] !== undefined) return TINTED[key];
-  const c = document.createElement('canvas');
-  c.width = im.width; c.height = im.height;
-  const x = c.getContext('2d');
+  // v27: CPU-заякорений тінт (mkCanvas) — не деградує на GPU навіть довгими сесіями
+  const c = mkCanvas(im.width, im.height);
+  const x = c.g;
   x.drawImage(im, 0, 0);
   const tint = lighten(planet.tint, 0.62);
   x.globalCompositeOperation = 'multiply';
@@ -267,12 +317,11 @@ function neoImage(name) {
 }
 function turretSprite(name, planet) {
   const im = loadTurretSprite(name);
-  if (!im || !im.width) return null;
+  if (!imgReady(im)) return null;   // v27: та сама гарда готовності пікселів
   const key = 'tw:' + lighten(planet.tint, 0.8) + ':' + name;
   if (TINTED[key] !== undefined) return TINTED[key];
-  const c = document.createElement('canvas');
-  c.width = im.width; c.height = im.height;
-  const x = c.getContext('2d');
+  const c = mkCanvas(im.width, im.height);   // v27: CPU-заякорений тінт
+  const x = c.g;
   x.drawImage(im, 0, 0);
   x.globalCompositeOperation = 'multiply';
   x.fillStyle = lighten(planet.tint, 0.8);
@@ -289,6 +338,7 @@ export class IsoWorld {
   constructor() {
     this.canvas = document.getElementById('iso-canvas');
     this.ctx = this.canvas.getContext('2d');
+    this.dprK = 2;   // v27: DPR-фактор канваса (уточнюється в resize) — база для масштабу камери
     this.planet = null;
     this.active = false;
     this.player = { x: 24, y: 25, cd: 0, flash: 0 };
@@ -3123,6 +3173,13 @@ export class IsoWorld {
     const p = this.planet;
     const frozen = panelOpen() || dialogOpen();
 
+    // ---------- v27: ВОТЧДОГ СПРАЙТІВ — самозцілення «білих прямокутників» ----------
+    // Кожні ~2 с пробує ОДНУ групу живих джерел (по колу). Деградований запис
+    // (суцільна непрозора плашка замість спрайта з прозорими полями) тут же
+    // перегенеровується — деталь нижче, у spriteWatchdog().
+    this._wdT = (this._wdT === undefined ? 2.0 : this._wdT) - dt;
+    if (this._wdT <= 0) { this._wdT = 2.0; this.spriteWatchdog(); }
+
     // ---------- АТМОСФЕРА: час доби + погода ----------
     if (this.atmos) {
       const changed = this.atmos.update(dt);
@@ -4026,12 +4083,106 @@ export class IsoWorld {
     });
   }
 
+  // ============================================================
+  // v27: ВОТЧДОГ СПРАЙТІВ — самозцілення «білих прямокутників».
+  // Кожні ~2 с пробує ОДНУ групу живих джерел (по колу):
+  //   тінти → картинки → куски землі → хмари → машини → NPC → кадри → корабель.
+  // sourceHealth() дешево (24×24 проба) класифікує джерело: справжній спрайт
+  // ЗАВЖДИ має прозорі поля (ромб-футпринт, силует будівлі/дерева/машини);
+  // деградований (GPU-евікція бекінг-стори, збитий бітмап) малюється суцільною
+  // непрозорою плашкою — це і є «білий прямокутник». Пошкоджений запис
+  // перегенеровується одразу, у консоль пишеться рядок відновлення.
+  // ============================================================
+  spriteWatchdog() {
+    const groups = this._wdGroups || (this._wdGroups = ['tint', 'imgs', 'ground', 'clouds', 'cars', 'npc', 'frames', 'ship']);
+    const g = groups[(this._wdIdx = ((this._wdIdx || 0) + 1) % groups.length)];
+    let healed = null;
+    try {
+      if (g === 'tint') {
+        // тінтовані будівлі/пропси/турелі: запис скидається — перегенерується
+        // ліниво з CPU-джерела на першому ж запиті рендера
+        for (const k of Object.keys(TINTED)) {
+          const v = TINTED[k];
+          if (!v || !v.width || !v.height) continue;
+          if (sourceHealth(v) === 'opaque') { delete TINTED[k]; healed = 'тінт ' + k.split(':').pop(); }
+        }
+      } else if (g === 'imgs') {
+        // сирі картинки-джерела: перезавантаження — onload перенесе пікселі
+        // у свіжий CPU-канвас (anchorToCpu)
+        for (const k of Object.keys(IMG)) {
+          const v = IMG[k];
+          if (!imgReady(v)) continue;
+          if (sourceHealth(v) === 'opaque') {
+            const sep = k.indexOf(':');
+            const dir = k.slice(0, sep), name = k.slice(sep + 1);
+            const im = new Image();
+            im.onload = () => { IMG[k] = anchorToCpu(im); };
+            im.onerror = () => { IMG[k] = null; };
+            im.src = './assets/' + dir + '/' + name + '.webp';
+            IMG[k] = im;
+            healed = 'картинка ' + name;
+          }
+        }
+      } else if (g === 'ground') {
+        // куски запеченої землі — непрозорі повністю, тому окремий тест
+        // колірної розмаїтості (земля здорової міста має десятки кольорів)
+        if ((this.groundChunks || []).length && (this.groundChunks || []).some(ch => !groundChunkHealthy(ch.c))) {
+          this.bakeGround();
+          healed = 'земля';
+        }
+      } else if (g === 'clouds') {
+        if (probeCloudSprites()) healed = 'хмари';
+      } else if (g === 'cars') {
+        if (probeCarSprites()) healed = 'машини';
+      } else if (g === 'npc') {
+        if (probeNpcFrames()) healed = 'NPC';
+      } else if (g === 'frames') {
+        // кадри героя + палітрові NPC: сброс кеша — перезбираються ліниво
+        const fr = heroFrames(); let bad = 0;
+        for (const d of ['F', 'B', 'R', 'L']) for (const c of (fr[d] || [])) if (c && sourceHealth(c) === 'opaque') bad++;
+        if (bad) { HERO_FR = null; healed = 'кадри героя'; }
+        const nf = npcFrames(); let nbad = 0;
+        for (const role in nf) for (const c of (nf[role] || [])) if (c && sourceHealth(c) === 'opaque') nbad++;
+        if (nbad) { NPC_FR = null; healed = 'кадри NPC'; }
+      } else if (g === 'ship') {
+        if (probeShipSprite()) healed = 'корабель';
+      }
+    } catch (e) { /* вотчдог ніколи не ламає кадр */ }
+    if (healed) console.log('[sprites] watchdog: відновлено ' + healed);
+  }
+
+  // v27: аудит спрайтів для тестів (headless/консоль): скільки живих джерел
+  // у кожній групі і скільки з них деградували в «білі прямокутники».
+  auditSprites() {
+    const out = { tint: 0, tintBad: 0, img: 0, imgLoading: 0, imgBad: 0, ground: 0, groundBad: 0 };
+    for (const k in TINTED) {
+      const v = TINTED[k];
+      if (!v || !v.width || !v.height) continue;
+      out.tint++;
+      if (sourceHealth(v) === 'opaque') out.tintBad++;
+    }
+    for (const k in IMG) {
+      const v = IMG[k];
+      if (!v) continue;
+      if (!imgReady(v)) { out.imgLoading++; continue; }
+      out.img++;
+      if (sourceHealth(v) === 'opaque') out.imgBad++;
+    }
+    for (const ch of (this.groundChunks || [])) {
+      out.ground++;
+      if (!groundChunkHealthy(ch.c)) out.groundBad++;
+    }
+    return out;
+  }
+
   // ================= РЕНДЕР =================
   resize() {
     const c = this.canvas;
     // v21: мобільний DPR-кламп — телефон рендерить у ×1.25 замість ×2
     // (місто важке: 13k drawImage; пікселів на екрані стає у ~2.5 раза менше)
     const k = (IS_TOUCH || 'ontouchstart' in window) ? 1.25 : 2;
+    // v27: запам'ятовуємо DPR-фактор — камера компенсує його у render()
+    this.dprK = k;
     const kw = Math.round(window.innerWidth * k), kh = Math.round(window.innerHeight * k);
     if (c.width !== kw || c.height !== kh) {
       c.width = kw;
@@ -4043,8 +4194,15 @@ export class IsoWorld {
     this.resize();
     const ctx = this.ctx;
     const W = this.canvas.width, H = this.canvas.height;
-    // v14: масштаб камери —.override для аерафото-скрінів/тестів (типово 1.4)
-    const scale = this.camScale || 1.4;
+    // v14: масштаб камери — .override для аерафото-скрінів/тестів (типово 1.4)
+    // v27: КАМЕРА ЯК БУЛО — видима область міста знову незалежна від DPR-клампу.
+    // DPR-кламп v21 (1.25 замість 2 на телефонах) мимоволі ЗБЛИЖУВАВ камеру
+    // у ×1.6: масштаб спрайтів лишався в CANVAS-пікселях, а канвас став
+    // меншим → той самий будівельний спрайт займав більше CSS-пікселів екрана
+    // (5.4 тайли в ширину замість 8.7, як було до v21). Компенсація: масштаб
+    // пропорційний DPR-фактору — у CSS-пікселях знову рівно 0.7 px/світовий
+    // px (1.4 при dprK=2), на ПК — без змін, на телефоні — «підняли камеру».
+    const scale = (this.camScale || 1.4) * ((this.dprK || 2) / 2);
     const camX = (this.player.x - this.player.y) * (TW / 2) * scale;
     const camY = (this.player.x + this.player.y) * (TH / 2) * scale;
     const ox = W / 2 - camX;
@@ -4845,7 +5003,7 @@ export class IsoWorld {
     const { sx, sy } = this.tileScreen(h.x + fw / 2, h.y + fh / 2, ox, oy, scale);
     // нео-асети (v7) — БЕЗ тінтування: кольори рівно як на превью користувача
     const spr = h.neo ? neoImage(h.name) : tinted(h.name, this.planet);
-    if (!spr || !spr.width) return;
+    if (!imgReady(spr)) return;   // v27: не готово — пропускаємо кадр (без «білої плашки» і без хибної мети висоти)
     // v9: квест-локації — ВЕЛИКІ (спрайт ширше футпринту, висота до 13 тайлів)
     // v11: звичайні будинки ЩЕ ВИЩІ — ширина по футпринту ×1.02, кап 8.5-20 TH
     // v14: h.fit (нео-вежі/орієнтири) і h.fitK (вежі ядра) — домінанти висоти
@@ -4942,7 +5100,7 @@ export class IsoWorld {
   drawProp(ctx, pr, ox, oy, scale, k) {
     const { sx, sy } = this.tileScreen(pr.x, pr.y, ox, oy, scale);
     const spr = tinted(pr.name, this.planet);
-    if (!spr) return;
+    if (!imgReady(spr)) return;   // v27: не готово — не малюємо (без прямокутника)
     // v11: цільова висота пропса у TH (дерева 4.6-7, фонарі 5.2, валуни
     // 2.6-5.5) — нормування за ФАКТИЧНОЮ висотою спрайта в момент рендеру,
     // тому гонка завантаження на етапі генерації не занижує дерева
@@ -4981,7 +5139,7 @@ export class IsoWorld {
       ctx.ellipse(sx, sy + 3 * scale, S * 0.42, TH * scale * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-    if (spr) {
+    if (imgReady(spr)) {   // v27: готове джерело — малюємо; інакше поки стоїть темний постамент
       ctx.drawImage(spr, sx - S / 2, sy - S + 6 * scale, S, S);
     } else {
       ctx.fillStyle = t.broken ? '#666' : '#3a465e';
@@ -5020,7 +5178,7 @@ export class IsoWorld {
       const spr = tinted('bld_' + cat + '_' + (bd.v ?? 0) % n, this.planet);
       // v8: якір = центр футпринту 2×2, низ спрайта на південному куті
       const { sx: isx, sy: isy } = this.tileScreen(bd.x + 1, bd.y + 1, ox, oy, scale);
-      if (spr) {
+      if (imgReady(spr)) {   // v27: не готово — будівля появиться щойно догрузиться (без плашки)
         // v11: інституції ВИЩІ (герой ~3.9 TH): кап 13 TH, підлога 4.2 TH,
         // ширина ×1.14 футпринту з розливом ≤ ×1.18
         const fitW = 2 * TW * scale * 1.14;
@@ -5129,7 +5287,7 @@ export class IsoWorld {
       // v19: видалені користувачем ассети ind_hangar/hangar замінені на
 // об'ємний сталевий корпус із папки iso (solom_stal)
       const spr = tinted('bld_solom_stal_0', this.planet) || tinted('bld_buscenter_0', this.planet);
-      if (spr) {
+      if (imgReady(spr)) {   // v27: та сама гарда готовності
         // v11: ангар шип'ярда — орієнтир: кап 11.5 TH, ширина ×3.0 тайли
         const fitW = 3.0 * TW * scale;
         const maxHpx = 11.5 * TH * scale;

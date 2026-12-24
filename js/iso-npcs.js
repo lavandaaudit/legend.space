@@ -3,7 +3,7 @@
 // «Ultimate Animated Character» (CC0), офлайн-рендер у спрайти.
 // 4 напрямки × 4 фази ходьби на персонажа.
 // ============================================================
-import { snapInto } from './sprite-safe.js';
+import { snapInto, mkCanvas, imgReady, sourceHealth } from './sprite-safe.js';
 
 export const Q_CHARS = [
   'Worker_Male', 'Worker_Female', 'Suit_Male', 'Suit_Female',
@@ -31,7 +31,16 @@ export function preloadNpcSprites() {
         if (IMG[key]) continue;
         const im = new Image();
         IMG[key] = im;
-        im.onload = () => { IMG[key] = im; };
+        // v27: пікселі одразу в CPU-заякорений канвас — сирі <img> не малюються
+        // (GPU-евікція бекінг-стори неможлива, гонка готовності зникла)
+        im.onload = () => {
+          try {
+            const c = mkCanvas(im.naturalWidth || im.width, im.naturalHeight || im.height);
+            c.g.imageSmoothingEnabled = false;
+            c.g.drawImage(im, 0, 0);
+            IMG[key] = c;
+          } catch (e) { IMG[key] = im; }
+        };
         im.onerror = () => {
           // v21: webp не завантажився → фолбек на png
           if (!im.dataset.fb) {
@@ -55,7 +64,8 @@ export function npcFramesFor(char) {
     const arr = [];
     for (let i = 0; i < FRAMES; i++) {
       const im = IMG[`q_${char}_${d}${i}`];
-      arr.push(im && im.width ? im : null);
+      // v27: imgReady замість im.width — «напівзавантажений» кадр не проходить
+      arr.push(imgReady(im) ? im : null);
     }
     out[d] = arr;
   }
@@ -69,10 +79,11 @@ export function tintedNpcFrame(char, dir, i, tintHex) {
   const key = `${char}_${dir}${i}_${tintHex}`;
   if (TINTED[key] !== undefined) return TINTED[key];
   const im = npcFramesFor(char)[dir][i];
-  if (!im) return null;
-  const c = document.createElement('canvas');
-  c.width = im.width; c.height = im.height;
-  const x = c.getContext('2d');
+  // v27: ЛИШЕ повністю готове джерело — «напівзавантажений» кадр більше не
+  // запікається «білим прямокутником» у тінт-кеші; тінт — CPU-заякорений
+  if (!imgReady(im)) return null;
+  const c = mkCanvas(im.width, im.height);
+  const x = c.g;
   x.drawImage(im, 0, 0);
   x.globalCompositeOperation = 'multiply';
   x.fillStyle = tintHex;
@@ -82,6 +93,40 @@ export function tintedNpcFrame(char, dir, i, tintHex) {
   TINTED[key] = c;
   snapInto(TINTED, key);   // v20: знімок — NPC не деградують у «білі квадрати»
   return c;
+}
+
+/**
+ * v27 ВОТЧДОГ: проба живих NPC-джерел. Деградовані тінти скидаються
+ * (перегенеруються ліниво), сирі картинки перезавантажуються. true — зцілено.
+ */
+export function probeNpcFrames() {
+  let healed = false;
+  for (const k of Object.keys(TINTED)) {
+    const v = TINTED[k];
+    if (!v || !v.width || !v.height) continue;
+    if (sourceHealth(v) === 'opaque') { delete TINTED[k]; healed = true; }
+  }
+  for (const k of Object.keys(IMG)) {
+    const v = IMG[k];
+    if (!imgReady(v)) continue;
+    if (sourceHealth(v) === 'opaque') {
+      const m = /^q_(.*)_([FBRL])(\d)$/.exec(k);
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const c = mkCanvas(im.naturalWidth || im.width, im.naturalHeight || im.height);
+          c.g.imageSmoothingEnabled = false;
+          c.g.drawImage(im, 0, 0);
+          IMG[k] = c;
+        } catch (e) { IMG[k] = im; }
+      };
+      im.onerror = () => { IMG[k] = null; };
+      im.src = m ? srcFor(m[1], m[2], m[3]) : './assets/npc/' + k + '.webp';
+      IMG[k] = im;
+      healed = true;
+    }
+  }
+  return healed;
 }
 
 export function npcSpriteReady(char) {

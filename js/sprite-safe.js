@@ -45,6 +45,24 @@
 const PENDING = new WeakSet();
 
 /**
+ * v27: ГАРДА ГОТОВНОСТІ ПІКСЕЛІВ ДЖЕРЕЛА.
+ * <img> вважається готовим ЛИШЕ коли файл повністю завантажено й декодовано
+ * (complete === true && naturalWidth > 0): розміри з метаданих PNG з'являються
+ * ДО догрузки тіла файлу — саме ця «напівзавантаженість» запікала «білі
+ * прямокутники» в тінт-кеш (drawImage малює порожньо, multiply лишає суцільну
+ * бліду плашку, destination-in не вирізає альфу → кеш назавжди непрозорий).
+ * Канваси (у т.ч. CPU-заякорені mkCanvas) та ImageBitmap готові, якщо мають
+ * ненульові розміри — у них немає фази «розміри є, пікселів немає».
+ * @param {HTMLImageElement|HTMLCanvasElement|ImageBitmap|OffscreenCanvas|null} src
+ * @returns {boolean}
+ */
+export function imgReady(src) {
+  if (!src) return false;
+  if (typeof src.complete === 'boolean') return src.complete === true && src.naturalWidth > 0;   // <img>
+  return !!(src.width > 0 && src.height > 0);   // canvas / ImageBitmap / OffscreenCanvas
+}
+
+/**
  * CPU-заякорений канвас-ДЖЕРЕЛО спрайта.
  * willReadFrequently:true — Chrome тримає пікселі в системній пам'яті,
  * тому джерело не деградує у «бліді прямокутники» (v21).
