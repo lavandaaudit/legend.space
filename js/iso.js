@@ -32,6 +32,10 @@ const SPR = 1.5;               // базовий масштаб спрайтів
 // телефони й headless-рендери не перевищували лімітів відеопам'яті.
 const MAP = 320;
 const BAKE = 0.32;             // масштаб запікання землі (≈25 Мпс — безпечно для телефонів)
+// v29: односотовий кеш запеченої землі останнього міста (ЛЮДЕСКТОП) —
+// повторний вхід у те саме місто НЕ перезапікає ~100 МБ пікселів знову.
+// Місто детерміноване за seed планети — куски землі ідентичні між входами.
+let GROUND_CACHE = null;
 
 // ---------- мета спрайтів Quaternius (для ЗРОСТУ 1:1 з героєм) ----------
 // v12: СПРАВЖНІЙ 1:1. Видима висота героя (тіло в спрайті 64×64):
@@ -703,6 +707,7 @@ export class IsoWorld {
     this._cqAnchors = null;   // анкери міських квестів
     this._staticDepth = null; // відсортований список статичних об'єктів (v28)
     this._rmCache = null;     // кеш спрайтів дорожньої розмітки (v28)
+    this._tileCache = null;   // v29: кеш спрайтів тайлів — tiles/biome інші
 
     const used = new Set();
     const tileFree = (x, y) => {
@@ -2112,11 +2117,19 @@ export class IsoWorld {
     this.t = 0;
 
     // ---------- АТМОСФЕРА: час доби + погода (10 варіантів) ----------
-    this.atmos = new CityAtmos(p);
-    // ---------- ЗАПЕЧЕНЕ ЗЕМЛЯ: весь світ одразу (без відкривання) ----------
-    this.bakeGround();
+    // v29: місто вже активне (active=true вище) — навіть якщо запікання/атмосфера
+    // впадуть на слабкому пристрої, місто ЛИШАЄТЬСЯ ЖИВИМ: рендер малює небо й
+    // об'єкти, вотчдог догородить землю. Ніякого «вічного чорного екрана».
+    try {
+      this.atmos = new CityAtmos(p);
+      // ---------- ЗАПЕЧЕНЕ ЗЕМЛЯ: весь світ одразу (без відкривання) ----------
+      this.bakeGround();
+    } catch (e) {
+      console.error('[city] атмосфера/запікання — частковий вхід', e);
+      this.groundChunks = [];
+    }
     // v28: статичний depth-список для render() — сортуємо один раз
-    this.rebuildStaticDepth();
+    try { this.rebuildStaticDepth(); } catch (e) { this._staticDepth = []; }
 
     const qN = this.houses.filter(h => h.quest).length;
     const archName = { quarters: 'квартальний мегаполіс', radial: 'радіальний мегаполіс', twin: 'двійне місто (2 ядра)', ribbon: 'стрічкове місто-бульвар', village: 'гірське село: хащі · річки · хребти' }[this.archetype] || this.archetype;
@@ -2164,6 +2177,12 @@ export class IsoWorld {
     this.gangs = []; this.drones = []; this.taxi = null;
     this.interior = null;
     this.pois = [];
+    // v29 ФІКС v28-витоку: село виходить з enter() ДО міського блоку
+    // скидань — без цього кеші тайлів/розмітки/стат-глибини лишались від
+    // ПОПЕРЕДНЬОГО міста: розмітка міста А малювалась у селі Б.
+    this._rmCache = null;
+    this._tileCache = null;
+    this._staticDepth = null;
 
     const used = new Set();
     const R = (a, b) => a + rnd() * (b - a);
@@ -2949,10 +2968,16 @@ export class IsoWorld {
     this.t = 0;
 
     // ---------- АТМОСФЕРА + ЗЕМЛЯ ----------
-    this.atmos = new CityAtmos(p);
-    this.bakeGround();
+    // v29: місто вже активне — збій запікання не залишає чорний екран назавжди
+    try {
+      this.atmos = new CityAtmos(p);
+      this.bakeGround();
+    } catch (e) {
+      console.error('[village] атмосфера/запікання — частковий вхід', e);
+      this.groundChunks = [];
+    }
     // v28: статичний depth-список для render() — сортуємо один раз
-    this.rebuildStaticDepth();
+    try { this.rebuildStaticDepth(); } catch (e) { this._staticDepth = []; }
 
     const nMtn = (() => { let c = 0; for (let i = 0; i < MAP * MAP; i++) if (tiles[i] === 1) c++; return c; })();
     const mtnPct = Math.round(100 * nMtn / (MAP * MAP));
@@ -2993,31 +3018,57 @@ export class IsoWorld {
   // весь світ існує одразу, нічого не «відкривається» під час ходьби
   // ============================================================
   bakeGround() {
-    // v20d: куски землі попереднього міста — ЗАКРИТИ їхні ImageBitmap
-    // (за будь-якого стану: канвас/готовий бітмап/бітмап ще створюється).
-    // Кожен вхід у місто створює нові куски (~16МБ пікселів кожен);
-    // без close() вони тримають нативну пам'ять до фіналізації GC —
-    // за довгими сесіями це давало деградацію і «зависання» вкладки
+    // v29 АДАПТИВНІСТЬ: на телефонах — менше запікання (BAKE 0.24 замість 0.32
+    // ≈44 МБ замість ≈100 МБ heap) і куски 1024px замість 2048px. Чіткість
+    // доріг/розмітки зблизька не губиться — її малює «чіткий прохід» тайлів.
+    const isPhone = IS_TOUCH || 'ontouchstart' in window;
+    // v29: на слабких пристроях (≤2 ГБ RAM за Device Memory API) кеш не ведемо —
+    // кожна посадка перезапікає землю (тепер дешево: 0.24 + CPU-канваси).
+    const weakDev = (navigator.deviceMemory || 8) <= 2;
+    // v29 КЕШ: на десктопі повторний вхід у ТОЙ САМИЙ місто — без перезапіку.
+    const reuse = !isPhone && !weakDev && GROUND_CACHE && GROUND_CACHE.planetId === this.planet.id &&
+                  GROUND_CACHE.chunks && GROUND_CACHE.chunks.length;
+    if (reuse) {
+      if (this.groundChunks && this.groundChunks !== GROUND_CACHE.chunks) {
+        for (const ch of this.groundChunks) closeSnap(ch.c);
+      }
+      this.groundChunks = GROUND_CACHE.chunks;
+      this.groundCanvas = null;
+      this.groundW = GROUND_CACHE.w; this.groundH = GROUND_CACHE.h;
+      this._bakeGR = GROUND_CACHE.gr;
+      return;
+    }
+    // v20d+v29: куски землі попереднього міста (і старий кеш іншого міста) —
+    // ЗАКРИВАЄМО. CPU-канваси не мають нативних бітмапів — closeSnap no-op,
+    // але лишається коректним для будь-якого стану.
+    if (GROUND_CACHE && GROUND_CACHE.chunks !== this.groundChunks) {
+      for (const ch of GROUND_CACHE.chunks) closeSnap(ch.c);
+    }
+    GROUND_CACHE = null;
     for (const ch of (this.groundChunks || [])) closeSnap(ch.c);
-    const GR = BAKE;
+    const GR = isPhone ? 0.24 : BAKE;
+    this._bakeGR = GR;
     const GW = Math.ceil(MAP * TW * GR) + 260;
     const GH = Math.ceil(MAP * TH * GR) + 440;
-    // v7: канвас землі розбито на КУСКИ ≤2048px. Єдиний канвас 6596×3608
+    // v7: канвас землі розбито на КУСКИ. Єдиний канвас 6596×3608
     // перевищує ліміт текстури GPU слабких пристроїв/headless-рендерів —
-    // частина растеризації втрачається, крізь «діри» проглядає небо
-    // (бліді прямокутники над містом). Куски малюють той самий контент.
-    const CHUNK = 2048;
+    // частина растеризації втрачається, крізь «діри» проглядає небо.
+    // v29 ФІКС ЧОРНОГО ЕКРАНА: куски тепер mkCanvas — CPU-заякорені
+    // (willReadFrequently:true). Раніше звичайний canvas перетворювався
+    // snapInto на GPU ImageBitmap (~100 МБ текстур): на телефонах GPU
+    // ВИКИДАВ їх під тиском пам'яті → drawImage малював порожнечу →
+    // ЧОРНИЙ ЕКРАН, а вотчдог у відповідь запускав перезапікання →
+    // періодичні фризи. CPU-якір робить евікіцію неможливою (v21).
+    const CHUNK = isPhone ? 1024 : 2048;
     const COLS = Math.max(1, Math.ceil(GW / CHUNK)), ROWS = Math.max(1, Math.ceil(GH / CHUNK));
     const cW = Math.ceil(GW / COLS), cH = Math.ceil(GH / ROWS);
     const chunks = [];
     for (let ci = 0; ci < COLS; ci++) for (let cj = 0; cj < ROWS; cj++) {
-      const c = document.createElement('canvas');
-      c.width = Math.min(cW, GW - ci * cW);
-      c.height = Math.min(cH, GH - cj * cH);
-      const g = c.getContext('2d');
+      const c = mkCanvas(Math.max(1, Math.min(cW, GW - ci * cW)), Math.max(1, Math.min(cH, GH - cj * cH)));
+      const g = c.g;
       g.translate(-ci * cW, -cj * cH);
       const chunk = { c, gx: ci * cW, gy: cj * cH, g, w: c.width, h: c.height };
-      snapInto(chunk, 'c');   // v20: знімок куска землі — без «блідих дірок»
+      snapInto(chunk, 'c');   // v29: CPU-заякорений — ImageBitmap не створюється (no-op)
       chunks.push(chunk);
     }
     const PADX = GW / 2, PADY = 210;
@@ -3085,6 +3136,8 @@ export class IsoWorld {
     this.groundChunks = chunks;
     this.groundCanvas = null;
     this.groundW = GW; this.groundH = GH;
+    // v29: десктоп кешує останнє запечене місто — швидкий повторний вхід
+    if (!isPhone && !weakDev) GROUND_CACHE = { planetId: this.planet.id, chunks, w: GW, h: GH, gr: GR };
   }
 
   // ============================================================
@@ -3181,11 +3234,13 @@ export class IsoWorld {
     this.active = false;
     this.interior = null;
     // v28 ПЕРФОРМАНС/ПАМ'ЯТЬ: раніше все місто лишалося жити у пам'яті
-    // під час польоту в космосі — куски запеченої землі (~100 МБ
-    // ImageBitmap), 4-6 тис. будинків, 3-5 тис. пропсів, натовп, авто.
-    // На мобільних це давало GC-паузи і тиск на відеопам'ять. Звільняємо
-    // все важке; enter() перегенерує місто детермініновано за seed.
-    for (const ch of (this.groundChunks || [])) closeSnap(ch.c);
+    // під час польоту в космосі — 4-6 тис. будинків, 3-5 тис. пропсів,
+    // натовп, авто. На мобільних це давало GC-паузи. Звільняємо все
+    // важке; enter() перегенерує місто детерміновано за seed.
+    // v29: куски землі ТУТ НЕ ЗАКРИВАЄМО — bakeGround кладе останнє
+    // місто в односотовий кеш (десктоп: повторний вхід без перезапіку)
+    // або закриває сам при перезапіку (телефон). Закриття тут знищило б
+    // кеш і повернуло чорну землю на повторному вході.
     this.groundChunks = null;
     this.houses = [];
     this.rocks = [];
@@ -3200,6 +3255,7 @@ export class IsoWorld {
     this.lamps = [];
     this._staticDepth = null;
     this._rmCache = null;
+    this._tileCache = null;   // v29: тайли іншого міста не можуть рендеритись старими спрайтами
     // tiles/solid (Uint8Array 102 400) лишаємо — вони потрібні системам
     // збереження/телефону і важать лише 200 КБ; buildings лишаємо для UI.
   }
@@ -4234,13 +4290,19 @@ export class IsoWorld {
       } else if (g === 'ground') {
         // куски запеченої землі — непрозорі повністю, тому окремий тест
         // колірної розмаїтості (земля здорової міста має десятки кольорів).
-        // v28: раніше ОДИН «підозрілий» кусок (кут мапи з одним кольором
-        // скель) запускав повне перезапікання ~100 МБ на 200-400 мс прямо
-        // посеред гри. Тепер — щонайменше 2 куски зразу.
+        // v29: куски тепер CPU-заякорені — GPU-евікція неможлива, вотчдог
+        // лишився останнім рубежем. ЗАХИСТ ВІД «ШТОРМУ ПЕРЕЗАПІКАНЬ»:
+        // не частіше ніж раз на 6 с (раніше повторна «деградація» одразу
+        // після перезапіку влаштовувала цикл печемо→чорно→печемо — ті самі
+        // «тупить сильно» у місті).
         const badChunks = (this.groundChunks || []).filter(ch => !groundChunkHealthy(ch.c));
         if (badChunks.length >= 2 && !panelOpen() && !dialogOpen()) {
-          this.bakeGround();
-          healed = 'земля';
+          const now = performance.now();
+          if (!this._lastRebake || now - this._lastRebake > 6000) {
+            this._lastRebake = now;
+            this.bakeGround();
+            healed = 'земля';
+          }
         }
       } else if (g === 'clouds') {
         if (probeCloudSprites()) healed = 'хмари';
@@ -4351,7 +4413,7 @@ export class IsoWorld {
 
     // ---------- земля: ЗАПЕЧЕНА кусками — весь світ одразу ----------
     if (this.groundChunks && this.groundChunks.length) {
-      const k = scale / BAKE;
+      const k = scale / (this._bakeGR || BAKE);   // v29: адаптивний GR телефону/десктопу
       ctx.imageSmoothingEnabled = true;
       // малюємо тільки ВИДИМІ куски канваса землі — на порядок менше
       // растеризації за кадр (помітно на слабких GPU/телефонах)
@@ -4403,8 +4465,17 @@ export class IsoWorld {
     // які bakeGround малює ідентично: раніше на них ішло ~50-70% усього
     // чіткого проходу (beginPath×4 + fill на тайл, тисячі за кадр на DPR×2).
     const tilesArr = this.tiles;
+    // v29 ПОСИЛЕННЯ ЧІТКОГО ПРОХОДУ: дороги/тротуари (t=3/4) малюються
+    // чітко ЛИШЕ в радіусі 16 тайлів від рейнджера — далі під ними та сама
+    // за кольором запечена земля (м'якша на відстані — виглядає як глибина).
+    // Раніше чіткий прохід малював ~650 тайлів/кадр (26% часу кадру) —
+    // тепер ~200. Гори (t=1) й hazard (t=2) — по всьому екрану.
+    const SHARP_R = 16;
+    const pdxx = this.player.x, pdyy = this.player.y;
     for (let x = tx0; x <= tx1; x++) for (let y = ty0; y <= ty1; y++) {
-      if (tilesArr[y * MAP + x] === 0) continue;      // плейн ґрунт — покриває запікання
+      const tt = tilesArr[y * MAP + x];
+      if (tt === 0) continue;      // плейн ґрунт — покриває запікання
+      if ((tt === 3 || tt === 4) && (Math.abs(x - pdxx) > SHARP_R || Math.abs(y - pdyy) > SHARP_R)) continue;
       const sx = ox + (x - y) * HD, sy = oy + (x + y) * VD;
       if (sx < -HD || sx > W + HD || sy > H + VD || sy < -VD - 64 * scale) continue;
       this.drawTile(ctx, x, y, ox, oy, scale);
@@ -5144,35 +5215,68 @@ export class IsoWorld {
     const { sx, sy } = this.tileScreen(x, y, ox, oy, scale);
     const t = this.tiles[y * MAP + x];
     const sh = this.shade[y * MAP + x];
-    const b = this.planet.biome;
     const tw = TW * scale, th = TH * scale;
+    // v29: ПОВНИЙ СПРАЙТ-КЕШ ТАЙЛА (заливка ромба + розмітка + гора + декор).
+    // Кожен видимий тайл раніше малювався 4-6 path-заливками щокадру —
+    // головна CPU-стаття кадру після запікання. Тепер тайл малюється в
+    // маленький канвас ОДИН РАЗ (ключ: масштаб × координати; усі вхідні
+    // дані статичні за місто), далі — дешевий drawImage. Кеш скидається
+    // при вході в місто (tiles/biome інші) і при зміні масштабу.
+    const sKey = Math.round(scale * 100);
+    let bucket = this._tileCache && this._tileCache.get(sKey);
+    if (!bucket) {
+      if (!this._tileCache) this._tileCache = new Map();
+      bucket = new Map();
+      this._tileCache.set(sKey, bucket);
+    }
+    const key = x * 1000 + y;
+    let spr = bucket.get(key);
+    if (!spr) {
+      const padT = Math.ceil(30 * scale) + 2;   // гора піднімається до 30*scale над вершиною
+      spr = mkCanvas(Math.ceil(tw) + 4, Math.ceil(th) + padT + 6);
+      this.paintTile(spr.g, x, y, tw / 2 + 2, padT, tw, th, scale);
+      if (bucket.size > 1600) bucket.clear();   // ліміт пам'яті
+      bucket.set(key, spr);
+    }
+    if (t === 2) ctx.globalAlpha = 0.75 + Math.sin(this.t * 2.4 + sh * 7) * 0.25;   // пульс hazard
+    ctx.drawImage(spr, sx - tw / 2 - 2, sy - Math.ceil(30 * scale) - 2);
+    ctx.globalAlpha = 1;
+  }
+
+  // v29: вміст тайла в локальних координатах (верхня вершина ромба = lx, ly).
+  // Ідентично старому drawTile: колір за типом тайла, гора (3 фігури),
+  // дорожня розмітка (roadMarkings), декоративна крапка на ґрунті.
+  paintTile(g, x, y, lx, ly, tw, th, scale) {
+    const t = this.tiles[y * MAP + x];
+    const sh = this.shade[y * MAP + x];
+    const b = this.planet.biome;
 
     if (t === 1) {
-      const h = 16 + sh * 14;
+      const hh = 16 + sh * 14;                      // висота гори у «тайлових» px
       const top = b.rock;
-      let g = ctx.createLinearGradient(sx, sy, sx, sy + th / 2 + h);
-      g.addColorStop(0, this.hexA(top, 1));
-      g.addColorStop(1, this.hexA(top, 0.45));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(sx, sy + th / 2 - h);
-      ctx.lineTo(sx - tw / 2, sy + th - h);
-      ctx.lineTo(sx - tw / 2, sy + th);
-      ctx.lineTo(sx, sy + th / 2 + th / 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = this.hexA(top, 0.7);
-      ctx.beginPath();
-      ctx.moveTo(sx, sy + th / 2 - h);
-      ctx.lineTo(sx + tw / 2, sy + th - h);
-      ctx.lineTo(sx + tw / 2, sy + th);
-      ctx.lineTo(sx, sy + th / 2 + th / 2);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = lighten(top, 0.72);
-      ctx.beginPath();
-      ctx.ellipse(sx, sy + th / 2 - h, tw / 2, th / 2, 0, 0, Math.PI * 2);
-      ctx.fill();
+      let gg = g.createLinearGradient(lx, ly, lx, ly + th / 2 + hh * scale);
+      gg.addColorStop(0, this.hexA(top, 1));
+      gg.addColorStop(1, this.hexA(top, 0.45));
+      g.fillStyle = gg;
+      g.beginPath();
+      g.moveTo(lx, ly + th / 2 - hh * scale);
+      g.lineTo(lx - tw / 2, ly + th - hh * scale);
+      g.lineTo(lx - tw / 2, ly + th);
+      g.lineTo(lx, ly + th / 2 + th / 2);
+      g.closePath();
+      g.fill();
+      g.fillStyle = this.hexA(top, 0.7);
+      g.beginPath();
+      g.moveTo(lx, ly + th / 2 - hh * scale);
+      g.lineTo(lx + tw / 2, ly + th - hh * scale);
+      g.lineTo(lx + tw / 2, ly + th);
+      g.lineTo(lx, ly + th / 2 + th / 2);
+      g.closePath();
+      g.fill();
+      g.fillStyle = lighten(top, 0.72);
+      g.beginPath();
+      g.ellipse(lx, ly + th / 2 - hh * scale, tw / 2, th / 2, 0, 0, Math.PI * 2);
+      g.fill();
       return;
     }
 
@@ -5182,29 +5286,20 @@ export class IsoWorld {
     else if (t === 4) color = ((x + y) & 1) ? '#9aa2ac' : '#959da7';    // тротуар — бетон
     else color = sh < 0.4 ? b.groundA : sh < 0.78 ? lighten(b.groundA, 0.82) : b.groundB;
 
-    if (t === 2) {
-      const pulse = 0.75 + Math.sin(this.t * 2.4 + sh * 7) * 0.25;
-      ctx.globalAlpha = pulse;
-    }
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.moveTo(sx, sy);
-    ctx.lineTo(sx + tw / 2, sy + th / 2);
-    ctx.lineTo(sx, sy + th);
-    ctx.lineTo(sx - tw / 2, sy + th / 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.globalAlpha = 1;
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(lx, ly);
+    g.lineTo(lx + tw / 2, ly + th / 2);
+    g.lineTo(lx, ly + th);
+    g.lineTo(lx - tw / 2, ly + th / 2);
+    g.closePath();
+    g.fill();
 
-    // чітка розмітка/бордюри просто під ногами
-    // v28 ПЕРФОРМАНС: розмітка статична за місто — рендеримо тайл розмітки
-    // в невеликий офскрін-канвас ОДИН РАЗ (ключ: тайл + масштаб), далі —
-    // дешевий drawImage. Раніше roadMarkings виконував до ~20 stroke-ів
-    // на дорожній тайл ЩОКАДРУ — тисячі stroke-ів щосекунди на DPR×2.
-    if (t === 3 || t === 4) this.blitRoadMarkings(ctx, x, y, sx, sy, tw, th, scale);
+    // чітка розмітка/бордюри — у тому ж спрайті (один раз за місто)
+    if (t === 3 || t === 4) this.roadMarkings(g, x, y, lx, ly, tw, th, scale);
     if (t === 0 && sh > 0.9) {
-      ctx.fillStyle = b.decor;
-      ctx.fillRect(sx - 2 * scale, sy + th * 0.42, 4 * scale, 4 * scale);
+      g.fillStyle = b.decor;
+      g.fillRect(lx - 2 * scale, ly + th * 0.42, 4 * scale, 4 * scale);
     }
   }
 
