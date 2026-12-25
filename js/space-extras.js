@@ -338,6 +338,8 @@ export class SpaceExtras {
     this.buildFormulaField(parent);
     // v26 ГАЛАКТИКА ВІЙНИ: розломані планети Беллума + мусор + труни
     this.buildWarRifts(parent);
+    // v30 СИЛЕНЦІУМ: моноліти-стеки пам'яті, що дрейфують у тиші
+    this.buildSilentiumMonoliths(parent);
     this.built = true;
   }
 
@@ -540,28 +542,59 @@ export class SpaceExtras {
   // Вогняний шов крізь тіло, пожежі на поверхні, уламки й труни
   // кораблів навколо, обстріл (трасери на планету), вибухи.
   // ============================================================
-  warCrackTexture() {
+  // v30: ГЕНЕРАТОР ШВІВ З ПАРАМЕТРАМИ — кожна планета Беллума має СВІЙ
+  // розлом: свій зигзаг, гілки, ширина і тло. Раніше всі планети ділили
+  // одну текстуру → виглядали клонами.
+  warCrackTexture(seed = 1, opts = {}) {
     const c = document.createElement('canvas'); c.width = 512; c.height = 128;
     const x = c.getContext('2d');
-    const jag = (amp, seed) => {
+    let s = (seed * 2654435761) | 0;
+    const rnd = () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const amp = opts.amp || 14;
+    const wob = opts.wobble ?? 0.7;   // 0 = рівний шов, 1 = уривчастий
+    // шлях шва: плавна хвиля з ЛЕГКИМ дрижанням (детермінована від seed).
+    // v30b: дрижання зменшено ×0.35 — шов читається як розлом тектоніки,
+    // а не як пилкоподібна блискавка
+    const jag = (drawSeed) => {
       x.beginPath();
       for (let i = 0; i <= 64; i++) {
         const px = i / 64 * 512;
-        const py = 64 + Math.sin(i * 0.7 + seed) * amp + Math.sin(i * 2.3 + seed * 2) * amp * 0.4;
+        // v30b: низькочастотна «тектонічна» хвиля + ледь помітна дрібка —
+        // шов виглядає як розлом кори, а не як блискавка
+        const py = 64 + Math.sin(i * 0.14 + drawSeed * 3.1) * amp * 0.85
+          + Math.sin(i * 0.37 + drawSeed * 1.3) * amp * 0.34
+          + Math.sin(i * 0.83 + seed * 2.1) * amp * 0.10
+          + (rnd() - 0.5) * amp * 0.16 * wob;
         if (i === 0) x.moveTo(px, py); else x.lineTo(px, py);
       }
     };
-    // зовнішнє оранжеве сяйво
+    // зовнішнє оранжеве сяйво (м'які, тонші смуги)
     x.lineCap = 'round';
-    jag(14, 1); x.strokeStyle = 'rgba(255,120,30,0.16)'; x.lineWidth = 44; x.stroke();
-    jag(14, 1); x.strokeStyle = 'rgba(255,140,44,0.30)'; x.lineWidth = 26; x.stroke();
-    jag(12, 2); x.strokeStyle = 'rgba(255,170,60,0.55)'; x.lineWidth = 14; x.stroke();
+    jag(0.7 + rnd() * 0.5); x.strokeStyle = 'rgba(255,120,30,0.12)'; x.lineWidth = 20 + rnd() * 10; x.stroke();
+    jag(0.7 + rnd() * 0.5); x.strokeStyle = 'rgba(255,140,44,0.22)'; x.lineWidth = 12 + rnd() * 6; x.stroke();
+    jag(1.1 + rnd() * 0.6); x.strokeStyle = 'rgba(255,170,60,0.42)'; x.lineWidth = 7 + rnd() * 4; x.stroke();
     // ядро шва — біло-жовте розпечене
-    jag(10, 2); x.strokeStyle = 'rgba(255,224,150,0.9)'; x.lineWidth = 6; x.stroke();
-    jag(8, 3);  x.strokeStyle = 'rgba(255,250,230,0.95)'; x.lineWidth = 2.6; x.stroke();
+    jag(1.1 + rnd() * 0.6); x.strokeStyle = 'rgba(255,224,150,0.85)'; x.lineWidth = 3 + rnd() * 2.5; x.stroke();
+    jag(1.6 + rnd() * 0.6); x.strokeStyle = 'rgba(255,250,230,0.9)'; x.lineWidth = 1.2 + rnd() * 1.2; x.stroke();
+    // v30: ГІЛКИ — короткі тріщини від основного шва (у кожної планети своє количество)
+    const nBr = opts.branches ?? (2 + Math.floor(rnd() * 4));
+    for (let b = 0; b < nBr; b++) {
+      const px = rnd() * 512, py = 64 + (rnd() - 0.5) * 22;
+      let bx = px, by = py;
+      x.beginPath(); x.moveTo(bx, by);
+      const dir = rnd() < 0.5 ? -1 : 1;
+      for (let k = 0; k < 5; k++) {
+        bx += 8 + rnd() * 16; by += dir * (3 + rnd() * 9);
+        x.lineTo(bx, by);
+      }
+      x.strokeStyle = `rgba(255,${170 + Math.floor(rnd() * 60) | 0},70,${(0.22 + rnd() * 0.3).toFixed(2)})`;
+      x.lineWidth = 1 + rnd() * 1.8;
+      x.stroke();
+    }
     // вогненні бризки
-    for (let i = 0; i < 26; i++) {
-      const px = Math.random() * 512, py = 64 + (Math.random() - 0.5) * 34;
+    const nSp = 18 + Math.floor(rnd() * 18);
+    for (let i = 0; i < nSp; i++) {
+      const px = Math.random() * 512, py = 64 + (Math.random() - 0.5) * 44;
       x.fillStyle = `rgba(255,${150 + Math.random() * 80 | 0},60,${0.35 + Math.random() * 0.4})`;
       x.beginPath(); x.arc(px, py, 1 + Math.random() * 2.6, 0, Math.PI * 2); x.fill();
     }
@@ -628,24 +661,46 @@ export class SpaceExtras {
     this.warStreaks = [];  // обстріл планет (лінії)
     this.warFlashCd = 0;
     this.warStreakCd = 0.5;
-    this.warTex = { crack: this.warCrackTexture(), rock: this.warRockTexture(), streak: this.warStreakTexture() };
+    this.warTex = { rock: this.warRockTexture(), streak: this.warStreakTexture() };
+    // v30: 8 варіантів швів — у кожної планети СВІЙ розлом (форма/гілки/нахил)
+    this.warCracks = [];
+    for (let v = 0; v < 8; v++) {
+      this.warCracks.push(this.warCrackTexture(v + 1, {
+        amp: 8 + (v % 4) * 4,
+        wobble: (v % 3) * 0.45,
+        branches: 1 + v,
+      }));
+    }
     const rng = mulberry(2601);
     for (const p of PLANETS) {
       if (p.galaxy !== 'bellum') continue;
       const mesh = this.w.planetMeshes && this.w.planetMeshes.get(p.id);
       const center = mesh ? mesh.position.clone() : new V3(p.pos.x, p.pos.y, p.pos.z);
       // 1) ВОГНЯНИЙ ШОВ — планета розломана навпіл
-      const seam = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: this.warTex.crack, transparent: true, depthWrite: false, fog: false,
-        depthTest: false,               // v26: шов видно ПОВЕРХ диска планети
-        blending: THREE.AdditiveBlending, opacity: 0.85,
-      }));
-      seam.scale.set(p.r * 2.7, p.r * 0.7, 1);
-      seam.material.rotation = 0.42 + (rng() - 0.5) * 0.6;
-      seam.position.copy(center);
-      seam.renderOrder = 5;
-      parent.add(seam);
-      this.warRifts.push({ spr: seam, base: 0.72 + rng() * 0.25, phase: rng() * 9, planet: p.id, rot: seam.material.rotation });
+      // v30: власний варіант шва на кожну планету + свій масштаб/нахил;
+      // головні світи — ПОДВІЙНИЙ розлом (перехресні шви)
+      const mkSeam = (tex, rotJitter, wMul, hMul) => {
+        const seam = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: tex, transparent: true, depthWrite: false, fog: false,
+          depthTest: false,               // v26: шов видно ПОВЕРХ диска планети
+          blending: THREE.AdditiveBlending, opacity: 0.85,
+        }));
+        seam.scale.set(p.r * 2.7 * wMul, p.r * 0.7 * hMul, 1);
+        seam.material.rotation = rotJitter;
+        seam.position.copy(center);
+        seam.renderOrder = 5;
+        parent.add(seam);
+        this.warRifts.push({ spr: seam, base: 0.72 + rng() * 0.25, phase: rng() * 9, planet: p.id, rot: seam.material.rotation });
+        return seam;
+      };
+      const crackTex = this.warCracks[Math.floor(rng() * this.warCracks.length)];
+      const rot0 = 0.42 + (rng() - 0.5) * 1.1;
+      mkSeam(crackTex, rot0, 0.85 + rng() * 0.45, 0.8 + rng() * 0.5);
+      if (p.main) {
+        // головний світ: другий шов навхрест — інший текстурний варіант
+        const crackTex2 = this.warCracks[(Math.floor(rng() * this.warCracks.length) + 3) % this.warCracks.length];
+        mkSeam(crackTex2, rot0 + (rng() < 0.5 ? 1.1 : -1.1) + (rng() - 0.5) * 0.3, 0.75 + rng() * 0.3, 0.7 + rng() * 0.3);
+      }
       // 2) ПОЖЕЖІ НА ПОВЕРХНІ — оранжеві осередки по диску
       const nF = p.main ? 8 : 5;
       for (let i = 0; i < nF; i++) {
@@ -693,6 +748,66 @@ export class SpaceExtras {
           spin: (V3) => {},
         });
       }
+    }
+  }
+
+  // ============================================================
+  // v30 «СИЛЕНЦІУМ» — КІЛЬЦЕ МОНОЛІТІВ: темні обеліски-стеки
+  // пам'яті Архіву дрейфують у срібній тиші; на верхів'ях — світлі
+  // срібні вогники, що дихають. Це «будівлі» тринадцятої галактики
+  // з боку космосу: місто-архів має виглядати як поле монументів.
+  // ============================================================
+  buildSilentiumMonoliths(parent) {
+    const zone = SPACE_ZONES.find(z => z.id === 'silentium');
+    if (!zone) return;
+    this.silZone = zone;
+    this.silCenter = new V3(zone.center[0], zone.center[1], zone.center[2]);
+    this.silMono = [];
+    const rng = mulberry(13131);
+    const stone = new THREE.MeshStandardMaterial({
+      color: '#565a78', roughness: 0.7, metalness: 0.45,
+      emissive: new THREE.Color('#9fb0e8'), emissiveIntensity: 0.5,
+    });
+    const n = 18;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + rng() * 0.5;
+      const rr = 620 + rng() * 940;
+      const h = 26 + rng() * 44;
+      const w = 5 + rng() * 6;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, w * 0.5), stone);
+      m.position.set(
+        this.silCenter.x + Math.cos(a) * rr,
+        this.silCenter.y + (rng() - 0.5) * 520,
+        this.silCenter.z + Math.sin(a) * rr
+      );
+      m.rotation.set((rng() - 0.5) * 0.35, rng() * Math.PI * 2, (rng() - 0.5) * 0.35);
+      parent.add(m);
+      // срібний вогник на верхів'ї — «пам'ять дихає»
+      const tip = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glow, color: '#d6e2ff', transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      tip.scale.setScalar(w * 2.4);
+      tip.position.copy(m.position);
+      parent.add(tip);
+      this.silMono.push({
+        m, tip,
+        home: m.position.clone(),
+        spin: 0.02 + rng() * 0.05,
+        phase: rng() * Math.PI * 2,
+        bobA: 2 + rng() * 5,
+        baseTip: 0.4 + rng() * 0.4,
+      });
+    }
+  }
+
+  updateMonoliths(dt, elapsed) {
+    if (!this.silMono) return;
+    for (const o of this.silMono) {
+      o.m.rotation.y += dt * o.spin;
+      o.m.position.y = o.home.y + Math.sin(elapsed * 0.22 + o.phase) * o.bobA;
+      o.tip.position.y = o.m.position.y + o.m.geometry.parameters.height * 0.55;
+      o.tip.material.opacity = o.baseTip * (0.75 + 0.25 * Math.sin(elapsed * 0.9 + o.phase * 2.1));
     }
   }
 
@@ -1327,7 +1442,13 @@ export class SpaceExtras {
 
   enemyFire(e) {
     const from = e.mesh.position;
-    const dir = new V3().subVectors(this.w.shipPos, from).normalize();
+    // v30: приціл із РОЗКИДОМ — не кожна черга пірата досягає цілі
+    const SPREAD = 30;
+    const dir = new V3(
+      this.w.shipPos.x - from.x + (Math.random() - 0.5) * SPREAD,
+      this.w.shipPos.y - from.y + (Math.random() - 0.5) * SPREAD * 0.7,
+      this.w.shipPos.z - from.z + (Math.random() - 0.5) * SPREAD
+    ).normalize();
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({
       map: this.glow, color: '#ff5a4e', transparent: true, opacity: 0.9,
       blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1337,7 +1458,8 @@ export class SpaceExtras {
     this.w.scene.add(sp);
     this.lasers.push({
       s: sp, vel: dir.multiplyScalar(130).addScaledVector(this.w.shipVel, 0.55),
-      life: 2.6, dmg: 7 + Math.round(Math.random() * 4), hostile: true,
+      // v30: урон знижено (7-11 → 4-6) — пірати не калічать, тільки тиснуть
+      life: 2.6, dmg: 4 + Math.round(Math.random() * 2), hostile: true,
     });
   }
 
@@ -1398,6 +1520,8 @@ export class SpaceExtras {
     if (this.formulaField) this.updateFormulaField(dt);
     // v26: галактика війни — розломи, мусор, обстріл планет
     if (this.warRifts && this._nearZone('bellum', 1.4)) this.updateWarRifts(dt, elapsed);
+    // v30: Силентціум — моноліти пам'яті
+    if (this.silMono && this._nearZone('silentium', 2.2)) this.updateMonoliths(dt, elapsed);
 
     // станції обертаються повільно, вогні пульсують
     for (const st of this.stations) {
@@ -1550,7 +1674,7 @@ export class SpaceExtras {
       e.mesh.rotateY(Math.PI);
       e.fireCd -= dt;
       if (e.fireCd <= 0 && d < 200) {
-        e.fireCd = 1.7 + Math.random() * 1.1;
+        e.fireCd = 2.3 + Math.random() * 1.4;   // v30: рідші постріли — бій триваліший, але м'якший
         this.enemyFire(e);
       }
     }

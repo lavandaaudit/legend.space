@@ -37,9 +37,11 @@ export const SPACE_ZONES = [
   { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-4648.0, 2324.0, 3652.0], radius: 1200,
     palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
   // v21: розширення всесвіту 9→13 — дві галактики ВГОРУ і дві ВНИЗ (порожнеча над і під площиною)
-  { index: 9,  id: 'war',       name: 'WAR EMBER',   sub: 'Гарячий фронт',     center: [900.0, 4100.0, -500.0],    radius: 1200,
+  // v30: Війна та ШІ були надто близько — туманності перекривались.
+  // Розсунуто: між центрами ~9.5 тис. од. (було ~7.1), азимути неба розведено.
+  { index: 9,  id: 'war',       name: 'WAR EMBER',   sub: 'Гарячий фронт',     center: [1400.0, 4600.0, -2600.0],  radius: 1200,
     palette: { fog: '#170503', nebA: '#ff7a1e', nebB: '#93180a', star: '#ffd0a8', light: '#ff9a5e', accent: '#ff5522', ambient: '#4a0e04' } },
-  { index: 10, id: 'logic',     name: 'LOGIC GRID',  sub: 'Мережа алгоритмів', center: [-2600.0, 5200.0, 1500.0],  radius: 1200,
+  { index: 10, id: 'logic',     name: 'LOGIC GRID',  sub: 'Мережа алгоритмів', center: [-5200.0, 6600.0, 3400.0],  radius: 1200,
     palette: { fog: '#02140c', nebA: '#39ff6e', nebB: '#0a8a4a', star: '#d2ffe0', light: '#7cffb8', accent: '#22ff88', ambient: '#06331e' } },
   { index: 11, id: 'carpatia',  name: 'CARPATHIA',   sub: 'Ліс і гори',        center: [2300.0, -3100.0, 2400.0],  radius: 1200,
     palette: { fog: '#0a1410', nebA: '#5e9a6e', nebB: '#2e5a42', star: '#e2ffd9', light: '#a8e8c0', accent: '#68d8a0', ambient: '#123824' } },
@@ -567,6 +569,20 @@ export const EARTH_ID = 'earth_hidden';
 // ------------------------------------------------------------
 // РОЗШИРЕННЯ РЯДІВ У ПОВНІ ОБ'ЄКТИ ПЛАНЕТ
 // ------------------------------------------------------------
+// v30: ГАЛАКТИЧНИЙ СТИЛЬ СИЛЕНЦІУМУ — «МІСТО-АРХІВ».
+// П'ять світів тринадцятої галактики більше не успадковують біоми
+// типів — уся галактика одягнена в єдиний образ Архіву Тиші:
+// сріблясто-сланцевий камінь, лавандові поля, монументальні колони,
+// парки-меморіали й старі будівлі-стеки. hazardName — «поле тиші».
+const GALAXY_STYLE = {
+  silentium: {
+    tint: '#c9d2ea', emissive: 0.18,
+    biome: { groundA: '#928ea8', groundB: '#7c7894', rock: '#5c5876', decor: '#c0a8ee', hazard: '#3a2e62', hazardName: 'поле тиші' },
+    set: ['hist2', 'hist2b', 'hist3', 'khres_grand', 'admin4', 'glass', 'holos_tower', 'moderna'],
+    props: ['bcolumn', 'park_lamp', 'park_gate', 'fountain', 'flowerbed', 'tree_park', 'tree_o', 'antenna', 'light_d', 'bench_r', 'lamp_b'],
+  },
+};
+
 function planetPosStatic(p) {
   const g = GALAXIES.find(x => x.id === p.g);
   if (!g) return { x: 0, y: p.y * 4, z: 0 };
@@ -580,6 +596,8 @@ function planetPosStatic(p) {
 export const PLANETS = WORLD_ROWS.map((row, i) => {
   const t = TYPE_DEF[(OVERRIDES[row.id] && OVERRIDES[row.id].type) || row.type] || TYPE_DEF.terran;
   const g = GALAXIES.find(x => x.id === row.g);
+  // v30: галактичний стиль перекриває біом типу (Силентціум — місто-архів)
+  const st = GALAXY_STYLE[row.g];
   const pos = planetPosStatic(row);
   const zone = g ? SPACE_ZONES[g.zone] : null;
   return {
@@ -593,9 +611,9 @@ export const PLANETS = WORLD_ROWS.map((row, i) => {
     moons: row.id === EARTH_ID ? 1 : (row.main ? ['vesper', 'solaris', 'inferno'].includes(row.g) ? 1 : 0 : 0),
     tex: row.main ? g.mainTex : (REAL_TEX[row.id] || null),
     // tint лишається біомним — ним тінтується ізометричний світ; космос тінтує зона
-    tint: t.tint, emissive: t.emissive,
+    tint: st ? st.tint : t.tint, emissive: st ? st.emissive : t.emissive,
     zone: g ? g.zone : null,
-    biome: t.biome, set: t.set, props: t.props,
+    biome: st ? st.biome : t.biome, set: st ? st.set : t.set, props: st ? st.props : t.props,
     faction: g ? {
       vesper: 'Терранський Союз', solaris: 'Орбітальний Синдикат', verdant: 'Старійшини',
       inferno: 'Драксійська Імперія', cryon: 'Дослідницький Альянс', obscura: 'Пірати Пустоти',

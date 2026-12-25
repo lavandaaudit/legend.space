@@ -835,7 +835,7 @@ export class SpaceWorld {
     // сонце, павутина, ріка часу, сяйво й метеори
     this.starfield.update(elapsed, dt, palette);
     this.nebula.update(elapsed, dt, this.camera.position);
-    this.nebulaeReal.update(elapsed, dt);
+    this.nebulaeReal.update(elapsed, dt, this.camera.position);   // v30: camPos для живого дощу
     this.galaxyFX.update(elapsed, dt);
     this.environment.update(elapsed, dt, palette);
     this.sun.update(dt, elapsed, this.camera.position);
@@ -896,6 +896,8 @@ export class SpaceWorld {
         if (!this._flashEl) this._flashEl = document.getElementById('dmg-flash');
         if (this._flashEl) this._flashEl.style.opacity = on ? fl : 0;
       }
+      // v30: важке пошкодження корпусу — тріщини й глічі на склі
+      this.updateHullDamageFx();
     } else {
       // фон меню: корабель м'яко висить біля точки старту
       if (this.ship) this.ship.position.copy(this.shipPos);
@@ -1033,12 +1035,94 @@ export class SpaceWorld {
     }
   }
 
+  // ================= v30: ВАЖКЕ ПОШКОДЖЕННЯ — ТРІЩИНИ + ГЛІЧІ =================
+  // Коли корпус нижче 35% — на склі з'являються тріщини (SVG-сітка) і
+  // цифрові глічі (стримані смуги + RGB-стрясіння). Нижче 18% — сильніший
+  // гліч. Оверлей створюється з JS (deployment — тільки папка js/).
+  ensureHullOverlay() {
+    if (this._hullOv && document.body.contains(this._hullOv)) return this._hullOv;
+    if (!document.getElementById('hull-dmg-css')) {
+      const st = document.createElement('style');
+      st.id = 'hull-dmg-css';
+      st.textContent = `
+#hull-dmg { position: fixed; inset: 0; pointer-events: none; z-index: 64; opacity: 0; transition: opacity .6s ease; }
+#hull-dmg .crk { position: absolute; inset: 0; width: 100%; height: 100%; }
+#hull-dmg .gbar { position: absolute; left: -4%; right: -4%; height: 2px; background: rgba(124,224,255,0.0); }
+body.hull-glitch #hull-dmg .gbar.b1 { animation: hgdg1 1.9s steps(3) infinite; }
+body.hull-glitch #hull-dmg .gbar.b2 { animation: hgdg2 1.3s steps(2) infinite; }
+body.hull-glitch #hull-dmg .gbar.b3 { animation: hgdg3 2.4s steps(4) infinite; }
+body.hull-glitch #hull-dmg .crk { animation: hgshake 0.55s steps(2) infinite; }
+@keyframes hgdg1 { 0%,72% { opacity: 0; top: 22%; } 74% { opacity: .5; top: 31%; } 78% { opacity: .34; top: 30.4%; } 82% { opacity: 0; top: 22%; } 100% { opacity: 0; } }
+@keyframes hgdg2 { 0%,58% { opacity: 0; top: 64%; } 60% { opacity: .42; top: 58%; } 66% { opacity: .2; top: 57.5%; } 70% { opacity: 0; top: 64%; } 100% { opacity: 0; } }
+@keyframes hgdg3 { 0%,84% { opacity: 0; top: 45%; } 86% { opacity: .3; top: 49%; } 92% { opacity: 0; top: 45%; } 100% { opacity: 0; } }
+@keyframes hgshake { 0% { transform: translate(0,0); } 50% { transform: translate(1.2px,-0.8px); } 100% { transform: translate(-0.6px,0.5px); } }
+body.hull-glitch #hud { animation: hudjitter 0.9s steps(2) infinite; }
+@keyframes hudjitter { 0%,88% { transform: none; opacity: 1; } 90% { transform: translateX(1.4px); opacity: .82; } 94% { transform: translateX(-1px); opacity: 1; } 100% { transform: none; } }
+`;
+      document.head.appendChild(st);
+    }
+    const ov = document.createElement('div');
+    ov.id = 'hull-dmg';
+    // детерміновані тріщини: 4 основні + відгалуження
+    let s = 0x9E3779B9;
+    const rnd = () => { s |= 0; s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const paths = [];
+    const seg = (d) => `<path d="${d}"/>`;
+    for (let c = 0; c < 4; c++) {
+      let x = 12 + rnd() * 76, y = 2 + rnd() * 14;
+      let d = `M ${x.toFixed(1)} ${y.toFixed(1)}`;
+      const branchAt = 2 + Math.floor(rnd() * 4);
+      for (let i = 0; i < 9; i++) {
+        x += (rnd() - 0.42) * 14; y += 7 + rnd() * 9;
+        d += ` L ${x.toFixed(1)} ${y.toFixed(1)}`;
+        if (i === branchAt) {   // відгалуження тріщини
+          let bx = x, by = y, bd = `M ${x.toFixed(1)} ${y.toFixed(1)}`;
+          for (let k = 0; k < 3; k++) { bx += (rnd() - 0.5) * 12; by += 4 + rnd() * 6; bd += ` L ${bx.toFixed(1)} ${by.toFixed(1)}`; }
+          paths.push(seg(bd));
+        }
+      }
+      paths.push(seg(d));
+    }
+    ov.innerHTML = `<svg class="crk" viewBox="0 0 100 100" preserveAspectRatio="none" fill="none"
+      stroke="rgba(214,238,255,0.42)" stroke-width="0.32" stroke-linecap="round">${paths.join('')}</svg>
+      <div class="gbar b1"></div><div class="gbar b2"></div><div class="gbar b3"></div>`;
+    document.body.appendChild(ov);
+    this._hullOv = ov;
+    return ov;
+  }
+
+  updateHullDamageFx() {
+    const hullFrac = shipHullMax() > 0 ? G.ship.hp / shipHullMax() : 1;
+    const heavy = hullFrac < 0.35;
+    const lvl = heavy ? Math.min(1, (0.35 - hullFrac) / 0.30) : 0;   // 0..1
+    if (heavy !== this._hullHeavy || (heavy && Math.abs(lvl - (this._hullLvlShown ?? -1)) > 0.08)) {
+      this._hullHeavy = heavy;
+      this._hullLvlShown = lvl;
+      const ov = this.ensureHullOverlay();
+      ov.style.opacity = heavy ? (0.28 + lvl * 0.6).toFixed(2) : '0';
+      document.body.classList.toggle('hull-glitch', heavy && hullFrac < 0.18);
+    }
+    if (!heavy && this._hullHeavy !== false) {
+      this._hullHeavy = false;
+      document.body.classList.remove('hull-glitch');
+      if (this._hullOv) this._hullOv.style.opacity = '0';
+    }
+  }
+
   updateFlight(dt) {
     const eng = G.ship.engine + shipEngineBonus();
     // ПОВІЛЬНИЙ КІНОПОЛІТ v5: повороти ніжні, кермо набирає поступово.
     // Всесвіт розширено ×1.7 — крейсерська швидкість пропорційно вгору,
     // щоб мандри лишалися такими ж тривалими за часом.
-    const accel = 30 * (1 + eng * 0.16);
+    // v30: розбитий корпус тягне корабель — тяга й максимум падає.
+    const hullFrac = shipHullMax() > 0 ? G.ship.hp / shipHullMax() : 1;
+    this.hullHeavy = hullFrac < 0.35;
+    if (this.hullHeavy && !this._heavyWarned) {
+      this._heavyWarned = true;
+      toast('КОРПУС КРИТИЧНИЙ — ТЯГА ОБМЕЖЕНА, ЛЕТИМО ПОВІЛЬНІШЕ', 4200, 'warn');
+    }
+    if (!this.hullHeavy) this._heavyWarned = false;
+    const accel = 30 * (1 + eng * 0.16) * (this.hullHeavy ? 0.78 : 1);
     const maxSpeed = 27 + eng * 7;
 
     let steerX = 0, steerY = 0;
@@ -1136,7 +1220,7 @@ export class SpaceWorld {
       this.shipVel.multiplyScalar(Math.max(0, 1 - dt * 0.32));
     }
 
-    const vmax = maxSpeed * (wantBoost ? 2.0 : apThrust > 0 ? 0.62 : 1.4);
+    const vmax = maxSpeed * (wantBoost ? 2.0 : apThrust > 0 ? 0.62 : 1.4) * (this.hullHeavy ? 0.62 : 1);
     if (this.shipVel.length() > vmax) this.shipVel.setLength(vmax);
 
     // синхронізація автопілота з кнопкою на екрані

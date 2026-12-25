@@ -111,7 +111,18 @@ export function loadGame() {
 }
 
 let _lastSaveWarn = 0;
+// v30 ФІКС «мікрозависань» на мобільних: save() викликається з боїв,
+// посадок і торговельних операцій — JSON.stringify всього G + синхронний
+// запис у localStorage прямо всередині кадру давали короткі зупинки гри.
+// Тепер запис ДЕБАУНСИТЬСЯ: кілька save() за 350 мс зливаються в один,
+// сам запис виконується в setTimeout — МІЖ кадрами. Критичні події
+// (стиківка/посадка/покупки) нічого не втрачають: затримка 350 мс.
+let _saveTimer = null;
 export function save() {
+  if (!G.ready || _saveTimer) return;
+  _saveTimer = setTimeout(() => { _saveTimer = null; saveNow(); }, 350);
+}
+export function saveNow() {
   if (!G.ready) return;
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(G));

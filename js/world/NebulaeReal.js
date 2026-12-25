@@ -212,7 +212,8 @@ const NEBULAE = [
   { id: 'm8', name: 'Туманність Лагуна · M8', painter: paintLagoon, dist: 11200, size: 10200, hue: '#ff7eb0', elevDeg: 47, rotSpeed: -0.0042 },
   // v22: туманності чотирьох нових галактик — різні кольори
   { id: 'ember',   name: 'Вогняна завіса · Беллум',   painter: paintEmber,  zone: 'war',       azOff: 0.17,  dist: 11800, size: 9600, hue: '#ff7a1e', elevDeg: 44, rotSpeed: 0.0038 },
-  { id: 'grid',    name: 'Матричний дощ · Логіка',    painter: paintMatrix,  zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031 },
+  { id: 'grid',    name: 'Матричний дощ · Логіка',    painter: paintMatrix,  zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031,
+    anim: 'rain' },   // v30: ЖИВИЙ ДОЩ — гліфи падають і світяться (анімаційний шар)
   { id: 'smereka', name: 'Карпатський туман',         painter: paintMist,   zone: 'carpatia',  azOff: 0.13,  dist: 11600, size: 10200, hue: '#68d8a0', elevDeg: 38, rotSpeed: 0.0026 },
   { id: 'veil',    name: 'Срібна вуаль · Силентціум', painter: paintVeil,   zone: 'silentium', azOff: -0.13, dist: 12400, size: 9800, hue: '#9aa8c8', elevDeg: 49, rotSpeed: -0.0035 },
 ];
@@ -477,6 +478,84 @@ function starSprite() {
 }
 
 // ============================================================
+// v30 — ЖИВИЙ МАТРИЧНИЙ ДОЩ (туманність «grid»)
+// Статичне полотно лишається підкладкою (глибина), а зверху працює
+// анімаційний шар: невеликий канвас 384×512, що перемальовується
+// ~11 раз/с — колонки гліфів падають, голівки спалахують білим
+// і пульсують. Перемальовка гейтується кутовим розміром туманності:
+// поки вона менша за ~5° на екрані — шар спить (перформанс).
+// ============================================================
+const RAIN_GLYPHS = '01Σ∫π√∞≈×φλΔ+01Σ01';
+function buildRainLayer(spec, rng) {
+  const W = 384, H = 512;
+  const cv = document.createElement('canvas');
+  cv.width = W; cv.height = H;
+  const cx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  // колонки дощу: різні шари глибини, швидкості й довжини хвостів
+  const N = 34;
+  const cols = [];
+  for (let i = 0; i < N; i++) {
+    const size = (rng() < 0.3 ? 20 : (rng() < 0.55 ? 15 : 11));
+    const len = 6 + Math.floor(rng() * 14);
+    cols.push({
+      x: rng() * W,
+      y: rng() * H,
+      spd: (26 + rng() * 60) * (size / 20),   // ближні — швидші
+      size, len, step: size * 1.16,
+      gl: Array.from({ length: len + 2 }, () => RAIN_GLYPHS[Math.floor(rng() * RAIN_GLYPHS.length)]),
+      hot: 0,                                  // фаза пульсу голівки
+    });
+  }
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: tex, blending: THREE.AdditiveBlending, transparent: true,
+    depthWrite: false, fog: false, opacity: 0.9,
+  }));
+  spr.renderOrder = 1.5;
+  return { cv, cx, tex, spr, cols, acc: 0 };
+}
+
+function paintRainLayer(rl, dt) {
+  const { cx, cv, cols } = rl;
+  const W = cv.width, H = cv.height;
+  cx.clearRect(0, 0, W, H);
+  cx.textAlign = 'center';
+  cx.textBaseline = 'middle';
+  const t = performance.now() * 0.001;
+  for (const c of cols) {
+    c.y += c.spd * dt;
+    if (c.y - c.len * c.step > H + 30) {
+      c.y = -10;
+      c.x = Math.random() * W;
+      // оновити кілька гліфів хвоста — потік «живий»
+      for (let k = 0; k < 3; k++) c.gl[Math.floor(Math.random() * c.gl.length)] = RAIN_GLYPHS[Math.floor(Math.random() * RAIN_GLYPHS.length)];
+    }
+    const glow = 0.72 + 0.28 * Math.sin(t * 3.1 + c.x);   // дихання голівки
+    for (let k = 0; k < c.len; k++) {
+      const y = c.y - k * c.step;
+      if (y < -c.step || y > H + c.step) continue;
+      const tt = k / Math.max(1, c.len - 1);
+      const a = (1 - tt) * (1 - tt);
+      if (k === 0) {
+        // голівка: світіння з двох проходів (ореол + біле ядро)
+        cx.font = `bold ${c.size + 4}px monospace`;
+        cx.fillStyle = `rgba(80,255,150,${(0.35 * glow).toFixed(3)})`;
+        cx.fillText(c.gl[0], c.x, y);
+        cx.font = `bold ${c.size}px monospace`;
+        cx.fillStyle = `rgba(235,255,242,${(0.95 * glow).toFixed(3)})`;
+        cx.fillText(c.gl[0], c.x, y);
+      } else {
+        cx.font = `${c.size}px monospace`;
+        cx.fillStyle = `rgba(70,235,130,${(0.10 + a * 0.62).toFixed(3)})`;
+        cx.fillText(c.gl[k], c.x, y);
+      }
+    }
+  }
+  rl.tex.needsUpdate = true;
+}
+
+// ============================================================
 export class NebulaeReal {
   constructor(parent) {
     this.items = [];
@@ -574,6 +653,15 @@ export class NebulaeReal {
         spec, sprite, halo, stars, pos,
         baseOpacity: 0.94, baseHalo: 0.22, phase: rng() * Math.PI * 2,
       });
+
+      // v30: анімаційний шар матричного дощу
+      if (spec.anim === 'rain') {
+        const rl = buildRainLayer(spec, rng);
+        rl.spr.position.copy(pos);
+        rl.spr.scale.set(spec.size * 1.02, spec.size * 1.02, 1);
+        parent.add(rl.spr);
+        this.rain = rl;
+      }
     });
     // eslint-disable-next-line no-console
     console.info('[NebulaeReal] великі туманності глибокого космосу готові:', this.items.map(it => it.spec.id).join(', '));
@@ -581,7 +669,9 @@ export class NebulaeReal {
 
   // кінематографічне життя: повільне обертання полотна, дихання
   // яскравості, мерехтіння скупчень зір
-  update(t, dt) {
+  // v30: camPos — для гейту живого дощу (перемальовка лише коли
+  // туманність достатньо велика на екрані)
+  update(t, dt, camPos) {
     for (const it of this.items) {
       it.sprite.material.rotation += it.spec.rotSpeed * dt;
       it.halo.material.rotation -= it.spec.rotSpeed * dt * 0.6;
@@ -589,6 +679,23 @@ export class NebulaeReal {
       it.sprite.material.opacity = it.baseOpacity * br;
       it.halo.material.opacity = it.baseHalo * (0.9 + 0.16 * Math.sin(t * 0.07 + it.phase * 1.7));
       it.stars.material.opacity = 0.72 + 0.24 * Math.sin(t * 0.9 + it.phase * 2.3);
+    }
+    // живий матричний дощ: рух гліфів ~11 перемальовок/с
+    if (this.rain) {
+      let big = true;
+      if (camPos) {
+        const d = Math.max(1, camPos.distanceTo(this.rain.spr.position));
+        big = (this.items.find(i => i.spec.anim === 'rain')?.spec.size || 9200) / d > 0.09;
+      }
+      if (big) {
+        this.rain.acc += dt;
+        const TICK = 0.09;
+        if (this.rain.acc >= TICK) {
+          const step = this.rain.acc;
+          this.rain.acc = 0;
+          paintRainLayer(this.rain, step);
+        }
+      }
     }
   }
 }

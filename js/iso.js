@@ -1093,9 +1093,24 @@ export class IsoWorld {
       suburb: ['algo', 'glass', 'algo', 'moderna'],
       farm: ['algo', 'algo', 'glass'],
     };
+    // v30: ПУЛИ МІСТА-АРХІВУ (Силентціум) — тринадцята галактика як
+    // «МІСТО-МОНУМЕНТ»: старі стеки-архіви (hist*), срібні храми й
+    // адмінкорпуси, скло з голографічними вежами; нічого промислового.
+    const ARCH_POOLS = {
+      core: ['hist3', 'khres_grand', 'admin4', 'holos_tower', 'hist2', 'glass'],
+      residential: ['hist2', 'hist2b', 'moderna', 'glass', 'hist3'],
+      downtown: ['khres_grand', 'hist3', 'admin4', 'hist2b', 'holos_tower'],
+      industrial: ['glass', 'moderna', 'admin4', 'hist2', 'buscenter'],
+      market: ['moderna', 'glass', 'hist2', 'buscenter', 'admin4'],
+      civic: ['admin4', 'khres_grand', 'glass', 'hist2b', 'moderna'],
+      oldtown: ['hist2', 'hist2b', 'hist3', 'old_manor', 'khres_grand'],
+      suburb: ['moderna', 'glass', 'hist2', 'old_manor'],
+      farm: ['glass', 'moderna', 'hist2'],
+    };
     const poolFor = (district) => {
       const base = isVillage ? RURAL_POOLS[district]
         : (p.galaxy === 'bellum' && WAR_POOLS[district]) ? WAR_POOLS[district]
+        : (p.galaxy === 'silentium' && ARCH_POOLS[district]) ? ARCH_POOLS[district]
         : (p.type === 'algorithm' && ALGO_POOLS[district]) ? ALGO_POOLS[district]
         : DISTRICT_POOLS[district];
       let pool = base.filter(c => BLD_POOLS[c]);
@@ -3340,11 +3355,14 @@ export class IsoWorld {
         this.walkPhase = 0;
       }
       this.fireCd -= dt;
+      this.swordCd -= dt;   // v30 ФІКС: перезарядка меча ніде не зменшувалась — він бив ОДИН раз на все посещення
       if ((this.keys['Space'] || this.keys['KeyF'] || TouchState.fire) && this.fireCd <= 0) this.tryFire();
       if (this.keys['KeyX']) { this.keys['KeyX'] = false; useMedkit(); }
-      // v19: меч [G] — зближений бій проти банд (і дронів)
-      if (this.keys['KeyG']) { this.keys['KeyG'] = false; this.trySword(); }
-      if (TouchState.sword) { TouchState.sword = false; this.trySword(); }
+      // v19: меч [G] — зближений бій проти банд (і дронів); v30: серія ударів (комбо)
+      if (this.keys['KeyG'] || TouchState.sword) {
+        this.keys['KeyG'] = false; TouchState.sword = false;
+        if (this.swordCd <= 0) this.trySword();
+      }
       if (TouchState.interact) { TouchState.interact = false; this.tryInteract(); }
       this.hurtCd -= dt;
       const tile = this.tileAt(this.player.x, this.player.y);
@@ -3628,12 +3646,17 @@ export class IsoWorld {
   }
 
   // v19: МЕЧ — замах у ближньому бою (проти банд і дронів)
+  // v30: серія ударів — короткий cd, чергування напрямку замаху,
+  // комбо-лічильник (сильніший удар після 2 влучань поспіль)
   trySword() {
     if (this.swordCd > 0 || this.interior) return;
-    this.swordCd = 0.55;
+    this.swordCd = 0.42;
     this.swing = 0.22;
-    const reach = 1.65;
-    const dmgSword = 26;
+    this.swingSide = (this.swingSide || 0) + 1;
+    if (performance.now() - (this._lastSwingAt || 0) > 1300) this.comboN = 0;
+    this._lastSwingAt = performance.now();
+    const reach = 1.9;
+    const dmgSword = 26 + (this.comboN >= 2 ? 8 : 0);   // третій удар у серії б'є сильніше
     let hit = 0;
     const swingScan = (list, kind) => {
       for (const e of list) {
@@ -3648,7 +3671,10 @@ export class IsoWorld {
     };
     swingScan(this.gangs);
     swingScan(this.enemies);
-    if (hit > 0) toast(`УДАР МЕЧЕМ: влучань ${hit}`, 1400, 'good');
+    if (hit > 0) {
+      this.comboN++;
+      toast(this.comboN >= 3 ? `КОМБО МЕЧЕМ ×${this.comboN}` : `УДАР МЕЧЕМ: влучань ${hit}`, 1200, 'good');
+    }
   }
 
   killEnemy(e, byTurret = false) {
@@ -4603,24 +4629,25 @@ export class IsoWorld {
     }
     this.heroBox = null;   // поза головним циклом глибини прозорість не застосовується
 
-    // v19: замах мечем — дуга світла перед героєм
+    // v19: замах мечем — дуга світла перед героєм (v30: чергує напрямок замаху)
     if (this.swing > 0) {
       this.swing = Math.max(0, this.swing - 0.016);
       const a = this.swing / 0.22;
       const { sx, sy } = this.tileScreen(this.player.x, this.player.y, ox, oy, scale);
       const ang = { F: Math.PI * 0.25, B: -Math.PI * 0.75, L: Math.PI * 0.75, R: -Math.PI * 0.25 }[this.heroDir] ?? Math.PI * 0.25;
+      const flip = ((this.swingSide || 1) % 2) ? 1 : -1;   // зліва-направо / справа-наліво
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.strokeStyle = `rgba(190,240,255,${0.85 * a})`;
       ctx.lineWidth = 4 * scale;
       ctx.beginPath();
-      ctx.arc(sx, sy + TH * 0.25 * scale, 34 * scale, ang - 1.2 - a * 0.9, ang + 1.2 - a * 0.9);
+      ctx.arc(sx, sy + TH * 0.25 * scale, 34 * scale, ang - 1.2 * flip - a * 0.9 * flip, ang + 1.2 * flip - a * 0.9 * flip, flip < 0);
       ctx.stroke();
       ctx.strokeStyle = `rgba(255,255,255,${0.5 * a})`;
       ctx.lineWidth = 1.5 * scale;
       ctx.beginPath();
-      ctx.moveTo(sx + Math.cos(ang - a * 0.9) * 10 * scale, sy + TH * 0.25 * scale + Math.sin(ang - a * 0.9) * 10 * scale);
-      ctx.lineTo(sx + Math.cos(ang - a * 0.9) * 40 * scale, sy + TH * 0.25 * scale + Math.sin(ang - a * 0.9) * 40 * scale);
+      ctx.moveTo(sx + Math.cos(ang - flip * a * 0.9) * 10 * scale, sy + TH * 0.25 * scale + Math.sin(ang - flip * a * 0.9) * 10 * scale);
+      ctx.lineTo(sx + Math.cos(ang - flip * a * 0.9) * 40 * scale, sy + TH * 0.25 * scale + Math.sin(ang - flip * a * 0.9) * 40 * scale);
       ctx.stroke();
       ctx.restore();
     }
@@ -4806,35 +4833,31 @@ export class IsoWorld {
       lg.save();
       lg.translate(sx, py);
       lg.rotate(ang);
-      // широка слабка «спідниця» — розмиті краї конуса (без різких меж)
-      const skirt = lg.createRadialGradient(0, 0, 12 * scale, 0, 0, L);
-      skirt.addColorStop(0, `rgba(0,0,0,${(0.26 * k).toFixed(3)})`);
-      skirt.addColorStop(0.55, `rgba(0,0,0,${(0.18 * k).toFixed(3)})`);
-      skirt.addColorStop(1, 'rgba(0,0,0,0)');
-      lg.fillStyle = skirt;
-      lg.beginPath();
-      lg.moveTo(0, -8 * scale);
-      lg.lineTo(L, -HALF * 2.1);
-      lg.lineTo(L, HALF * 2.1);
-      lg.lineTo(0, 8 * scale);
-      lg.closePath();
-      lg.fill();
-      // вужче ядро променя — тут видно найкраще, далі плавно зникає
-      const core = lg.createRadialGradient(0, 0, 12 * scale, 0, 0, L * 0.92);
-      core.addColorStop(0, `rgba(0,0,0,${(0.46 * k).toFixed(3)})`);
-      core.addColorStop(0.6, `rgba(0,0,0,${(0.38 * k).toFixed(3)})`);
-      core.addColorStop(1, 'rgba(0,0,0,0)');
-      lg.fillStyle = core;
-      lg.beginPath();
-      lg.moveTo(0, -8 * scale);
-      lg.lineTo(L, -HALF);
-      lg.lineTo(L, HALF);
-      lg.lineTo(0, 8 * scale);
-      lg.closePath();
-      lg.fill();
+      // v30: конус БЕЗ засвічених країв — три проходи зі спадаючою шириною
+      // (перетин дає плавний профіль убік) + градієнт УДОВЖ осі: світло
+      // тане з відстанню, далека границя конуса зникає зовсім
+      const passes = [
+        { w: 2.0, a: 0.13 },   // широка слабка «спідниця»
+        { w: 1.0, a: 0.17 },   // середній
+        { w: 0.5, a: 0.21 },   // ядро променя
+      ];
+      for (const ps of passes) {
+        const grad = lg.createLinearGradient(0, 0, L * 0.96, 0);
+        grad.addColorStop(0, `rgba(0,0,0,${(ps.a * k).toFixed(3)})`);
+        grad.addColorStop(0.55, `rgba(0,0,0,${(ps.a * k * 0.7).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        lg.fillStyle = grad;
+        lg.beginPath();
+        lg.moveTo(0, -8 * scale);
+        lg.lineTo(L, -HALF * ps.w);
+        lg.lineTo(L, HALF * ps.w);
+        lg.lineTo(0, 8 * scale);
+        lg.closePath();
+        lg.fill();
+      }
       lg.restore();
       // трохи розсіяного світла просто навколо героя, щоб себе видно
-      hole(sx, py, 50 * scale, 0.36);
+      hole(sx, py, 46 * scale, 0.30);
     }
     // таксі/машини з героєм усередині не потрібні — герой на даху і так видно
     lg.globalAlpha = 1;               // v28: hole() лишає alpha — скинути перед конусом
@@ -4915,9 +4938,11 @@ export class IsoWorld {
       ctx.translate(sx, sy - 20 * scale);
       ctx.rotate(ang);
       const L = 200 * scale;
+      // v30: теплий відтінок ще ніжніший — тільки легкий дотик кольору,
+      // що тане до кінця променя (без яскравих країв)
       const cone = ctx.createLinearGradient(0, 0, L, 0);
-      cone.addColorStop(0, `rgba(255,214,140,${0.1 * k})`);
-      cone.addColorStop(0.55, `rgba(255,206,130,${0.06 * k})`);
+      cone.addColorStop(0, `rgba(255,214,140,${0.07 * k})`);
+      cone.addColorStop(0.55, `rgba(255,206,130,${0.045 * k})`);
       cone.addColorStop(1, 'rgba(255,200,120,0)');
       ctx.fillStyle = cone;
       ctx.beginPath();
@@ -4928,13 +4953,14 @@ export class IsoWorld {
       ctx.closePath();
       ctx.fill();
       ctx.restore();
-      // м'яке світло навколо гравця (щоб себе видно вночі)
-      const self = ctx.createRadialGradient(sx, sy - 16 * scale, 0, sx, sy - 16 * scale, 36 * scale);
-      self.addColorStop(0, `rgba(255,226,170,${0.16 * k})`);
+      // м'яке світло навколо гравця (щоб себе видно вночі) — ослаблено й розмито
+      const self = ctx.createRadialGradient(sx, sy - 16 * scale, 0, sx, sy - 16 * scale, 40 * scale);
+      self.addColorStop(0, `rgba(255,226,170,${0.10 * k})`);
+      self.addColorStop(0.55, `rgba(255,222,164,${0.05 * k})`);
       self.addColorStop(1, 'rgba(255,220,160,0)');
       ctx.fillStyle = self;
       ctx.beginPath();
-      ctx.arc(sx, sy - 16 * scale, 36 * scale, 0, Math.PI * 2);
+      ctx.arc(sx, sy - 16 * scale, 40 * scale, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
