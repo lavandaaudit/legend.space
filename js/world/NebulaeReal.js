@@ -205,14 +205,16 @@ function paintLagoon(ctx, S, rng) {
 //   smereka  — «Карпатський туман» (м'який зелений серпанок над
 //              силуетом хребта — ліси і гори нової батьківщини);
 //   veil     — «Срібна вуаль» Силентціуму (палі газові пасма архіву).
-// Позиції — на далекій сфері НАД площиною галактик, азимут — від
-// центру СВОЄЇ зони (трохи збоку, щоб не висіти «над головою»).
+// Позиції — на далекій сфері; Лагуна, Карпатія і Силентціум — НАД
+// площиною галактик, а Беллум і Логіка (v31) — навпаки ПІД нею і далече:
+// зі старту їх не видно, і вони не перекривають інші туманності.
+// Азимут — від центру СВОЄЇ зони (трохи збоку, щоб не висіти «над головою»).
 // ============================================================
 const NEBULAE = [
   { id: 'm8', name: 'Туманність Лагуна · M8', painter: paintLagoon, dist: 11200, size: 10200, hue: '#ff7eb0', elevDeg: 47, rotSpeed: -0.0042 },
   // v22: туманності чотирьох нових галактик — різні кольори
-  { id: 'ember',   name: 'Вогняна завіса · Беллум',   painter: paintEmber,  zone: 'war',       azOff: 0.17,  dist: 11800, size: 9600, hue: '#ff7a1e', elevDeg: 44, rotSpeed: 0.0038 },
-  { id: 'grid',    name: 'Матричний дощ · Логіка',    painter: paintMatrix,  zone: 'logic',     azOff: -0.15, dist: 12300, size: 9200, hue: '#39ff6e', elevDeg: 52, rotSpeed: -0.0031,
+  { id: 'ember',   name: 'Вогняна завіса · Беллум',   painter: paintEmber,  zone: 'war',       azOff: 0.17,  dist: 17500, size: 8600, hue: '#ff7a1e', elevDeg: -34, rotSpeed: 0.0038, op: 0.84, haloOp: 0.16 },
+  { id: 'grid',    name: 'Матричний дощ · Логіка',    painter: paintMatrix,  zone: 'logic',     azOff: -0.15, dist: 18000, size: 8200, hue: '#39ff6e', elevDeg: -38, rotSpeed: -0.0031, op: 0.82, haloOp: 0.15,
     anim: 'rain' },   // v30: ЖИВИЙ ДОЩ — гліфи падають і світяться (анімаційний шар)
   { id: 'smereka', name: 'Карпатський туман',         painter: paintMist,   zone: 'carpatia',  azOff: 0.13,  dist: 11600, size: 10200, hue: '#68d8a0', elevDeg: 38, rotSpeed: 0.0026 },
   { id: 'veil',    name: 'Срібна вуаль · Силентціум', painter: paintVeil,   zone: 'silentium', azOff: -0.13, dist: 12400, size: 9800, hue: '#9aa8c8', elevDeg: 49, rotSpeed: -0.0035 },
@@ -651,7 +653,8 @@ export class NebulaeReal {
 
       this.items.push({
         spec, sprite, halo, stars, pos,
-        baseOpacity: 0.94, baseHalo: 0.22, phase: rng() * Math.PI * 2,
+        // v31: приглушені завіси Беллума/Логіки — щоб не «вибивались» з неба
+        baseOpacity: spec.op ?? 0.94, baseHalo: spec.haloOp ?? 0.22, phase: rng() * Math.PI * 2,
       });
 
       // v30: анімаційний шар матричного дощу

@@ -1598,23 +1598,24 @@ export class SpaceExtras {
     for (const t of this.traffic) updateNavLights(t.mesh.userData.navLights, elapsed);
     for (const e of this.enemies) updateNavLights(e.mesh.userData.navLights, elapsed);
 
-    // пірати-ромери: частіше і в БІЛЬШОСТІ галактик (v22)
-    // v26 БЕЛЛУМ: піратський фронт — зграї по 3-6 рейдерів тиснуть
-    // постійно, поки гравець у зоні війни («багато піратів»)
+    // v31 ПІРАТИ: одна ГРУПА (3 рейдери) за раз — без безкінченних хвиль.
+    // Поки група жива, нових не спавнить; наступна група приходить
+    // лише після довгої паузи. Раніше Беллум тискав хвилі по 3-6
+    // щосек 6.5-12 і тримав до 9 одночасно — «їх більше і більше».
     this.warPackCd = (this.warPackCd || 0) - dt;
     const gal = this.currentGalaxy();
     if (gal && gal.id === 'bellum' && !w.jump && !this.docked) {
-      if (this.enemies.length < 9 && this.warPackCd <= 0) {
-        this.warPackCd = 6.5 + Math.random() * 5.5;
-        this.spawnPirates(3 + Math.floor(Math.random() * 4), w.shipPos, true);
+      if (this.enemies.length < 3 && this.warPackCd <= 0) {
+        this.warPackCd = 25 + Math.random() * 20;
+        this.spawnPirates(3, w.shipPos, true);
       }
     } else {
       this.roamCd -= dt;
       if (this.roamCd <= 0 && !w.jump && this.enemies.length === 0 && !this.docked) {
-        this.roamCd = 13 + Math.random() * 11;
+        this.roamCd = 22 + Math.random() * 16;
         const risky = gal && ['obscura', 'inferno', 'fractura'].includes(gal.id);
-        if (risky ? Math.random() < 0.85 : Math.random() < 0.45) {
-          this.spawnPirates(2 + Math.floor(Math.random() * 2), w.shipPos);
+        if (risky ? Math.random() < 0.7 : Math.random() < 0.35) {
+          this.spawnPirates(3, w.shipPos);
         }
       }
     }

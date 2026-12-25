@@ -295,7 +295,7 @@ function enterSurface(planetId) {
   hidePlanetInfo();   // v17: досьє не висить над містом
   setModeSurfaceClass(true);   // v16: блокуємо фрейм кабіни на рівні cockpit.js
   document.body.classList.remove('in-cockpit');   // на поверхні кабіни немає
-  // v30: оверлей тріщин корпусу — лише для космосу; на поверхні ховаємо
+  // v31: оверлей корпусу (лише гліч-смуги) — на поверхні ховаємо
   document.body.classList.remove('hull-glitch');
   const _hov = document.getElementById('hull-dmg');
   if (_hov) _hov.style.opacity = '0';

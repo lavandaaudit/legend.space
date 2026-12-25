@@ -37,11 +37,12 @@ export const SPACE_ZONES = [
   { index: 8, id: 'rose',    name: 'ROSE NEBULA',     sub: 'Рожева туманність',   center: [-4648.0, 2324.0, 3652.0], radius: 1200,
     palette: { fog: '#1a0712', nebA: '#ff7eb0', nebB: '#b03368', star: '#ffd9e8', light: '#ffa8cc', accent: '#ff6aa8', ambient: '#3c0c26' } },
   // v21: розширення всесвіту 9→13 — дві галактики ВГОРУ і дві ВНИЗ (порожнеча над і під площиною)
-  // v30: Війна та ШІ були надто близько — туманності перекривались.
-  // Розсунуто: між центрами ~9.5 тис. од. (було ~7.1), азимути неба розведено.
-  { index: 9,  id: 'war',       name: 'WAR EMBER',   sub: 'Гарячий фронт',     center: [1400.0, 4600.0, -2600.0],  radius: 1200,
+  // v31: Війну (Беллум) і Логіку (матричний дощ) перенесено ДАЛЕКО ВНИЗ,
+  // під площину галактик: зі старту їх не видно, туманності більше не
+  // перекривають сусідок, і між собою вони за ~26 тис. од.
+  { index: 9,  id: 'war',       name: 'WAR EMBER',   sub: 'Гарячий фронт',     center: [5200.0, -4500.0, -6100.0],  radius: 1200,
     palette: { fog: '#170503', nebA: '#ff7a1e', nebB: '#93180a', star: '#ffd0a8', light: '#ff9a5e', accent: '#ff5522', ambient: '#4a0e04' } },
-  { index: 10, id: 'logic',     name: 'LOGIC GRID',  sub: 'Мережа алгоритмів', center: [-5200.0, 6600.0, 3400.0],  radius: 1200,
+  { index: 10, id: 'logic',     name: 'LOGIC GRID',  sub: 'Мережа алгоритмів', center: [-7300.0, -6500.0, 1900.0],  radius: 1200,
     palette: { fog: '#02140c', nebA: '#39ff6e', nebB: '#0a8a4a', star: '#d2ffe0', light: '#7cffb8', accent: '#22ff88', ambient: '#06331e' } },
   { index: 11, id: 'carpatia',  name: 'CARPATHIA',   sub: 'Ліс і гори',        center: [2300.0, -3100.0, 2400.0],  radius: 1200,
     palette: { fog: '#0a1410', nebA: '#5e9a6e', nebB: '#2e5a42', star: '#e2ffd9', light: '#a8e8c0', accent: '#68d8a0', ambient: '#123824' } },
